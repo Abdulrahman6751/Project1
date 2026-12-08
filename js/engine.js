@@ -955,9 +955,100 @@
     return wb;
   }
 
+
+  /* ------------------------------------------------------------------ *
+   * AI assistant support (privacy: aggregates only, queries run locally)
+   * ------------------------------------------------------------------ */
+  const AI_FILTERS = {
+    nationality: { label: 'الجنسية', level: 'visit', get: (v) => v.nat.canon, values: (r) => r.nationalities.map((n) => n.name) },
+    insurer: { label: 'شركة التأمين', level: 'visit', get: (v) => v.insName, values: (r) => r.insurance.map((e) => e.name) },
+    department: { label: 'القسم', level: 'visit', get: (v) => v.dept, values: (r) => r.departments.map((d) => d.name) },
+    deptCategory: { label: 'فئة القسم', level: 'visit', get: (v) => v.deptCat, values: (r) => r.categories.map((c) => c.name) },
+    sheet: { label: 'الورقة', level: 'visit', get: (v) => v.sheet, values: (r) => r.sheetReports.map((x) => x.name) },
+    insuranceState: { label: 'وضع التأمين', level: 'patient', get: (p) => insStateLabel(p), values: () => ['مؤمَّن', 'نقدي/كاش', 'لا توجد بيانات تأمين'] },
+    dataQuality: { label: 'جودة البيانات', level: 'patient', get: (p) => (p.missing.length || p.insMissing.length || p.flags.length ? 'ناقصة أو عليها ملاحظات' : 'مكتملة'), values: () => ['ناقصة أو عليها ملاحظات', 'مكتملة'] },
+  };
+
+  /** Everything the AI model may see: aggregate counts and category names only — no names, MRNs, IDs, phones or dates of individuals. */
+  function aiContext(res, limit = 80) {
+    const top = (arr) => arr.slice(0, limit);
+    const cross = new Map();
+    for (const p of res.patients) for (const n of p.nationalities) for (const i of p.insurers) { const k = n + '||' + i; cross.set(k, (cross.get(k) || 0) + 1); }
+    const s = res.stats;
+    return {
+      ملاحظة: 'بيانات مجمعة فقط. الأعداد بالمرضى (بدون تكرار) ما لم يُذكر الزيارات.',
+      الإحصائيات: {
+        السجلات_المراجعة: s.totalRows, سجلات_سعودية_مستبعدة: s.saudiRows, سجلات_غير_سعودية: s.nonSaudiRows, سجلات_جنسية_غير_محددة: s.unknownNatRows,
+        المرضى_غير_السعوديين: s.patients, الزيارات: s.visits, مرضى_مؤمنون: s.insuredPatients, مرضى_بدون_تأمين: s.uninsuredPatients,
+        منهم_نقدي: s.cashPatients, منهم_بلا_بيانات_تأمين: s.missingInsPatients, مرضى_ببيانات_ناقصة: s.incompletePatients,
+        مؤمنون_ببيانات_تأمين_ناقصة: s.incompleteInsPatients, مرضى_عليهم_ملاحظات_تدقيق: s.flaggedPatients,
+      },
+      حسب_الجنسية: top(res.nationalities.map((n) => ({ الجنسية: n.name, مرضى: n.patients, زيارات: n.visits }))),
+      حسب_شركة_التأمين: top(res.insurance.map((e) => ({ الشركة: e.name, النوع: insKindLabel(e.kind), مرضى: e.patientCount, زيارات: e.visits }))),
+      حسب_القسم: top(res.departments.map((d) => ({ القسم: d.name, الفئة: d.cat, مرضى: d.patientCount, زيارات: d.visits }))),
+      حسب_فئة_القسم: res.categories.map((c) => ({ الفئة: c.name, مرضى: c.patientCount, زيارات: c.visits })),
+      الجنسية_مع_شركة_التأمين: top([...cross.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => { const [a, b] = k.split('||'); return { الجنسية: a, الشركة: b, مرضى: n }; })),
+      أوراق_العمل: res.sheetReports.map((r) => ({ الورقة: r.name, سجلات: r.dataRows, سعودي: r.saudi, غير_سعودي: r.nonSaudi, غير_محدد: r.unknown })),
+      الأعمدة_الأصلية: res.columns,
+      تنبيهات: res.warnings,
+    };
+  }
+
+  function aiSystemPrompt(res) {
+    const allowed = {};
+    for (const k in AI_FILTERS) allowed[k] = AI_FILTERS[k].values(res).slice(0, 200);
+    return [
+      'أنت مساعد تحليل بيانات لمستشفى، تجيب بالعربية بإيجاز ودقة عن المرضى غير السعوديين.',
+      'ترى فقط إحصائيات مجمعة (JSON أدناه)، ولا ترى بيانات أي مريض. لا تخترع أي رقم أو معلومة غير موجودة في البيانات.',
+      'إذا احتاج السؤال إلى عدّ أو قائمة بشروط مركبة غير موجودة مباشرة في الإحصائيات (مثل: جنسية معينة في قسم معين، أو أسماء المرضى)، فلا تحسب بنفسك: أرجع استعلاماً في الحقل "query" وسيُنفَّذ محلياً على البيانات الكاملة ويُعرض الرقم الدقيق للمستخدم. في هذه الحالة لا تذكر رقماً في "answer" بل قل إن النتيجة المحسوبة تظهر أدناه.',
+      'أجب دائماً بكائن JSON فقط بهذا الشكل: {"answer": "نص الإجابة", "query": null أو {"اسم_المرشح": "قيمة"}}.',
+      'أسماء المرشحات المسموحة وقيمها الصحيحة فقط (استخدم القيمة حرفياً كما هي):',
+      JSON.stringify(allowed),
+      'الإحصائيات المجمعة:',
+      JSON.stringify(aiContext(res)),
+    ].join('\n');
+  }
+
+  /** Validate and run an AI-proposed filter set locally. */
+  function runAiQuery(res, query) {
+    const errors = [], applied = {};
+    for (const k in query || {}) {
+      const def = AI_FILTERS[k];
+      const val = query[k];
+      if (!def) { errors.push(`مرشح غير معروف: ${k}`); continue; }
+      if (val === null || val === undefined || val === '') continue;
+      const vals = def.values(res);
+      const hit = vals.find((x) => x === String(val)) || vals.find((x) => normText(x) === normText(val));
+      if (!hit) { errors.push(`القيمة «${val}» غير موجودة في ${def.label}`); continue; }
+      applied[k] = hit;
+    }
+    const vKeys = Object.keys(applied).filter((k) => AI_FILTERS[k].level === 'visit');
+    const pKeys = Object.keys(applied).filter((k) => AI_FILTERS[k].level === 'patient');
+    const visits = res.visits.filter((v) => vKeys.every((k) => AI_FILTERS[k].get(v) === applied[k]));
+    const keys = new Set(visits.map((v) => v.patientKey));
+    let patients = res.patients.filter((p) => keys.has(p.key));
+    patients = patients.filter((p) => pKeys.every((k) => AI_FILTERS[k].get(p) === applied[k]));
+    const pk = new Set(patients.map((p) => p.key));
+    const finalVisits = visits.filter((v) => pk.has(v.patientKey));
+    const desc = Object.keys(applied).map((k) => `${AI_FILTERS[k].label}: ${applied[k]}`).join(' ، ') || 'بدون شروط';
+    return { applied, errors, patients, visits: finalVisits, desc };
+  }
+
+  /** Extract the JSON object from a model reply (tolerates code fences / extra text). */
+  function parseAiReply(text) {
+    const t = String(text || '').trim();
+    const tryParse = (x) => { try { return JSON.parse(x); } catch (e) { return null; } };
+    let obj = tryParse(t);
+    if (!obj) { const m = t.match(/\{[\s\S]*\}/); if (m) obj = tryParse(m[0]); }
+    if (!obj || typeof obj !== 'object') return { answer: t, query: null };
+    const q = obj.query && typeof obj.query === 'object' && Object.keys(obj.query).length ? obj.query : null;
+    return { answer: String(obj.answer ?? ''), query: q };
+  }
+
   return {
     normText, isEmptyVal, classifyNationality, classifyInsurer, deptCategoryOf, detectMapping, scoreHeader,
     readWorkbook, analyze, buildReport, patientColumnSpec, patientQualityCols, visitColumnSpec, unknownColumnSpec, insStateLabel, parseDateValue, fmtDate, FIELDS, FIELD_BY_KEY, ID_LIKE,
+    AI_FILTERS, aiContext, aiSystemPrompt, runAiQuery, parseAiReply,
     NO_INSURANCE_LABEL, MISSING_INSURANCE_LABEL, NON_SAUDI_LABEL, catLabel, insKindLabel,
   };
 });

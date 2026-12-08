@@ -109,6 +109,25 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .foot { padding: 30px 20px; }
 @media (max-width: 600px) { .charts { grid-template-columns: 1fr; } .tbar input[type=search] { min-width: 0; width: 100%; } }
 
+.ai-set summary { cursor: pointer; font-weight: 600; }
+.ai-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 10px; }
+.ai-row label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-2); }
+.ai-row input, .ai-row select { font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; min-width: 260px; direction: ltr; text-align: left; }
+.ai-privacy { font-size: 13px; background: #eef6f3; border: 1px solid #bfe0d4; border-radius: 8px; padding: 8px 12px; margin: 12px 0; }
+.ai-preview { max-height: 260px; overflow: auto; background: #f6f8fa; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 12px; direction: ltr; text-align: left; white-space: pre-wrap; }
+.ai-log { display: flex; flex-direction: column; gap: 10px; max-height: 560px; overflow: auto; }
+.ai-log:empty { display: none; }
+.msg { padding: 10px 14px; border-radius: 10px; max-width: 92%; white-space: pre-wrap; }
+.msg.user { align-self: flex-start; background: #e6effa; }
+.msg.bot { align-self: flex-end; background: #f4f5f7; border: 1px solid var(--line); width: 92%; }
+.msg.err { background: #fdecea; border-color: #f5c2bd; color: var(--bad); }
+.msg .local { margin-top: 8px; padding: 8px 10px; background: #fff; border: 1px solid #bfe0d4; border-radius: 8px; }
+.msg .local b { color: var(--accent-2); }
+.ai-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.ai-chips button { font: inherit; font-size: 13px; border: 1px solid #bcd0ea; background: #f3f7fd; border-radius: 16px; padding: 4px 12px; cursor: pointer; }
+.ai-form { display: flex; gap: 8px; }
+.ai-form input { flex: 1; font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+
 </style>
 </head>
 <body>
@@ -139,6 +158,28 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
       <button class="btn" id="btnNew">تحليل ملف آخر</button>
     </div>
     <div id="warnings"></div>
+
+    <h2>المساعد الذكي</h2>
+    <section class="card ai" id="ai">
+      <details class="ai-set" id="aiSettings">
+        <summary>إعدادات الاتصال (Groq) — <span id="aiKeyState">لم يُدخل مفتاح</span></summary>
+        <div class="ai-row">
+          <label>مفتاح Groq API <input type="password" id="aiKey" autocomplete="off" spellcheck="false" placeholder="gsk_..."></label>
+          <label>النموذج <select id="aiModel"><option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile</option></select></label>
+          <button class="btn small" id="aiModels" type="button">تحديث قائمة النماذج</button>
+        </div>
+        <label class="opt"><input type="checkbox" id="aiRemember"> حفظ المفتاح في هذا المتصفح فقط (لا يُحفظ داخل الملف ولا يُشارك)</label>
+        <p class="muted">لا تضع المفتاح داخل ملف الأداة نفسه إذا كنت ستشاركه مع الآخرين.</p>
+      </details>
+      <p class="ai-privacy">🔒 يُرسل إلى Groq فقط: الإحصائيات المجمعة وأسماء الجنسيات والشركات والأقسام وعناوين الأعمدة. <strong>لا تُرسل أسماء المرضى ولا أرقام الملفات ولا الهويات ولا الجوالات.</strong> الأعداد الدقيقة للأسئلة المركبة تُحسب محلياً على جهازك. <a href="#" id="aiShow">عرض ما سيُرسل بالضبط</a></p>
+      <pre class="ai-preview" id="aiPreview" hidden></pre>
+      <div class="ai-log" id="aiLog" aria-live="polite"></div>
+      <div class="ai-chips" id="aiChips"></div>
+      <form class="ai-form" id="aiForm">
+        <input type="text" id="aiInput" placeholder="اسأل عن البيانات… مثال: كم مريض مصري لدى بوبا في قسم الطوارئ؟" autocomplete="off">
+        <button class="btn primary" type="submit" id="aiSend">إرسال</button>
+      </form>
+    </section>
 
     <h2>لوحة الإحصائيات</h2>
     <div class="kpis" id="kpis"></div>
@@ -1143,9 +1184,100 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     return wb;
   }
 
+
+  /* ------------------------------------------------------------------ *
+   * AI assistant support (privacy: aggregates only, queries run locally)
+   * ------------------------------------------------------------------ */
+  const AI_FILTERS = {
+    nationality: { label: 'الجنسية', level: 'visit', get: (v) => v.nat.canon, values: (r) => r.nationalities.map((n) => n.name) },
+    insurer: { label: 'شركة التأمين', level: 'visit', get: (v) => v.insName, values: (r) => r.insurance.map((e) => e.name) },
+    department: { label: 'القسم', level: 'visit', get: (v) => v.dept, values: (r) => r.departments.map((d) => d.name) },
+    deptCategory: { label: 'فئة القسم', level: 'visit', get: (v) => v.deptCat, values: (r) => r.categories.map((c) => c.name) },
+    sheet: { label: 'الورقة', level: 'visit', get: (v) => v.sheet, values: (r) => r.sheetReports.map((x) => x.name) },
+    insuranceState: { label: 'وضع التأمين', level: 'patient', get: (p) => insStateLabel(p), values: () => ['مؤمَّن', 'نقدي/كاش', 'لا توجد بيانات تأمين'] },
+    dataQuality: { label: 'جودة البيانات', level: 'patient', get: (p) => (p.missing.length || p.insMissing.length || p.flags.length ? 'ناقصة أو عليها ملاحظات' : 'مكتملة'), values: () => ['ناقصة أو عليها ملاحظات', 'مكتملة'] },
+  };
+
+  /** Everything the AI model may see: aggregate counts and category names only — no names, MRNs, IDs, phones or dates of individuals. */
+  function aiContext(res, limit = 80) {
+    const top = (arr) => arr.slice(0, limit);
+    const cross = new Map();
+    for (const p of res.patients) for (const n of p.nationalities) for (const i of p.insurers) { const k = n + '||' + i; cross.set(k, (cross.get(k) || 0) + 1); }
+    const s = res.stats;
+    return {
+      ملاحظة: 'بيانات مجمعة فقط. الأعداد بالمرضى (بدون تكرار) ما لم يُذكر الزيارات.',
+      الإحصائيات: {
+        السجلات_المراجعة: s.totalRows, سجلات_سعودية_مستبعدة: s.saudiRows, سجلات_غير_سعودية: s.nonSaudiRows, سجلات_جنسية_غير_محددة: s.unknownNatRows,
+        المرضى_غير_السعوديين: s.patients, الزيارات: s.visits, مرضى_مؤمنون: s.insuredPatients, مرضى_بدون_تأمين: s.uninsuredPatients,
+        منهم_نقدي: s.cashPatients, منهم_بلا_بيانات_تأمين: s.missingInsPatients, مرضى_ببيانات_ناقصة: s.incompletePatients,
+        مؤمنون_ببيانات_تأمين_ناقصة: s.incompleteInsPatients, مرضى_عليهم_ملاحظات_تدقيق: s.flaggedPatients,
+      },
+      حسب_الجنسية: top(res.nationalities.map((n) => ({ الجنسية: n.name, مرضى: n.patients, زيارات: n.visits }))),
+      حسب_شركة_التأمين: top(res.insurance.map((e) => ({ الشركة: e.name, النوع: insKindLabel(e.kind), مرضى: e.patientCount, زيارات: e.visits }))),
+      حسب_القسم: top(res.departments.map((d) => ({ القسم: d.name, الفئة: d.cat, مرضى: d.patientCount, زيارات: d.visits }))),
+      حسب_فئة_القسم: res.categories.map((c) => ({ الفئة: c.name, مرضى: c.patientCount, زيارات: c.visits })),
+      الجنسية_مع_شركة_التأمين: top([...cross.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => { const [a, b] = k.split('||'); return { الجنسية: a, الشركة: b, مرضى: n }; })),
+      أوراق_العمل: res.sheetReports.map((r) => ({ الورقة: r.name, سجلات: r.dataRows, سعودي: r.saudi, غير_سعودي: r.nonSaudi, غير_محدد: r.unknown })),
+      الأعمدة_الأصلية: res.columns,
+      تنبيهات: res.warnings,
+    };
+  }
+
+  function aiSystemPrompt(res) {
+    const allowed = {};
+    for (const k in AI_FILTERS) allowed[k] = AI_FILTERS[k].values(res).slice(0, 200);
+    return [
+      'أنت مساعد تحليل بيانات لمستشفى، تجيب بالعربية بإيجاز ودقة عن المرضى غير السعوديين.',
+      'ترى فقط إحصائيات مجمعة (JSON أدناه)، ولا ترى بيانات أي مريض. لا تخترع أي رقم أو معلومة غير موجودة في البيانات.',
+      'إذا احتاج السؤال إلى عدّ أو قائمة بشروط مركبة غير موجودة مباشرة في الإحصائيات (مثل: جنسية معينة في قسم معين، أو أسماء المرضى)، فلا تحسب بنفسك: أرجع استعلاماً في الحقل "query" وسيُنفَّذ محلياً على البيانات الكاملة ويُعرض الرقم الدقيق للمستخدم. في هذه الحالة لا تذكر رقماً في "answer" بل قل إن النتيجة المحسوبة تظهر أدناه.',
+      'أجب دائماً بكائن JSON فقط بهذا الشكل: {"answer": "نص الإجابة", "query": null أو {"اسم_المرشح": "قيمة"}}.',
+      'أسماء المرشحات المسموحة وقيمها الصحيحة فقط (استخدم القيمة حرفياً كما هي):',
+      JSON.stringify(allowed),
+      'الإحصائيات المجمعة:',
+      JSON.stringify(aiContext(res)),
+    ].join('\n');
+  }
+
+  /** Validate and run an AI-proposed filter set locally. */
+  function runAiQuery(res, query) {
+    const errors = [], applied = {};
+    for (const k in query || {}) {
+      const def = AI_FILTERS[k];
+      const val = query[k];
+      if (!def) { errors.push(`مرشح غير معروف: ${k}`); continue; }
+      if (val === null || val === undefined || val === '') continue;
+      const vals = def.values(res);
+      const hit = vals.find((x) => x === String(val)) || vals.find((x) => normText(x) === normText(val));
+      if (!hit) { errors.push(`القيمة «${val}» غير موجودة في ${def.label}`); continue; }
+      applied[k] = hit;
+    }
+    const vKeys = Object.keys(applied).filter((k) => AI_FILTERS[k].level === 'visit');
+    const pKeys = Object.keys(applied).filter((k) => AI_FILTERS[k].level === 'patient');
+    const visits = res.visits.filter((v) => vKeys.every((k) => AI_FILTERS[k].get(v) === applied[k]));
+    const keys = new Set(visits.map((v) => v.patientKey));
+    let patients = res.patients.filter((p) => keys.has(p.key));
+    patients = patients.filter((p) => pKeys.every((k) => AI_FILTERS[k].get(p) === applied[k]));
+    const pk = new Set(patients.map((p) => p.key));
+    const finalVisits = visits.filter((v) => pk.has(v.patientKey));
+    const desc = Object.keys(applied).map((k) => `${AI_FILTERS[k].label}: ${applied[k]}`).join(' ، ') || 'بدون شروط';
+    return { applied, errors, patients, visits: finalVisits, desc };
+  }
+
+  /** Extract the JSON object from a model reply (tolerates code fences / extra text). */
+  function parseAiReply(text) {
+    const t = String(text || '').trim();
+    const tryParse = (x) => { try { return JSON.parse(x); } catch (e) { return null; } };
+    let obj = tryParse(t);
+    if (!obj) { const m = t.match(/\{[\s\S]*\}/); if (m) obj = tryParse(m[0]); }
+    if (!obj || typeof obj !== 'object') return { answer: t, query: null };
+    const q = obj.query && typeof obj.query === 'object' && Object.keys(obj.query).length ? obj.query : null;
+    return { answer: String(obj.answer ?? ''), query: q };
+  }
+
   return {
     normText, isEmptyVal, classifyNationality, classifyInsurer, deptCategoryOf, detectMapping, scoreHeader,
     readWorkbook, analyze, buildReport, patientColumnSpec, patientQualityCols, visitColumnSpec, unknownColumnSpec, insStateLabel, parseDateValue, fmtDate, FIELDS, FIELD_BY_KEY, ID_LIKE,
+    AI_FILTERS, aiContext, aiSystemPrompt, runAiQuery, parseAiReply,
     NO_INSURANCE_LABEL, MISSING_INSURANCE_LABEL, NON_SAUDI_LABEL, catLabel, insKindLabel,
   };
 });
@@ -1195,6 +1327,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
           state.book = E.readWorkbook(XLSX, wb);
           state.fileName = file.name;
           state.natOverrides = {}; state.mappingOverrides = {};
+          resetAi();
           run();
           setStatus(`تم تحليل «${file.name}» بنجاح.`);
           $('#results').scrollIntoView({ behavior: 'smooth' });
@@ -1529,6 +1662,120 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     $('#dlgBody').replaceChildren(el('div', { class: 'kv' }, kv), el('h3', {}, 'جميع الزيارات'), vbox);
     dataTable(vbox, { columns: E.visitColumnSpec(r), rows: p.visits, exportName: 'زيارات ' + (p.name || p.mrn || 'مريض') });
     $('#dlg').showModal();
+  }
+
+  /* ------------------------------ AI assistant ----------------------- */
+  const AI_URL = 'https://api.groq.com/openai/v1';
+  const LS_KEY = 'nsp-groq-key', LS_MODEL = 'nsp-groq-model';
+  const ai = { history: [] };
+  const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const lsSet = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* storage unavailable */ } };
+  const aiKey = $('#aiKey'), aiModel = $('#aiModel'), aiRemember = $('#aiRemember');
+
+  (function initAi() {
+    const saved = lsGet(LS_KEY);
+    if (saved) { aiKey.value = saved; aiRemember.checked = true; }
+    const m = lsGet(LS_MODEL);
+    if (m) { if (![...aiModel.options].some((o) => o.value === m)) aiModel.append(el('option', { value: m }, m)); aiModel.value = m; }
+    updateKeyState();
+    aiKey.addEventListener('input', () => { if (aiRemember.checked) lsSet(LS_KEY, aiKey.value.trim() || null); updateKeyState(); });
+    aiRemember.addEventListener('change', () => lsSet(LS_KEY, aiRemember.checked ? aiKey.value.trim() || null : null));
+    aiModel.addEventListener('change', () => lsSet(LS_MODEL, aiModel.value));
+    $('#aiModels').addEventListener('click', loadModels);
+    $('#aiShow').addEventListener('click', (e) => {
+      e.preventDefault();
+      const pre = $('#aiPreview');
+      pre.hidden = !pre.hidden;
+      if (!pre.hidden && state.res) pre.textContent = E.aiSystemPrompt(state.res);
+    });
+    $('#aiForm').addEventListener('submit', (e) => { e.preventDefault(); const q = $('#aiInput').value.trim(); if (q) { $('#aiInput').value = ''; askAi(q); } });
+    const chips = ['ما أكثر 3 شركات تأمين وأكثر 3 أقسام؟', 'لخّص لي وضع التأمين للمرضى غير السعوديين', 'من هم المرضى المصريون بدون تأمين؟', 'ما أبرز مشاكل جودة البيانات في الملف؟', 'كم مريض لدى بوبا العربية في الطوارئ؟'];
+    $('#aiChips').replaceChildren(...chips.map((c) => el('button', { type: 'button', onclick: () => askAi(c) }, c)));
+  })();
+
+  function updateKeyState() { $('#aiKeyState').textContent = aiKey.value.trim() ? 'تم إدخال مفتاح ✔' : 'لم يُدخل مفتاح'; }
+  function resetAi() { ai.history = []; $('#aiLog').replaceChildren(); $('#aiPreview').hidden = true; }
+
+  async function groq(path, body) {
+    const key = aiKey.value.trim();
+    if (!key) { $('#aiSettings').open = true; aiKey.focus(); throw new Error('أدخل مفتاح Groq API أولاً من «إعدادات الاتصال».'); }
+    let r;
+    try {
+      r = await fetch(AI_URL + path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    } catch (e) {
+      throw new Error('تعذر الاتصال بخدمة Groq. تحقق من اتصال الإنترنت، أو أن شبكة العمل لا تحجب api.groq.com.');
+    }
+    const txt = await r.text();
+    let data = null; try { data = JSON.parse(txt); } catch (e) { /* not json */ }
+    if (!r.ok) {
+      const msg = (data && data.error && data.error.message) || txt.slice(0, 300);
+      if (r.status === 401) throw new Error('المفتاح غير صالح أو منتهي (401). تحقق من مفتاح Groq.');
+      if (r.status === 429) throw new Error('تم تجاوز حد الاستخدام في Groq (429). انتظر قليلاً ثم أعد المحاولة.');
+      const err = new Error(`خطأ من Groq (${r.status}): ${msg}`); err.status = r.status; err.raw = msg; throw err;
+    }
+    return data;
+  }
+
+  async function loadModels() {
+    try {
+      const data = await groq('/models');
+      const ids = (data.data || []).filter((m) => m.active !== false && !/whisper|tts|guard|playai|orpheus/i.test(m.id)).map((m) => m.id).sort();
+      if (!ids.length) throw new Error('لم تُرجع الخدمة أي نموذج.');
+      const cur = aiModel.value;
+      aiModel.replaceChildren(...ids.map((id) => el('option', { value: id }, id)));
+      aiModel.value = ids.includes(cur) ? cur : ids[0];
+      lsSet(LS_MODEL, aiModel.value);
+      addMsg('bot', `تم تحميل ${ids.length} نموذجاً.`);
+    } catch (e) { addMsg('err', e.message); }
+  }
+
+  function addMsg(kind, text, extra) {
+    const m = el('div', { class: 'msg ' + (kind === 'user' ? 'user' : kind === 'err' ? 'bot err' : 'bot') }, text);
+    if (extra) m.append(extra);
+    $('#aiLog').append(m);
+    m.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    return m;
+  }
+
+  function localResult(q) {
+    const r = E.runAiQuery(state.res, q);
+    const box = el('div', { class: 'local' },
+      el('div', {}, 'النتيجة الدقيقة (محسوبة محلياً من الملف): ', el('b', {}, `${fmtN(r.patients.length)} مريض`), ' — ', el('b', {}, `${fmtN(r.visits.length)} زيارة`)),
+      el('div', { class: 'muted' }, 'الشروط: ' + r.desc));
+    if (r.errors.length) box.append(el('div', { class: 'muted' }, '⚠ تم تجاهل: ' + r.errors.join('؛ ')));
+    if (r.patients.length) {
+      const holder = el('div');
+      const btn = el('button', { class: 'btn small', type: 'button', onclick: () => {
+        btn.remove();
+        dataTable(holder, { columns: E.patientColumnSpec(state.res, E.patientQualityCols()), rows: r.patients, onRowClick: showPatient, rowClass: (p) => (p.flags.length ? 'flag' : ''), exportName: 'نتيجة سؤال' });
+      } }, 'عرض المرضى وبياناتهم الكاملة');
+      box.append(el('div', { style: 'margin-top:6px' }, btn), holder);
+    }
+    return { box, r };
+  }
+
+  async function askAi(question) {
+    if (!state.res) return;
+    addMsg('user', question);
+    const send = $('#aiSend'); send.disabled = true;
+    const wait = addMsg('bot', '… جارٍ التفكير');
+    const messages = [{ role: 'system', content: E.aiSystemPrompt(state.res) }, ...ai.history.slice(-8), { role: 'user', content: question }];
+    const body = { model: aiModel.value, messages, temperature: 0.1, response_format: { type: 'json_object' } };
+    try {
+      let data;
+      try { data = await groq('/chat/completions', body); }
+      catch (e) { if (e.status === 400 && /response_format|json/i.test(e.raw || '')) { delete body.response_format; data = await groq('/chat/completions', body); } else throw e; }
+      const content = data && data.choices && data.choices[0] && data.choices[0].message ? data.choices[0].message.content : '';
+      const reply = E.parseAiReply(content);
+      wait.remove();
+      let extra = null, note = '';
+      if (reply.query) { const lr = localResult(reply.query); extra = lr.box; note = ` [نُفذ الاستعلام محلياً: ${lr.r.patients.length} مريض، ${lr.r.visits.length} زيارة]`; }
+      addMsg('bot', reply.answer || '(لا يوجد نص)', extra);
+      ai.history.push({ role: 'user', content: question }, { role: 'assistant', content: (reply.answer || '') + note });
+    } catch (e) {
+      wait.remove();
+      addMsg('err', e.message);
+    } finally { send.disabled = false; }
   }
 
   /* ------------------------------ report ------------------------------ */

@@ -101,3 +101,22 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .kv span { color: var(--text-2); font-size: 12px; display: block; }
 .foot { padding: 30px 20px; }
 @media (max-width: 600px) { .charts { grid-template-columns: 1fr; } .tbar input[type=search] { min-width: 0; width: 100%; } }
+
+.ai-set summary { cursor: pointer; font-weight: 600; }
+.ai-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 10px; }
+.ai-row label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-2); }
+.ai-row input, .ai-row select { font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; min-width: 260px; direction: ltr; text-align: left; }
+.ai-privacy { font-size: 13px; background: #eef6f3; border: 1px solid #bfe0d4; border-radius: 8px; padding: 8px 12px; margin: 12px 0; }
+.ai-preview { max-height: 260px; overflow: auto; background: #f6f8fa; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 12px; direction: ltr; text-align: left; white-space: pre-wrap; }
+.ai-log { display: flex; flex-direction: column; gap: 10px; max-height: 560px; overflow: auto; }
+.ai-log:empty { display: none; }
+.msg { padding: 10px 14px; border-radius: 10px; max-width: 92%; white-space: pre-wrap; }
+.msg.user { align-self: flex-start; background: #e6effa; }
+.msg.bot { align-self: flex-end; background: #f4f5f7; border: 1px solid var(--line); width: 92%; }
+.msg.err { background: #fdecea; border-color: #f5c2bd; color: var(--bad); }
+.msg .local { margin-top: 8px; padding: 8px 10px; background: #fff; border: 1px solid #bfe0d4; border-radius: 8px; }
+.msg .local b { color: var(--accent-2); }
+.ai-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.ai-chips button { font: inherit; font-size: 13px; border: 1px solid #bcd0ea; background: #f3f7fd; border-radius: 16px; padding: 4px 12px; cursor: pointer; }
+.ai-form { display: flex; gap: 8px; }
+.ai-form input { flex: 1; font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }

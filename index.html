@@ -35,6 +35,28 @@
     </div>
     <div id="warnings"></div>
 
+    <h2>المساعد الذكي</h2>
+    <section class="card ai" id="ai">
+      <details class="ai-set" id="aiSettings">
+        <summary>إعدادات الاتصال (Groq) — <span id="aiKeyState">لم يُدخل مفتاح</span></summary>
+        <div class="ai-row">
+          <label>مفتاح Groq API <input type="password" id="aiKey" autocomplete="off" spellcheck="false" placeholder="gsk_..."></label>
+          <label>النموذج <select id="aiModel"><option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile</option></select></label>
+          <button class="btn small" id="aiModels" type="button">تحديث قائمة النماذج</button>
+        </div>
+        <label class="opt"><input type="checkbox" id="aiRemember"> حفظ المفتاح في هذا المتصفح فقط (لا يُحفظ داخل الملف ولا يُشارك)</label>
+        <p class="muted">لا تضع المفتاح داخل ملف الأداة نفسه إذا كنت ستشاركه مع الآخرين.</p>
+      </details>
+      <p class="ai-privacy">🔒 يُرسل إلى Groq فقط: الإحصائيات المجمعة وأسماء الجنسيات والشركات والأقسام وعناوين الأعمدة. <strong>لا تُرسل أسماء المرضى ولا أرقام الملفات ولا الهويات ولا الجوالات.</strong> الأعداد الدقيقة للأسئلة المركبة تُحسب محلياً على جهازك. <a href="#" id="aiShow">عرض ما سيُرسل بالضبط</a></p>
+      <pre class="ai-preview" id="aiPreview" hidden></pre>
+      <div class="ai-log" id="aiLog" aria-live="polite"></div>
+      <div class="ai-chips" id="aiChips"></div>
+      <form class="ai-form" id="aiForm">
+        <input type="text" id="aiInput" placeholder="اسأل عن البيانات… مثال: كم مريض مصري لدى بوبا في قسم الطوارئ؟" autocomplete="off">
+        <button class="btn primary" type="submit" id="aiSend">إرسال</button>
+      </form>
+    </section>
+
     <h2>لوحة الإحصائيات</h2>
     <div class="kpis" id="kpis"></div>
     <div class="charts">

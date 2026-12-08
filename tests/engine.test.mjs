@@ -101,3 +101,31 @@ test('Excel report builds with all required sheets and round-trips', () => {
   const total = statsRows.find((r) => r[0] === 'إجمالي السجلات التي تمت مراجعتها');
   assert.equal(total[1], expected.total_rows);
 });
+
+test('AI context never contains patient identifiers', () => {
+  const ctx = JSON.stringify(E.aiContext(res)) + E.aiSystemPrompt(res);
+  for (const p of res.patients) {
+    assert.ok(!ctx.includes(p.mrn), 'MRN leaked: ' + p.mrn);
+    if (p.idNumber) assert.ok(!ctx.includes(p.idNumber), 'ID leaked');
+    if (p.name) assert.ok(!ctx.includes(p.name), 'name leaked: ' + p.name);
+  }
+  for (const v of res.visits) if (v.f.mobile) assert.ok(!ctx.includes(v.f.mobile), 'mobile leaked');
+});
+
+test('AI queries are validated and computed locally', () => {
+  const egypt = res.nationalities.find((n) => n.name === 'مصر');
+  const q = E.runAiQuery(res, { nationality: 'مصر' });
+  assert.equal(q.patients.length, egypt.patients);
+  assert.equal(q.visits.length, egypt.visits);
+  const q2 = E.runAiQuery(res, { nationality: 'مصر', insurer: 'بوبا العربية', insuranceState: 'مؤمَّن' });
+  const manual = res.patients.filter((p) => p.visits.some((v) => v.nat.canon === 'مصر' && v.insName === 'بوبا العربية'));
+  assert.equal(q2.patients.length, manual.length);
+  const bad = E.runAiQuery(res, { nationality: 'المريخ', foo: 1 });
+  assert.equal(bad.errors.length, 2);
+});
+
+test('AI reply parser tolerates fences and plain text', () => {
+  assert.deepEqual(E.parseAiReply('```json\n{"answer":"x","query":{"nationality":"مصر"}}\n```'), { answer: 'x', query: { nationality: 'مصر' } });
+  assert.deepEqual(E.parseAiReply('مرحبا'), { answer: 'مرحبا', query: null });
+  assert.equal(E.parseAiReply('{"answer":"y","query":{}}').query, null);
+});
