@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>محلل المرضى غير السعوديين</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <h1>محلل المرضى غير السعوديين</h1>
+    <p class="sub">ارفع ملف Excel لمراجعي المستشفى، وسيستخرج جميع المرضى غير السعوديين من كل الأوراق والأقسام مع بياناتهم كاملة.</p>
+    <p class="privacy">🔒 التحليل يتم بالكامل داخل متصفحك على جهازك — لا يُرسل أي ملف أو بيانات مرضى إلى أي خادم.</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card upload" id="upload">
+    <label class="drop" id="drop" for="file">
+      <input type="file" id="file" accept=".xlsx,.xlsm,.xls,.xlsb,.csv,.ods">
+      <span class="drop-icon" aria-hidden="true">📄</span>
+      <strong>اسحب ملف Excel هنا أو اضغط للاختيار</strong>
+      <span class="muted">يدعم xlsx و xls و xlsb و csv و ods — جميع أوراق العمل تُقرأ</span>
+    </label>
+    <label class="opt"><input type="checkbox" id="optId"> استنتاج الجنسية من رقم الهوية عند غياب الجنسية فقط (1 = سعودي، 2 = مقيم) — <span class="muted">معطّل افتراضياً حتى لا نستنتج بيانات غير مكتوبة</span></label>
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+  </section>
+
+  <section id="results" hidden>
+    <div class="card recon" id="recon"></div>
+    <div class="actions">
+      <button class="btn primary" id="btnReport">⬇ تحميل تقرير Excel الكامل</button>
+      <button class="btn" id="btnNew">تحليل ملف آخر</button>
+    </div>
+    <div id="warnings"></div>
+
+    <h2>لوحة الإحصائيات</h2>
+    <div class="kpis" id="kpis"></div>
+    <div class="charts">
+      <figure class="card chart"><figcaption>عدد المرضى حسب الجنسية</figcaption><div class="cv"><canvas id="chNat"></canvas></div></figure>
+      <figure class="card chart"><figcaption>عدد المرضى حسب شركة التأمين</figcaption><div class="cv"><canvas id="chIns"></canvas></div></figure>
+      <figure class="card chart"><figcaption>عدد المرضى حسب القسم الطبي</figcaption><div class="cv"><canvas id="chDept"></canvas></div></figure>
+      <figure class="card chart"><figcaption>عدد المرضى حسب الفئة العامة للقسم</figcaption><div class="cv"><canvas id="chCat"></canvas></div></figure>
+    </div>
+
+    <h2>قاعدة البيانات التفصيلية</h2>
+    <nav class="tabs" id="tabs" role="tablist"></nav>
+    <div class="card" id="tabBody"></div>
+  </section>
+</main>
+
+<dialog id="dlg">
+  <div class="dlg-head"><h3 id="dlgTitle"></h3><button class="btn" id="dlgClose" aria-label="إغلاق">✕</button></div>
+  <div id="dlgBody"></div>
+</dialog>
+
+<footer class="wrap muted foot">الأداة لا تخترع بيانات: الخانات الفارغة تبقى فارغة وتُوضَّح، وكل صف في التقرير يحمل اسم الورقة ورقم الصف في الملف الأصلي للمطابقة.</footer>
+
+<script src="vendor/xlsx.bundle.js"></script>
+<script src="vendor/chart.umd.min.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,392 @@
+/* واجهة محلل المرضى غير السعوديين — كل المعالجة محلية في المتصفح */
+(function () {
+  'use strict';
+  const E = window.PatientEngine;
+  const $ = (s, r = document) => r.querySelector(s);
+  const el = (tag, attrs = {}, ...kids) => {
+    const n = document.createElement(tag);
+    for (const k in attrs) {
+      if (k === 'class') n.className = attrs[k];
+      else if (k.startsWith('on')) n.addEventListener(k.slice(2), attrs[k]);
+      else if (attrs[k] !== undefined && attrs[k] !== null && attrs[k] !== false) n.setAttribute(k, attrs[k]);
+    }
+    for (const c of kids.flat()) if (c !== null && c !== undefined) n.append(c.nodeType ? c : String(c));
+    return n;
+  };
+  const fmtN = (n) => Number(n || 0).toLocaleString('ar-SA-u-nu-latn');
+
+  const state = { book: null, fileName: '', res: null, natOverrides: {}, mappingOverrides: {}, charts: {}, tab: 'patients' };
+
+  /* ------------------------------ upload ------------------------------ */
+  const drop = $('#drop'), fileInput = $('#file'), statusEl = $('#status');
+  ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', (e) => { const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
+  fileInput.addEventListener('change', () => { if (fileInput.files[0]) loadFile(fileInput.files[0]); });
+  $('#optId').addEventListener('change', () => { if (state.book) run(); });
+  $('#btnNew').addEventListener('click', () => { $('#results').hidden = true; fileInput.value = ''; statusEl.textContent = ''; window.scrollTo({ top: 0, behavior: 'smooth' }); });
+  $('#btnReport').addEventListener('click', downloadReport);
+  $('#dlgClose').addEventListener('click', () => $('#dlg').close());
+
+  function setStatus(msg, err) { statusEl.textContent = msg; statusEl.classList.toggle('err', !!err); }
+
+  function loadFile(file) {
+    setStatus(`جارٍ قراءة «${file.name}» ...`);
+    const reader = new FileReader();
+    reader.onerror = () => setStatus('تعذرت قراءة الملف.', true);
+    reader.onload = () => {
+      setTimeout(() => {
+        try {
+          const wb = XLSX.read(new Uint8Array(reader.result), { type: 'array', cellDates: true });
+          state.book = E.readWorkbook(XLSX, wb);
+          state.fileName = file.name;
+          state.natOverrides = {}; state.mappingOverrides = {};
+          run();
+          setStatus(`تم تحليل «${file.name}» بنجاح.`);
+          $('#results').scrollIntoView({ behavior: 'smooth' });
+        } catch (err) {
+          console.error(err);
+          setStatus('تعذر تحليل الملف: ' + (err && err.message ? err.message : err), true);
+        }
+      }, 30);
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  function run() {
+    state.res = E.analyze(state.book, { natOverrides: state.natOverrides, mappingOverrides: state.mappingOverrides, useIdFallback: $('#optId').checked });
+    $('#results').hidden = false;
+    renderRecon(); renderWarnings(); renderKpis(); renderCharts(); renderTabs();
+  }
+
+  /* ------------------------------ summary ----------------------------- */
+  function renderRecon() {
+    const s = state.res.stats;
+    const box = $('#recon'); box.replaceChildren(
+      el('span', {}, 'الملف: ', el('b', {}, state.fileName)),
+      el('span', {}, 'أوراق العمل: ', el('b', {}, fmtN(s.sheets))),
+      el('span', {}, 'السجلات التي تمت مراجعتها: ', el('b', {}, fmtN(s.totalRows))),
+      el('span', {}, 'سعودي (مستبعد): ', el('b', {}, fmtN(s.saudiRows))),
+      el('span', {}, 'غير سعودي (مستخرج): ', el('b', {}, fmtN(s.nonSaudiRows))),
+      el('span', {}, 'جنسية غير محددة: ', el('b', {}, fmtN(s.unknownNatRows))),
+      el('span', { class: s.reconciled ? 'ok' : 'bad' }, s.reconciled ? '✔ المجموع مطابق لعدد السجلات' : '✖ المجموع غير مطابق'),
+      el('span', { class: 'muted' }, `(تم تخطي ${fmtN(s.emptyRows)} صف فارغ و${fmtN(s.repeatedHeaderRows)} صف عناوين مكرر)`),
+    );
+  }
+
+  function renderWarnings() {
+    const w = $('#warnings'); w.replaceChildren();
+    const res = state.res;
+    const items = [...res.warnings];
+    if (res.stats.unknownNatRows) items.push(`${fmtN(res.stats.unknownNatRows)} سجل بجنسية فارغة أو غامضة لم يُدرج ضمن النتائج — راجعها في تبويب «جنسية غير محددة» أو صنّف قيمها في «مراجعة قيم الجنسية».`);
+    res.sheetReports.filter((r) => r.note).forEach((r) => items.push(`الورقة «${r.name}»: ${r.note}`));
+    if (items.length) w.append(el('div', { class: 'warn' }, el('strong', {}, 'تنبيهات للتدقيق:'), el('ul', {}, items.map((t) => el('li', {}, t)))));
+  }
+
+  function kpi(label, value, detail, small) {
+    return el('div', { class: 'kpi' }, el('div', { class: 'v' + (small ? ' sm' : '') }, value), el('div', { class: 'l' }, label), detail ? el('div', { class: 'd' }, detail) : null);
+  }
+  function renderKpis() {
+    const s = state.res.stats;
+    const pct = (a) => (s.patients ? Math.round((a / s.patients) * 100) + '%' : '');
+    $('#kpis').replaceChildren(
+      kpi('إجمالي المرضى غير السعوديين', fmtN(s.patients), 'بدون تكرار (حسب رقم الملف الطبي)'),
+      kpi('إجمالي الزيارات', fmtN(s.visits)),
+      kpi('عدد الجنسيات', fmtN(s.nationalityCount)),
+      kpi('مرضى لديهم تأمين', fmtN(s.insuredPatients), pct(s.insuredPatients)),
+      kpi('مرضى بدون تأمين', fmtN(s.uninsuredPatients), `${pct(s.uninsuredPatients)} — نقدي ${fmtN(s.cashPatients)}، بلا بيانات ${fmtN(s.missingInsPatients)}`),
+      kpi('أكثر شركة تأمين استقبالاً', s.topInsurer ? s.topInsurer.name : '—', s.topInsurer ? `${fmtN(s.topInsurer.patients)} مريض / ${fmtN(s.topInsurer.visits)} زيارة` : '', true),
+      kpi('أكثر قسم استقبالاً', s.topDept ? s.topDept.name : '—', s.topDept ? `${fmtN(s.topDept.patients)} مريض / ${fmtN(s.topDept.visits)} زيارة` : '', true),
+      kpi('مرضى ببيانات ناقصة', fmtN(s.incompletePatients), `منهم ${fmtN(s.incompleteInsPatients)} ببيانات تأمين ناقصة`),
+    );
+  }
+
+  /* ------------------------------ charts ------------------------------ */
+  function barChart(id, items, onClick) {
+    if (state.charts[id]) state.charts[id].destroy();
+    const TOP = 15;
+    let data = items.slice(0, TOP);
+    if (items.length > TOP) {
+      const rest = items.slice(TOP);
+      data = [...data, { label: `أخرى (${rest.length})`, value: rest.reduce((a, b) => a + b.value, 0), other: true }];
+    }
+    const ctx = document.getElementById(id);
+    ctx.parentElement.style.height = Math.max(160, data.length * 26 + 40) + 'px';
+    state.charts[id] = new Chart(ctx, {
+      type: 'bar',
+      data: { labels: data.map((d) => d.label), datasets: [{ data: data.map((d) => d.value), backgroundColor: '#257de0', hoverBackgroundColor: '#1f5fad', borderRadius: 4, borderSkipped: 'start', barThickness: 16 }] },
+      options: {
+        indexAxis: 'y', maintainAspectRatio: false, animation: false,
+        plugins: { legend: { display: false }, tooltip: { rtl: true, callbacks: { label: (c) => ` ${fmtN(c.parsed.x)} مريض` } } },
+        scales: {
+          x: { beginAtZero: true, ticks: { precision: 0, color: '#5f6670' }, grid: { color: '#eef0f3' }, reverse: true },
+          y: { position: 'right', ticks: { color: '#191919', font: { size: 12 } }, grid: { display: false } },
+        },
+        onClick: (e, els) => { if (els.length && onClick && !data[els[0].index].other) onClick(data[els[0].index]); },
+        onHover: (e, els) => { e.native.target.style.cursor = els.length && onClick ? 'pointer' : 'default'; },
+      },
+    });
+  }
+  function renderCharts() {
+    const r = state.res;
+    barChart('chNat', r.nationalities.map((n) => ({ label: n.name, value: n.patients })), (d) => jumpTo('patients', { 'الجنسية': d.label }));
+    barChart('chIns', r.insurance.map((e) => ({ label: e.name, value: e.patientCount })), (d) => jumpTo('patients', { 'شركة التأمين': d.label }));
+    barChart('chDept', r.departments.map((d) => ({ label: d.name, value: d.patientCount })), (d) => jumpTo('patients', { 'القسم': d.label }));
+    barChart('chCat', r.categories.map((c) => ({ label: c.name, value: c.patientCount })), (d) => jumpTo('patients', { 'فئة القسم': d.label }));
+  }
+  function jumpTo(tab, filters) {
+    state.tab = tab; state.pendingFilters = filters; renderTabs();
+    $('#tabs').scrollIntoView({ behavior: 'smooth' });
+  }
+
+  /* ------------------------------ table ------------------------------- */
+  function displayVal(v) {
+    if (v === null || v === undefined || v === '') return '';
+    if (v instanceof Date) return E.fmtDate(v);
+    return String(v);
+  }
+
+  /**
+   * Generic sortable / searchable / filterable table with Excel export of the current view.
+   * cfg: {desc, columns:[{label,get,comp,num,id}], rows, filters:[{label,get}], rowClass, onRowClick, exportName}
+   */
+  function dataTable(container, cfg) {
+    const st = { q: '', f: {}, sort: null, dir: 1, page: 0, size: 50 };
+    if (state.pendingFilters) { Object.assign(st.f, state.pendingFilters); state.pendingFilters = null; }
+    const searchCache = new WeakMap();
+    const rowText = (r) => {
+      if (typeof r !== 'object') return '';
+      let t = searchCache.get(r);
+      if (t === undefined) { t = E.normText(cfg.columns.map((c) => displayVal(c.get(r))).join(' ')); searchCache.set(r, t); }
+      return t;
+    };
+    const filterVals = (flt, r) => { const v = flt.get(r); return Array.isArray(v) ? v : [v]; };
+
+    const search = el('input', { type: 'search', placeholder: 'بحث في جميع الأعمدة (اسم، رقم ملف، هوية، جوال ...)', 'aria-label': 'بحث' });
+    search.addEventListener('input', () => { st.q = E.normText(search.value); st.page = 0; draw(); });
+    const selects = (cfg.filters || []).map((flt) => {
+      const counts = new Map();
+      cfg.rows.forEach((r) => filterVals(flt, r).forEach((v) => counts.set(v || '(فارغ)', (counts.get(v || '(فارغ)') || 0) + 1)));
+      const opts = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+      const sel = el('select', { 'aria-label': flt.label }, el('option', { value: '' }, `${flt.label}: الكل`), opts.map(([v, n]) => el('option', { value: v }, `${v} (${fmtN(n)})`)));
+      if (st.f[flt.label]) { if (!counts.has(st.f[flt.label])) sel.append(el('option', { value: st.f[flt.label] }, st.f[flt.label])); sel.value = st.f[flt.label]; }
+      sel.addEventListener('change', () => { st.f[flt.label] = sel.value; st.page = 0; draw(); });
+      return sel;
+    });
+    const info = el('span', { class: 'info' });
+    const btnExp = el('button', { class: 'btn small', onclick: () => exportView() }, '⬇ تصدير العرض الحالي إلى Excel');
+    const tbar = el('div', { class: 'tbar' }, search, selects, btnExp, info);
+    const thead = el('thead'), tbody = el('tbody');
+    const table = el('table', { class: 'dt' }, thead, tbody);
+    const pager = el('div', { class: 'pager' });
+    container.replaceChildren(...(cfg.desc ? [el('p', { class: 'tdesc' }, cfg.desc)] : []), tbar, el('div', { class: 'tscroll' }, table), pager);
+
+    const headRow = el('tr', {}, el('th', {}, 'م'), cfg.columns.map((c, i) => el('th', { class: c.comp ? 'comp' : '', onclick: () => { if (st.sort === i) st.dir = -st.dir; else { st.sort = i; st.dir = 1; } draw(); }, title: 'اضغط للترتيب' }, c.label, el('span', { class: 'arr', 'data-i': i }, ''))));
+    thead.append(headRow);
+
+    function filtered() {
+      let rows = cfg.rows;
+      for (const flt of cfg.filters || []) {
+        const want = st.f[flt.label];
+        if (want) rows = rows.filter((r) => filterVals(flt, r).map((v) => v || '(فارغ)').includes(want));
+      }
+      if (st.q) rows = rows.filter((r) => rowText(r).includes(st.q));
+      if (st.sort !== null) {
+        const c = cfg.columns[st.sort];
+        const key = (r) => { const v = c.get(r); return v instanceof Date ? v.getTime() : v; };
+        rows = [...rows].sort((a, b) => {
+          const x = key(a), y = key(b);
+          const ex = x === '' || x === null || x === undefined, ey = y === '' || y === null || y === undefined;
+          if (ex || ey) return ex === ey ? 0 : ex ? 1 : -1;
+          if (typeof x === 'number' && typeof y === 'number') return (x - y) * st.dir;
+          return String(x).localeCompare(String(y), 'ar', { numeric: true }) * st.dir;
+        });
+      }
+      return rows;
+    }
+    function draw() {
+      const rows = filtered();
+      const pages = Math.max(1, Math.ceil(rows.length / st.size));
+      if (st.page >= pages) st.page = pages - 1;
+      const slice = rows.slice(st.page * st.size, (st.page + 1) * st.size);
+      headRow.querySelectorAll('.arr').forEach((a) => { a.textContent = +a.dataset.i === st.sort ? (st.dir > 0 ? ' ▲' : ' ▼') : ''; });
+      tbody.replaceChildren(...slice.map((r, i) => {
+        const tr = el('tr', { class: [(cfg.rowClass && cfg.rowClass(r)) || '', cfg.onRowClick ? 'click' : ''].join(' ').trim() });
+        if (cfg.onRowClick) { tr.addEventListener('click', () => cfg.onRowClick(r)); tr.title = 'اضغط لعرض كل التفاصيل والزيارات'; }
+        tr.append(el('td', { class: 'num' }, st.page * st.size + i + 1));
+        for (const c of cfg.columns) {
+          const t = displayVal(c.get(r));
+          tr.append(t === '' ? el('td', { class: 'empty-cell' }, '—') : el('td', { class: c.num ? 'num' : '' }, t));
+        }
+        return tr;
+      }));
+      if (!slice.length) tbody.append(el('tr', {}, el('td', { colspan: cfg.columns.length + 1, class: 'empty-cell' }, 'لا توجد نتائج')));
+      info.textContent = `${fmtN(rows.length)} من ${fmtN(cfg.rows.length)}`;
+      const sizeSel = el('select', { 'aria-label': 'عدد الصفوف' }, [25, 50, 100, 250, 1000].map((n) => el('option', { value: n, selected: n === st.size ? 'selected' : null }, `${n} صف`)));
+      sizeSel.addEventListener('change', () => { st.size = +sizeSel.value; st.page = 0; draw(); });
+      pager.replaceChildren(
+        el('button', { class: 'btn small', disabled: st.page === 0 ? 'disabled' : null, onclick: () => { st.page--; draw(); } }, '‹ السابق'),
+        el('span', { class: 'muted' }, `صفحة ${fmtN(st.page + 1)} من ${fmtN(pages)}`),
+        el('button', { class: 'btn small', disabled: st.page >= pages - 1 ? 'disabled' : null, onclick: () => { st.page++; draw(); } }, 'التالي ›'),
+        sizeSel,
+      );
+    }
+    function exportView() {
+      const rows = filtered();
+      const aoa = [['م', ...cfg.columns.map((c) => c.label)], ...rows.map((r, i) => [i + 1, ...cfg.columns.map((c) => { const v = c.get(r); return v === null || v === undefined ? '' : c.id ? String(v) : v; })])];
+      const ws = XLSX.utils.aoa_to_sheet(aoa, { cellDates: true });
+      ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length, c: cfg.columns.length } }) };
+      ws['!cols'] = aoa[0].map((h) => ({ wch: Math.min(Math.max(String(h).length + 4, 10), 40) }));
+      for (let c = 0; c <= cfg.columns.length; c++) { const a = XLSX.utils.encode_cell({ r: 0, c }); if (ws[a]) ws[a].s = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { patternType: 'solid', fgColor: { rgb: '1F5FAD' } } }; }
+      const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
+      XLSX.utils.book_append_sheet(wb, ws, (cfg.exportName || 'بيانات').slice(0, 31));
+      XLSX.writeFile(wb, `${cfg.exportName || 'بيانات'} - ${baseName()}.xlsx`, { cellDates: true });
+    }
+    draw();
+  }
+
+  /* ------------------------------ tabs -------------------------------- */
+  function patientFilters() {
+    return [
+      { label: 'الجنسية', get: (p) => p.nationalities },
+      { label: 'شركة التأمين', get: (p) => p.insurers },
+      { label: 'وضع التأمين', get: (p) => E.insStateLabel(p) },
+      { label: 'القسم', get: (p) => p.depts },
+      { label: 'فئة القسم', get: (p) => p.deptCats },
+    ];
+  }
+  const TABS = [
+    { id: 'patients', label: 'جميع المرضى غير السعوديين', count: (r) => r.patients.length, render: (box, r) => dataTable(box, {
+      desc: 'كل مريض في صف مستقل مع جميع أعمدته الأصلية. إذا اختلفت قيمة عمود بين زيارات المريض تظهر كل القيم مفصولة بـ « | » (بدءاً بالأحدث). اضغط على أي مريض لعرض زياراته كاملة. الصفوف الملونة عليها ملاحظات تدقيق.',
+      columns: E.patientColumnSpec(r, E.patientQualityCols()), rows: r.patients, filters: patientFilters(), rowClass: (p) => (p.flags.length ? 'flag' : ''), onRowClick: showPatient, exportName: 'المرضى غير السعوديين' }) },
+    { id: 'visits', label: 'تفاصيل الزيارات', count: (r) => r.visits.length, render: (box, r) => dataTable(box, {
+      desc: 'كل زيارة لمريض غير سعودي كما وردت في الملف الأصلي، مع اسم الورقة ورقم الصف للمطابقة.',
+      columns: E.visitColumnSpec(r), rows: r.visits, exportName: 'تفاصيل الزيارات',
+      filters: [{ label: 'الجنسية', get: (v) => v.nat.canon }, { label: 'شركة التأمين', get: (v) => v.insName }, { label: 'القسم', get: (v) => v.dept }, { label: 'الورقة', get: (v) => v.sheet }],
+      onRowClick: (v) => showPatient(r.patientMap.get(v.patientKey)) }) },
+    { id: 'insurance', label: 'حسب شركة التأمين', count: (r) => r.insurance.filter((e) => e.kind === 'insured').length, render: (box, r) => dataTable(box, {
+      desc: 'تم توحيد اختلاف كتابة أسماء الشركات (مثل: بوبا / BUPA / Bupa Arabia). عمود «الصيغ الأصلية» يوضح ما تم دمجه للتحقق. اضغط على شركة لعرض مرضاها.',
+      columns: [
+        { label: 'شركة التأمين', get: (e) => e.name }, { label: 'النوع', get: (e) => E.insKindLabel(e.kind) },
+        { label: 'عدد المرضى', get: (e) => e.patientCount, num: true }, { label: 'عدد الزيارات', get: (e) => e.visits, num: true },
+        { label: 'الأقسام', get: (e) => [...e.depts.entries()].map(([d, n]) => `${d} (${n})`).join('، ') },
+        { label: 'الجنسيات', get: (e) => [...e.nats.entries()].map(([d, n]) => `${d} (${n})`).join('، ') },
+        { label: 'الصيغ الأصلية في الملف', get: (e) => [...e.spellings.keys()].join(' | ') },
+        { label: 'أسماء المرضى', get: (e) => e.patientNames.join('، ') },
+      ], rows: r.insurance, exportName: 'حسب شركة التأمين', onRowClick: (e) => jumpTo('patients', { 'شركة التأمين': e.name }) }) },
+    { id: 'depts', label: 'حسب القسم', count: (r) => r.departments.length, render: (box, r) => dataTable(box, {
+      desc: 'الأقسام كما وردت فعلياً في الملف (أو العيادة عند غياب القسم)، مع فئة عامة مساعدة. اضغط على قسم لعرض مرضاه.',
+      columns: [
+        { label: 'القسم / العيادة', get: (d) => d.name }, { label: 'الفئة العامة', get: (d) => d.cat },
+        { label: 'عدد المرضى', get: (d) => d.patientCount, num: true }, { label: 'عدد الزيارات', get: (d) => d.visits, num: true },
+        { label: 'شركات التأمين', get: (d) => [...d.insurers.entries()].map(([n, c]) => `${n} (${c})`).join('، ') },
+        { label: 'الصيغ الأصلية', get: (d) => [...d.spellings.keys()].join(' | ') },
+      ], rows: r.departments, filters: [{ label: 'الفئة العامة', get: (d) => d.cat }], exportName: 'حسب القسم', onRowClick: (d) => jumpTo('patients', { 'القسم': d.name }) }) },
+    { id: 'noins', label: 'بدون تأمين', count: (r) => r.patients.filter((p) => !p.hasInsurance).length, render: (box, r) => dataTable(box, {
+      desc: 'المرضى الذين لا توجد لهم أي زيارة بشركة تأمين: إما مسجلون نقدي/كاش أو خانة التأمين فارغة.',
+      columns: E.patientColumnSpec(r, [{ label: 'القيمة الأصلية في خانة التأمين', comp: true, get: (p) => [...new Set(p.visits.map((v) => v.insRaw).filter(Boolean))].join('، ') || '(فارغ)' }]),
+      rows: r.patients.filter((p) => !p.hasInsurance), filters: patientFilters().filter((f) => f.label !== 'شركة التأمين'), onRowClick: showPatient, exportName: 'بدون تأمين' }) },
+    { id: 'incomplete', label: 'بيانات ناقصة', count: (r) => r.patients.filter((p) => p.missing.length || p.insMissing.length || p.flags.length).length, render: (box, r) => {
+      const rows = r.patients.filter((p) => p.missing.length || p.insMissing.length || p.flags.length);
+      dataTable(box, {
+        desc: 'المرضى الذين لديهم حقول فارغة (فقط للأعمدة الموجودة في ورقتهم)، أو بيانات تأمين ناقصة (بوليصة/فئة/حالة)، أو تعارضات مثل نفس رقم الملف بأسماء مختلفة.',
+        columns: [...E.patientQualityCols(), ...E.patientColumnSpec(r)], rows, onRowClick: showPatient, rowClass: (p) => (p.flags.length ? 'flag' : ''), exportName: 'بيانات ناقصة',
+        filters: [
+          { label: 'الحقل الناقص', get: (p) => [...p.missing, ...p.insMissing.map((x) => 'تأمين: ' + x)] },
+          { label: 'شركة التأمين', get: (p) => p.insurers },
+          { label: 'ملاحظات', get: (p) => (p.flags.length ? 'عليه ملاحظات' : 'بدون ملاحظات') },
+        ] });
+    } },
+    { id: 'unknown', label: 'جنسية غير محددة', count: (r) => r.unknownRows.length, render: (box, r) => dataTable(box, {
+      desc: 'سجلات لم تُدرج ضمن غير السعوديين لأن الجنسية فارغة أو غامضة (مثل «مواطن»). لا نخمّن الجنسية — صنّف القيم يدوياً من تبويب «مراجعة قيم الجنسية» إن رغبت.',
+      columns: E.unknownColumnSpec(r), rows: r.unknownRows, exportName: 'جنسية غير محددة',
+      filters: [{ label: 'السبب', get: (v) => v.nat.reason }, { label: 'الورقة', get: (v) => v.sheet }] }) },
+    { id: 'natreview', label: 'مراجعة قيم الجنسية', count: (r) => r.natReview.length, render: renderNatReview },
+    { id: 'mapping', label: 'خريطة الأعمدة', count: () => null, render: renderMapping },
+  ];
+
+  function renderTabs() {
+    const r = state.res;
+    const tabs = $('#tabs');
+    tabs.replaceChildren(...TABS.map((t) => {
+      const c = t.count(r);
+      return el('button', { role: 'tab', 'aria-selected': String(t.id === state.tab), onclick: () => { state.tab = t.id; renderTabs(); } }, t.label, c === null ? null : el('span', { class: 'count' }, `(${fmtN(c)})`));
+    }));
+    const t = TABS.find((x) => x.id === state.tab) || TABS[0];
+    t.render($('#tabBody'), r);
+  }
+
+  function renderNatReview(box, r) {
+    const sel = {};
+    const rows = r.natReview.map((n) => {
+      const s = el('select', { 'aria-label': 'تصنيف ' + n.sample },
+        el('option', { value: 'saudi' }, 'سعودي'), el('option', { value: 'nonsaudi' }, 'غير سعودي'), el('option', { value: 'unknown' }, 'غير محدد'));
+      s.value = n.effective; sel[n.norm] = { s, auto: n.auto };
+      return el('tr', {},
+        el('td', {}, n.sample), el('td', {}, n.spellings.join(' | ')), el('td', { class: 'num' }, fmtN(n.count)),
+        el('td', {}, el('span', { class: 'pill ' + n.auto }, E.catLabel(n.auto))), el('td', {}, s), el('td', {}, n.canon || '—'), el('td', { class: 'muted' }, n.reason));
+    });
+    const apply = () => {
+      const ov = {};
+      for (const k in sel) if (sel[k].s.value !== sel[k].auto) ov[k] = sel[k].s.value;
+      state.natOverrides = ov; state.tab = 'natreview'; run();
+    };
+    box.replaceChildren(
+      el('p', { class: 'tdesc' }, 'جميع القيم المختلفة الموجودة في أعمدة الجنسية وتصنيفها. إذا وجدت قيمة صُنفت خطأ غيّر تصنيفها ثم اضغط «إعادة التحليل». (القيم غير الموجودة في قاموس التوحيد تُعامل كجنسية غير سعودية وتُعرض كما هي — راجعها هنا.)'),
+      el('div', { class: 'tbar' }, el('button', { class: 'btn primary', onclick: apply }, 'إعادة التحليل بالتصنيف المعدّل'), el('button', { class: 'btn', onclick: () => { state.natOverrides = {}; run(); } }, 'استعادة التصنيف التلقائي')),
+      el('div', { class: 'tscroll' }, el('table', { class: 'dt' },
+        el('thead', {}, el('tr', {}, ['القيمة', 'كل الصيغ', 'عدد السجلات', 'التصنيف التلقائي', 'التصنيف المعتمد', 'الجنسية الموحدة', 'السبب'].map((h) => el('th', {}, h)))),
+        el('tbody', {}, rows))),
+    );
+  }
+
+  function renderMapping(box, r) {
+    const allHeaders = [...new Set(state.book.sheets.flatMap((s) => s.headers))];
+    const sels = {};
+    const fieldRows = E.FIELDS.map((f) => {
+      const s = el('select', { 'aria-label': f.label }, el('option', { value: '' }, '(تلقائي)'), el('option', { value: '__none__' }, '(تجاهل — لا يوجد)'), allHeaders.map((h) => el('option', { value: h }, h)));
+      s.value = state.mappingOverrides[f.key] || '';
+      sels[f.key] = s;
+      const detected = r.sheetReports.map((sr) => sr.mapping[f.key] ? `${sr.name}: ${sr.mapping[f.key]}` : null).filter(Boolean).join(' ، ');
+      return el('tr', {}, el('td', {}, el('strong', {}, f.label)), el('td', {}, detected || el('span', { class: 'empty-cell' }, 'لم يُكتشف')), el('td', {}, s));
+    });
+    const apply = () => { const ov = {}; for (const k in sels) if (sels[k].value) ov[k] = sels[k].value; state.mappingOverrides = ov; state.tab = 'mapping'; run(); };
+    box.replaceChildren(
+      el('p', { class: 'tdesc' }, 'الأعمدة التي تعرّف عليها البرنامج في كل ورقة. إذا كان أحد الأعمدة مكتشفاً بشكل خاطئ أو غير مكتشف، اختره يدوياً ثم اضغط «تطبيق». جميع الأعمدة الأصلية تُعرض في النتائج دائماً بغض النظر عن هذا الربط.'),
+      el('div', { class: 'tscroll' }, el('table', { class: 'dt' }, el('thead', {}, el('tr', {}, ['الحقل', 'العمود المكتشف (حسب الورقة)', 'تحديد يدوي'].map((h) => el('th', {}, h)))), el('tbody', {}, fieldRows))),
+      el('div', { class: 'tbar', style: 'margin-top:10px' }, el('button', { class: 'btn primary', onclick: apply }, 'تطبيق وإعادة التحليل')),
+      el('h3', {}, 'أوراق العمل'),
+      el('div', { class: 'tscroll' }, el('table', { class: 'dt' },
+        el('thead', {}, el('tr', {}, ['الورقة', 'صف العناوين', 'السجلات', 'سعودي', 'غير سعودي', 'غير محدد', 'صفوف فارغة', 'ملاحظة'].map((h) => el('th', {}, h)))),
+        el('tbody', {}, r.sheetReports.map((sr) => el('tr', {}, el('td', {}, sr.name + (sr.hidden ? ' (مخفية)' : '')), el('td', { class: 'num' }, sr.headerRow ?? '—'), el('td', { class: 'num' }, fmtN(sr.dataRows)), el('td', { class: 'num' }, fmtN(sr.saudi)), el('td', { class: 'num' }, fmtN(sr.nonSaudi)), el('td', { class: 'num' }, fmtN(sr.unknown)), el('td', { class: 'num' }, fmtN(sr.empty)), el('td', {}, sr.note || '')))))),
+    );
+  }
+
+  /* ------------------------------ patient dialog ---------------------- */
+  function showPatient(p) {
+    if (!p) return;
+    const r = state.res;
+    $('#dlgTitle').textContent = `${p.name || '(بدون اسم)'} — ${p.mrn || p.idNumber || ''} — ${fmtN(p.visitCount)} زيارة`;
+    const kv = E.patientColumnSpec(r, E.patientQualityCols()).map((c) => {
+      const v = displayVal(c.get(p));
+      return el('div', {}, el('span', {}, c.label), v === '' ? el('em', { class: 'empty-cell' }, 'فارغ') : v);
+    });
+    const vbox = el('div');
+    $('#dlgBody').replaceChildren(el('div', { class: 'kv' }, kv), el('h3', {}, 'جميع الزيارات'), vbox);
+    dataTable(vbox, { columns: E.visitColumnSpec(r), rows: p.visits, exportName: 'زيارات ' + (p.name || p.mrn || 'مريض') });
+    $('#dlg').showModal();
+  }
+
+  /* ------------------------------ report ------------------------------ */
+  function baseName() { return state.fileName.replace(/\.[^.]+$/, ''); }
+  function downloadReport() {
+    const btn = $('#btnReport'); btn.disabled = true; btn.textContent = 'جارٍ إنشاء التقرير ...';
+    setTimeout(() => {
+      try {
+        const wb = E.buildReport(XLSX, state.res, { fileName: state.fileName, date: E.fmtDate(new Date()) });
+        XLSX.writeFile(wb, `تقرير المرضى غير السعوديين - ${baseName()}.xlsx`, { cellDates: true, compression: true });
+      } catch (e) { console.error(e); alert('تعذر إنشاء التقرير: ' + e.message); }
+      btn.disabled = false; btn.textContent = '⬇ تحميل تقرير Excel الكامل';
+    }, 30);
+  }
+})();

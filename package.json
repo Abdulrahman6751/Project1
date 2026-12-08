@@ -1,0 +1,14 @@
+{
+  "name": "non-saudi-patients-analyzer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "أداة تحليل ملفات Excel لمراجعي المستشفى واستخراج المرضى غير السعوديين",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "build": "node tools/build.mjs",
+    "sample": "python3 samples/generate_sample.py"
+  },
+  "devDependencies": {
+    "xlsx-js-style": "1.2.0"
+  }
+}
