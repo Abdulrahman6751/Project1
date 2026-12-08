@@ -10,4 +10,6 @@ html = html.replace(/<script src="([^"]+)"><\/script>/g, (_, p) => `<script>\n${
 mkdirSync(join(root, 'dist'), { recursive: true });
 const out = join(root, 'dist', 'non-saudi-patients-analyzer.html');
 writeFileSync(out, html);
+// index.html for static hosting (Vercel serves dist/ — see vercel.json)
+writeFileSync(join(root, 'dist', 'index.html'), html);
 console.log('built', out, (html.length / 1024).toFixed(0) + ' KB');
