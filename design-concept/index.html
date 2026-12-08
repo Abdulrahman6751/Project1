@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280">
+<title>سِجِل — تصور تصميمي (Desktop)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/*
+  VOICE   : clinical, calm, precise — a hospital records office that runs like a modern SaaS.
+  IDEA    : the medical record folder: tabbed, stamped, reconciled — every number traceable to a row.
+  PICTURE : the reconciliation ribbon (173 = 59 + 100 + 14) is the hero; everything else hangs off it.
+  COLOUR  : deep clinical teal (dominant), ink navy (support), warm coral (sharp accent, used sparingly).
+  TYPE    : IBM Plex Sans Arabic — 4 sizes: 30 / 20 / 15 / 13, tabular numbers everywhere.
+  Design tokens below are named so they can be lifted 1:1 into the production css/style.css later.
+*/
+:root{
+  /* brand */
+  --teal-950:#042B2E; --teal-900:#06373B; --teal-800:#0A4A4F; --teal-700:#0E5E64; --teal-600:#12767C;
+  --teal-500:#1A8F93; --teal-300:#7CC6C4; --teal-100:#D9F0EE; --teal-50:#EEF8F7;
+  --coral-600:#D9583F; --coral-500:#E8735A; --coral-100:#FCE6E0;
+  /* neutrals */
+  --ink:#0F1F2A; --ink-2:#465763; --ink-3:#7C8B95; --line:#E3E9EB; --line-2:#EEF2F3;
+  --bg:#F3F6F6; --surface:#FFFFFF; --surface-2:#F8FAFA;
+  /* status (reserved — never used as series colours) */
+  --ok:#1E9467; --ok-bg:#E3F4EC; --warn:#C98113; --warn-bg:#FBF0DC; --bad:#C8424F; --bad-bg:#FBE7E9; --info:#2E6CC9; --info-bg:#E4EDFA;
+  /* shape & depth */
+  --r-sm:8px; --r:12px; --r-lg:18px; --r-xl:24px;
+  --sh-1:0 1px 2px rgba(15,31,42,.05),0 1px 1px rgba(15,31,42,.03);
+  --sh-2:0 4px 14px -4px rgba(15,31,42,.10),0 2px 4px rgba(15,31,42,.04);
+  --sh-3:0 18px 40px -12px rgba(6,55,59,.28);
+  --ease:cubic-bezier(.2,.7,.2,1);
+  --font:"IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.6 var(--font);font-feature-settings:"tnum";-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+svg.i{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+svg.i.sm{width:16px;height:16px}
+.num{font-variant-numeric:tabular-nums}
+:focus-visible{outline:3px solid color-mix(in srgb,var(--teal-500) 45%,transparent);outline-offset:2px;border-radius:6px}
+
+/* ---------- app shell ---------- */
+.app{display:grid;grid-template-columns:276px 1fr;min-height:100vh;min-width:1280px}
+.side{position:sticky;top:0;height:100vh;background:radial-gradient(120% 60% at 100% 0%,#0E5E64 0%,transparent 60%),linear-gradient(180deg,var(--teal-900),var(--teal-950));color:#D7ECEB;display:flex;flex-direction:column;padding:22px 16px 18px}
+.brand{display:flex;align-items:center;gap:12px;padding:4px 8px 22px}
+.brand-mark{width:42px;height:42px;border-radius:12px;background:linear-gradient(145deg,#24A9A9,#0E5E64);display:grid;place-items:center;box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 6px 16px -6px rgba(0,0,0,.5)}
+.brand-name{font-size:20px;font-weight:700;color:#fff;line-height:1.1}
+.brand-sub{font-size:12px;color:#8CC3C1}
+.nav-group{font-size:12px;color:#6FA6A5;padding:14px 12px 6px;font-weight:500}
+.nav a{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;color:#CFE6E5;text-decoration:none;font-weight:500;position:relative;transition:background .2s var(--ease),color .2s}
+.nav a:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav a.on{background:rgba(255,255,255,.11);color:#fff}
+.nav a.on::before{content:"";position:absolute;inset-inline-start:-16px;top:10px;bottom:10px;width:4px;border-radius:0 4px 4px 0;background:var(--teal-300)}
+.nav .badge{margin-inline-start:auto;font-size:12px;font-weight:600;background:rgba(255,255,255,.12);padding:1px 8px;border-radius:20px}
+.nav .badge.alert{background:var(--coral-500);color:#fff}
+.side-foot{margin-top:auto;display:grid;gap:12px}
+.privacy{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.09);border-radius:var(--r);padding:12px 14px;font-size:13px;color:#BFDDDB;display:flex;gap:10px}
+.privacy strong{color:#fff;display:block;font-weight:600}
+.me{display:flex;align-items:center;gap:10px;padding:8px;border-radius:10px}
+.avatar{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:14px;flex:none}
+.me .avatar{background:#2B7F80;color:#fff}
+.me small{display:block;color:#7FB2B1;font-size:12px}
+
+.main{display:flex;flex-direction:column;min-height:100vh}
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:16px;padding:22px 32px 14px;background:rgba(243,246,246,.82);backdrop-filter:saturate(1.4) blur(12px);border-bottom:1px solid var(--line)}
+.crumbs{font-size:13px;color:var(--ink-3)}
+.crumbs b{display:block;font-size:20px;color:var(--ink);font-weight:700;line-height:1.3}
+.search{margin-inline-start:auto;display:flex;align-items:center;gap:8px;width:340px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 12px;color:var(--ink-3);transition:border-color .2s,box-shadow .2s}
+.search:focus-within{border-color:var(--teal-500);box-shadow:0 0 0 4px var(--teal-50)}
+.search input{border:0;outline:0;flex:1;background:none;font-size:14px}
+kbd{font:500 11px var(--font);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 6px;color:var(--ink-3);background:var(--surface-2)}
+.file-chip{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:6px 12px 6px 8px;font-size:13px}
+.file-chip .ic{width:30px;height:30px;border-radius:8px;background:#E3F3EA;color:#16794C;display:grid;place-items:center}
+.file-chip small{display:block;color:var(--ink-3);font-size:12px;line-height:1.2}
+.iconbtn{width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--surface);display:grid;place-items:center;cursor:pointer;color:var(--ink-2);position:relative;transition:transform .15s,border-color .2s}
+.iconbtn:hover{border-color:var(--teal-300);color:var(--teal-700)}
+.iconbtn .dot{position:absolute;top:8px;inset-inline-end:9px;width:8px;height:8px;border-radius:50%;background:var(--coral-500);border:2px solid var(--surface)}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:600;font-size:14px;cursor:pointer;color:var(--ink);transition:transform .15s var(--ease),box-shadow .2s,background .2s,border-color .2s;white-space:nowrap}
+.btn:hover{border-color:var(--teal-300);box-shadow:var(--sh-1)}
+.btn:active{transform:translateY(1px) scale(.99)}
+.btn.primary{background:linear-gradient(180deg,var(--teal-600),var(--teal-700));border-color:var(--teal-700);color:#fff;box-shadow:0 6px 16px -8px rgba(14,94,100,.8),inset 0 1px 0 rgba(255,255,255,.15)}
+.btn.primary:hover{background:linear-gradient(180deg,var(--teal-500),var(--teal-600))}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--teal-700)}
+.btn.ghost:hover{background:var(--teal-50)}
+.btn.sm{height:32px;padding:0 12px;font-size:13px;border-radius:8px}
+.btn.lg{height:48px;padding:0 22px;font-size:15px;border-radius:12px}
+
+.content{padding:28px 32px 48px;max-width:1520px;width:100%}
+.view{display:none;animation:rise .45s var(--ease)}
+.view.on{display:block}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* ---------- cards & common ---------- */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--sh-1)}
+.card-h{display:flex;align-items:center;gap:10px;padding:18px 20px 6px}
+.card-h h3{margin:0;font-size:16px;font-weight:600}
+.card-h p{margin:0;font-size:13px;color:var(--ink-3)}
+.card-h .act{margin-inline-start:auto}
+.card-b{padding:12px 20px 20px}
+.grid{display:grid;gap:20px}
+.section-title{display:flex;align-items:end;gap:12px;margin:34px 0 14px}
+.section-title h2{margin:0;font-size:20px;font-weight:700}
+.section-title p{margin:0;color:var(--ink-3);font-size:14px}
+.section-title .act{margin-inline-start:auto;display:flex;gap:8px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:3px 10px;border-radius:20px;white-space:nowrap}
+.pill.ok{background:var(--ok-bg);color:var(--ok)} .pill.warn{background:var(--warn-bg);color:var(--warn)} .pill.bad{background:var(--bad-bg);color:var(--bad)} .pill.mute{background:var(--line-2);color:var(--ink-2)} .pill.teal{background:var(--teal-50);color:var(--teal-700)}
+.pill .d{width:6px;height:6px;border-radius:50%;background:currentColor}
+.muted{color:var(--ink-3)}
+.mono-chip{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-weight:700;font-size:14px;flex:none}
+
+/* ---------- hero / reconciliation ---------- */
+.hero{position:relative;overflow:hidden;border-radius:var(--r-xl);padding:28px 32px;color:#E4F4F3;background:radial-gradient(90% 140% at 0% 0%,rgba(124,198,196,.28),transparent 55%),linear-gradient(120deg,var(--teal-800),var(--teal-950));box-shadow:var(--sh-3);display:grid;grid-template-columns:1.25fr 1fr;gap:36px;align-items:center}
+.hero::after{content:"";position:absolute;inset:auto -60px -120px auto;width:340px;height:340px;border-radius:50%;border:56px solid rgba(255,255,255,.04)}
+.hero h1{margin:6px 0 6px;font-size:30px;line-height:1.25;font-weight:700;color:#fff;text-wrap:balance}
+.hero .eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#A8DAD8;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.1);padding:4px 12px;border-radius:20px}
+.hero p{margin:0;color:#B7DCDA;max-width:58ch}
+.hero-actions{display:flex;gap:10px;margin-top:20px}
+.hero .btn.on-dark{background:#fff;color:var(--teal-800);border-color:#fff}
+.hero .btn.on-dark-ghost{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.18);color:#fff}
+.recon{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:var(--r-lg);padding:20px;position:relative;z-index:1}
+.recon-top{display:flex;align-items:baseline;gap:10px}
+.recon-top .big{font-size:40px;font-weight:700;color:#fff;line-height:1}
+.recon-top .ok{margin-inline-start:auto;display:inline-flex;gap:6px;align-items:center;font-size:13px;font-weight:600;color:#7EE2B8;background:rgba(30,148,103,.18);padding:4px 10px;border-radius:20px}
+.ribbon{display:flex;height:14px;border-radius:8px;overflow:hidden;margin:16px 0 14px;gap:2px;background:rgba(255,255,255,.06)}
+.ribbon span{display:block;height:100%;transform-origin:right;animation:grow 1s var(--ease) both}
+@keyframes grow{from{transform:scaleX(0)}}
+.legend3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.legend3 div{font-size:13px;color:#A9CFCD}
+.legend3 b{display:block;font-size:20px;color:#fff;font-weight:600}
+.legend3 i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:6px;vertical-align:middle}
+.recon-foot{margin-top:14px;padding-top:12px;border-top:1px dashed rgba(255,255,255,.14);font-size:12px;color:#8FC0BE;display:flex;gap:16px}
+
+/* ---------- KPI ---------- */
+.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:16px;margin-top:22px}
+.kpi{padding:18px;border-radius:var(--r-lg);background:var(--surface);border:1px solid var(--line);box-shadow:var(--sh-1);transition:transform .25s var(--ease),box-shadow .25s;position:relative;overflow:hidden;cursor:default}
+.kpi:hover{transform:translateY(-3px);box-shadow:var(--sh-2)}
+.kpi .k-ic{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:var(--teal-50);color:var(--teal-700);margin-bottom:14px}
+.kpi .v{font-size:30px;font-weight:700;line-height:1.1;letter-spacing:-.5px}
+.kpi .l{font-size:13px;color:var(--ink-2);margin-top:4px}
+.kpi .d{font-size:12px;color:var(--ink-3);margin-top:8px;display:flex;align-items:center;gap:6px}
+.kpi.accent .k-ic{background:var(--coral-100);color:var(--coral-600)}
+.kpi .ring{position:absolute;top:16px;inset-inline-end:16px;width:46px;height:46px}
+
+/* ---------- bars ---------- */
+.bars{display:grid;gap:12px}
+.bar-row{display:grid;grid-template-columns:150px 1fr 74px;align-items:center;gap:14px;font-size:14px;cursor:pointer;padding:3px 6px;margin:0 -6px;border-radius:8px;transition:background .15s}
+.bar-row:hover{background:var(--surface-2)}
+.bar-row .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar-track{height:10px;background:var(--line-2);border-radius:6px;overflow:hidden}
+.bar-fill{height:100%;border-radius:6px;background:linear-gradient(270deg,var(--teal-500),var(--teal-700));transform-origin:right;animation:grow .9s var(--ease) both}
+.bar-row .val{text-align:left;font-weight:600}
+.bar-row .val small{font-weight:400;color:var(--ink-3);margin-inline-start:4px}
+
+.ins-row{display:grid;grid-template-columns:34px 1fr auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line-2)}
+.ins-row:last-child{border-bottom:0}
+.ins-row .nm{font-weight:600;font-size:14px}
+.ins-row .meta{font-size:12px;color:var(--ink-3)}
+.ins-row .share{width:120px}
+.ins-row .share .bar-track{height:6px}
+
+.cat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.cat{border:1px solid var(--line);border-radius:var(--r);padding:14px;display:flex;gap:12px;align-items:center;cursor:pointer;transition:border-color .2s,transform .2s var(--ease),background .2s}
+.cat:hover{border-color:var(--teal-300);transform:translateY(-2px);background:var(--teal-50)}
+.cat .ci{width:40px;height:40px;border-radius:11px;background:var(--teal-50);color:var(--teal-700);display:grid;place-items:center}
+.cat b{font-size:20px;display:block;line-height:1.1}
+.cat span{font-size:13px;color:var(--ink-2)}
+
+.alerts{display:grid;gap:10px}
+.alert{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:var(--r);border:1px solid var(--line);background:var(--surface-2);font-size:14px}
+.alert .ai-ic{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;flex:none}
+.alert.w .ai-ic{background:var(--warn-bg);color:var(--warn)} .alert.b .ai-ic{background:var(--bad-bg);color:var(--bad)} .alert.i .ai-ic{background:var(--info-bg);color:var(--info)}
+.alert b{display:block;font-weight:600}
+.alert small{color:var(--ink-3)}
+.alert .btn{margin-inline-start:auto}
+
+/* ---------- upload ---------- */
+.stepper{display:flex;gap:0;margin-bottom:24px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:6px}
+.step{flex:1;display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:12px;color:var(--ink-3);font-size:14px;transition:background .3s,color .3s}
+.step .n{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;border:1.5px solid var(--line);font-weight:600;font-size:13px;background:var(--surface);transition:all .3s var(--ease)}
+.step.done{color:var(--ink-2)} .step.done .n{background:var(--teal-600);border-color:var(--teal-600);color:#fff}
+.step.cur{background:var(--teal-50);color:var(--teal-800);font-weight:600} .step.cur .n{border-color:var(--teal-600);color:var(--teal-700);box-shadow:0 0 0 4px rgba(26,143,147,.15)}
+.step small{display:block;font-size:12px;font-weight:400;color:var(--ink-3)}
+.up-grid{display:grid;grid-template-columns:1.5fr 1fr;gap:20px;align-items:start}
+.drop{position:relative;border-radius:var(--r-xl);padding:54px 30px;text-align:center;background:linear-gradient(var(--surface),var(--surface)) padding-box,repeating-linear-gradient(90deg,var(--teal-300) 0 10px,transparent 10px 18px) border-box;border:2px dashed var(--teal-300);transition:background .25s,border-color .25s,transform .25s var(--ease);cursor:pointer}
+.drop:hover,.drop.over{background:var(--teal-50);border-color:var(--teal-500);transform:scale(1.005)}
+.drop .art{width:120px;height:96px;margin:0 auto 18px;position:relative}
+.drop h3{margin:0 0 6px;font-size:20px;font-weight:700}
+.drop p{margin:0 0 20px;color:var(--ink-3)}
+.formats{display:flex;gap:6px;justify-content:center;margin-top:18px}
+.formats span{font-size:12px;font-weight:600;color:var(--ink-2);border:1px solid var(--line);background:var(--surface-2);padding:2px 10px;border-radius:6px}
+.fileprog{margin-top:18px;display:none;text-align:right;padding:16px;border-radius:var(--r);border:1px solid var(--line);background:var(--surface)}
+.fileprog.on{display:block;animation:rise .35s var(--ease)}
+.fp-top{display:flex;gap:12px;align-items:center}
+.fp-top .file-ic{width:44px;height:44px;border-radius:11px;background:#E3F3EA;color:#16794C;display:grid;place-items:center}
+.fp-top b{display:block}
+.prog{height:8px;border-radius:6px;background:var(--line-2);overflow:hidden;margin-top:12px}
+.prog span{display:block;height:100%;width:0;background:linear-gradient(270deg,var(--teal-500),var(--teal-700));border-radius:6px;transition:width .3s linear;position:relative;overflow:hidden}
+.prog span::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.45),transparent);animation:shine 1.2s linear infinite}
+@keyframes shine{from{transform:translateX(100%)}to{transform:translateX(-100%)}}
+.sheets{display:grid;gap:8px;margin-top:14px}
+.sheet{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;opacity:0;transform:translateY(4px);transition:opacity .35s,transform .35s var(--ease)}
+.sheet.in{opacity:1;transform:none}
+.sheet .si{width:30px;height:30px;border-radius:8px;background:var(--teal-50);color:var(--teal-700);display:grid;place-items:center}
+.sheet small{display:block;color:var(--ink-3);font-size:12px}
+.sheet .pill{margin-inline-start:auto}
+.opts{display:grid;gap:12px}
+.opt{display:flex;gap:14px;align-items:flex-start;padding:16px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);transition:border-color .2s,box-shadow .2s}
+.opt:hover{border-color:var(--teal-300);box-shadow:var(--sh-1)}
+.opt .oi{width:38px;height:38px;border-radius:10px;background:var(--teal-50);color:var(--teal-700);display:grid;place-items:center;flex:none}
+.opt b{display:block;font-weight:600;font-size:14px}
+.opt small{display:block;color:var(--ink-3);font-size:13px;line-height:1.5;margin-top:2px}
+.opt .tag{font-size:11px;font-weight:600;color:var(--ink-3);background:var(--line-2);border-radius:6px;padding:1px 8px;margin-top:8px;display:inline-block}
+.switch{margin-inline-start:auto;position:relative;width:44px;height:26px;flex:none}
+.switch input{appearance:none;width:44px;height:26px;border-radius:20px;background:#CDD6D9;cursor:pointer;transition:background .25s;margin:0}
+.switch input::after{content:"";position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .25s var(--ease)}
+.switch input:checked{background:var(--teal-600)}
+.switch input:checked::after{transform:translateX(-18px)}
+.switch input:disabled{opacity:.55;cursor:not-allowed}
+.analyzing{display:none;margin-top:18px}
+.analyzing.on{display:block}
+.stage{display:flex;align-items:center;gap:10px;font-size:14px;padding:6px 0;color:var(--ink-3)}
+.stage .sdot{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;flex:none}
+.stage.run{color:var(--ink)} .stage.run .sdot{border-color:var(--teal-500);border-top-color:transparent;animation:spin .8s linear infinite}
+.stage.ok{color:var(--ink-2)} .stage.ok .sdot{background:var(--teal-600);border-color:var(--teal-600);color:#fff}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ---------- table ---------- */
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid var(--line)}
+.toolbar .search{margin:0;width:280px}
+.seg{display:inline-flex;background:var(--line-2);border-radius:10px;padding:3px}
+.seg button{white-space:nowrap;border:0;background:none;padding:6px 14px;border-radius:8px;font-size:13px;font-weight:600;color:var(--ink-2);cursor:pointer;transition:background .2s,color .2s}
+.seg button.on{background:var(--surface);color:var(--teal-800);box-shadow:var(--sh-1)}
+.fsel{position:relative}
+.fsel select{appearance:none;height:36px;padding:0 12px 0 32px;border:1px solid var(--line);border-radius:9px;background:var(--surface);font-size:13px;font-weight:500;cursor:pointer;transition:border-color .2s}
+.fsel select:hover{border-color:var(--teal-300)}
+.fsel svg{position:absolute;left:10px;top:10px;pointer-events:none;color:var(--ink-3)}
+.fsel.active select{border-color:var(--teal-500);background:var(--teal-50);color:var(--teal-800)}
+.chips-active{display:flex;gap:6px;flex-wrap:wrap;padding:10px 20px 0}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--teal-50);color:var(--teal-800);border:1px solid var(--teal-100);font-size:12px;font-weight:600;border-radius:20px;padding:3px 6px 3px 10px}
+.chip button{border:0;background:none;cursor:pointer;color:inherit;display:grid;place-items:center;padding:0}
+.tbl-wrap{overflow:auto;max-height:640px}
+table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:14px}
+table.t th{position:sticky;top:0;background:var(--surface-2);color:var(--ink-2);font-weight:600;font-size:12px;text-align:right;padding:12px 16px;border-bottom:1px solid var(--line);white-space:nowrap;cursor:pointer;user-select:none;z-index:1}
+table.t th:hover{color:var(--teal-700)}
+table.t th .s{opacity:.35;margin-inline-start:4px}
+table.t th.sorted .s{opacity:1;color:var(--teal-600)}
+table.t td{padding:12px 14px;border-bottom:1px solid var(--line-2);vertical-align:middle;white-space:nowrap}
+table.t tbody tr{transition:background .15s;cursor:pointer}
+table.t tbody tr:hover td{background:#F5FAFA}
+table.t tbody tr:hover .row-go{opacity:1;transform:none}
+.pt{display:flex;align-items:center;gap:12px}
+.pt b{display:block;font-weight:600}
+.pt small{display:block;color:var(--ink-3);font-size:12px;direction:ltr;text-align:right}
+.dept-chips{display:flex;gap:4px}
+.dept-chips span{font-size:12px;background:var(--line-2);border-radius:6px;padding:2px 8px;color:var(--ink-2)}
+.q-ok{color:var(--ok)} .q-warn{color:var(--warn)}
+.row-go{opacity:0;transform:translateX(4px);transition:all .2s var(--ease);color:var(--teal-600)}
+.pager{display:flex;align-items:center;gap:10px;padding:14px 20px;font-size:13px;color:var(--ink-3)}
+.pager .pages{margin-inline-start:auto;display:flex;gap:4px}
+.pager .pages button{min-width:34px;height:34px;border-radius:8px;border:1px solid var(--line);background:var(--surface);cursor:pointer;font-weight:600;font-size:13px}
+.pager .pages button.on{background:var(--teal-700);color:#fff;border-color:var(--teal-700)}
+
+/* ---------- drawer ---------- */
+.scrim{position:fixed;inset:0;background:rgba(6,30,34,.35);backdrop-filter:blur(2px);opacity:0;pointer-events:none;transition:opacity .3s;z-index:40}
+.scrim.on{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;bottom:0;left:0;width:560px;background:var(--surface);z-index:50;box-shadow:24px 0 60px -20px rgba(6,30,34,.35);transform:translateX(-102%);transition:transform .4s var(--ease);display:flex;flex-direction:column}
+.drawer.on{transform:none}
+.dr-head{padding:24px;background:linear-gradient(135deg,var(--teal-50),#fff);border-bottom:1px solid var(--line)}
+.dr-head .row{display:flex;gap:14px;align-items:center}
+.dr-head .avatar{width:56px;height:56px;font-size:20px;background:var(--teal-700);color:#fff}
+.dr-head h3{margin:0;font-size:20px}
+.dr-head .ids{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
+.dr-body{padding:20px 24px;overflow:auto;flex:1}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:0 20px}
+.kv div{padding:10px 0;border-bottom:1px dashed var(--line)}
+.kv span{display:block;font-size:12px;color:var(--ink-3)}
+.kv em{color:var(--bad);font-style:normal;font-size:13px}
+.tl{position:relative;margin-top:8px;padding-inline-start:22px}
+.tl::before{content:"";position:absolute;top:6px;bottom:6px;inset-inline-start:7px;width:2px;background:var(--teal-100)}
+.tl-item{position:relative;padding:8px 0 14px}
+.tl-item::before{content:"";position:absolute;inset-inline-start:-20px;top:13px;width:12px;height:12px;border-radius:50%;background:#fff;border:3px solid var(--teal-500)}
+.tl-item b{font-weight:600}
+.tl-item small{display:block;color:var(--ink-3);font-size:12px}
+.flag{display:flex;gap:8px;align-items:flex-start;background:var(--warn-bg);color:#7A5208;border-radius:10px;padding:10px 12px;font-size:13px;margin-top:10px}
+.dr-foot{padding:14px 24px;border-top:1px solid var(--line);display:flex;gap:8px}
+
+/* ---------- insurance / dept views ---------- */
+.ins-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.ins-card{padding:20px;transition:transform .25s var(--ease),box-shadow .25s}
+.ins-card:hover{transform:translateY(-3px);box-shadow:var(--sh-2)}
+.ins-card .hd{display:flex;gap:12px;align-items:center}
+.ins-card .hd .mono-chip{width:46px;height:46px;font-size:17px;border-radius:13px}
+.ins-card h4{margin:0;font-size:16px}
+.ins-card .stat{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+.ins-card .stat div{background:var(--surface-2);border-radius:10px;padding:10px 12px}
+.ins-card .stat b{font-size:22px;display:block;line-height:1.1}
+.ins-card .stat span{font-size:12px;color:var(--ink-3)}
+.variants{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.variants span{font-size:12px;border:1px dashed var(--line);border-radius:6px;padding:1px 8px;color:var(--ink-2);direction:ltr}
+.lbl-sm{font-size:12px;color:var(--ink-3);margin-top:12px}
+
+/* ---------- quality ---------- */
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);padding:0 20px}
+.tabs button{border:0;background:none;padding:14px 14px;font-weight:600;font-size:14px;color:var(--ink-3);cursor:pointer;position:relative;transition:color .2s}
+.tabs button.on{color:var(--teal-800)}
+.tabs button.on::after{content:"";position:absolute;bottom:-1px;inset-inline:10px;height:3px;border-radius:3px 3px 0 0;background:var(--teal-600)}
+.tabs .cnt{font-size:12px;background:var(--line-2);border-radius:10px;padding:0 7px;margin-inline-start:6px;color:var(--ink-2)}
+.nat-sel{display:inline-flex;background:var(--line-2);border-radius:8px;padding:2px}
+.nat-sel button{border:0;background:none;font-size:12px;font-weight:600;padding:4px 10px;border-radius:6px;cursor:pointer;color:var(--ink-2)}
+.nat-sel button.on.s{background:#fff;color:var(--ok);box-shadow:var(--sh-1)}
+.nat-sel button.on.n{background:#fff;color:var(--teal-700);box-shadow:var(--sh-1)}
+.nat-sel button.on.u{background:#fff;color:var(--warn);box-shadow:var(--sh-1)}
+.conf{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-3)}
+.conf i{display:inline-block;width:40px;height:5px;border-radius:4px;background:var(--line-2);position:relative;overflow:hidden}
+.conf i::after{content:"";position:absolute;inset:0;width:var(--w);background:var(--ok);border-radius:4px}
+
+/* ---------- AI ---------- */
+.ai-layout{display:grid;grid-template-columns:1fr 340px;gap:20px;align-items:start}
+.chat{display:flex;flex-direction:column;height:680px}
+.chat-log{flex:1;overflow:auto;padding:24px;display:flex;flex-direction:column;gap:16px}
+.msg{max-width:78%;padding:12px 16px;border-radius:16px;font-size:15px;animation:rise .35s var(--ease)}
+.msg.u{align-self:flex-start;background:var(--teal-700);color:#fff;border-end-start-radius:4px}
+.msg.b{align-self:flex-end;background:var(--surface-2);border:1px solid var(--line);border-end-end-radius:4px}
+.local-res{margin-top:10px;background:#fff;border:1px solid var(--teal-100);border-radius:12px;padding:12px 14px}
+.local-res .lr-top{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--teal-700);font-weight:600}
+.local-res .lr-n{font-size:26px;font-weight:700;margin:4px 0}
+.typing{display:inline-flex;gap:4px}
+.typing i{width:7px;height:7px;border-radius:50%;background:var(--ink-3);animation:blink 1.2s infinite}
+.typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.composer{border-top:1px solid var(--line);padding:14px;display:flex;gap:10px;align-items:center}
+.composer input{flex:1;height:48px;border:1px solid var(--line);border-radius:12px;padding:0 16px;font-size:15px;outline:0;transition:border-color .2s,box-shadow .2s}
+.composer input:focus{border-color:var(--teal-500);box-shadow:0 0 0 4px var(--teal-50)}
+.suggest{display:grid;gap:8px}
+.suggest button{text-align:right;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:12px 14px;font-size:14px;cursor:pointer;display:flex;gap:10px;align-items:center;transition:border-color .2s,background .2s,transform .2s var(--ease)}
+.suggest button:hover{border-color:var(--teal-300);background:var(--teal-50);transform:translateX(-2px)}
+.sent-box{font-size:13px;color:var(--ink-2)}
+.sent-box li{margin:4px 0}
+
+/* ---------- reports ---------- */
+.rep-grid{display:grid;grid-template-columns:1fr 360px;gap:20px;align-items:start}
+.rep-list{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:20px}
+.rep{display:flex;gap:12px;align-items:flex-start;padding:14px;border:1px solid var(--line);border-radius:var(--r);cursor:pointer;transition:border-color .2s,background .2s}
+.rep:hover{border-color:var(--teal-300)}
+.rep.sel{border-color:var(--teal-500);background:var(--teal-50)}
+.rep .ck{width:22px;height:22px;border-radius:7px;border:1.5px solid var(--line);display:grid;place-items:center;flex:none;background:#fff;transition:all .2s;color:#fff}
+.rep.sel .ck{background:var(--teal-600);border-color:var(--teal-600)}
+.rep b{display:block;font-size:14px}
+.rep small{display:block;font-size:12px;color:var(--ink-3)}
+.rep .no{font-size:12px;font-weight:700;color:var(--teal-700);background:#fff;border:1px solid var(--teal-100);border-radius:6px;padding:0 6px;margin-inline-end:6px}
+.summary-card{padding:22px;position:sticky;top:96px}
+.summary-card .preview{border-radius:12px;border:1px solid var(--line);background:linear-gradient(var(--surface-2),#fff);padding:14px;margin:14px 0}
+.xls{display:grid;grid-template-columns:repeat(5,1fr);gap:2px}
+.xls i{height:10px;background:var(--line-2);border-radius:2px}
+.xls i.h{background:var(--teal-600)}
+.xls-tabs{display:flex;gap:2px;margin-top:8px}
+.xls-tabs span{font-size:10px;background:#fff;border:1px solid var(--line);border-radius:3px 3px 0 0;padding:0 4px;color:var(--ink-3)}
+
+/* ---------- toast & notes ---------- */
+.toast{position:fixed;bottom:28px;left:50%;transform:translate(-50%,40px);opacity:0;background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;display:flex;align-items:center;gap:10px;font-size:14px;box-shadow:var(--sh-3);transition:all .35s var(--ease);z-index:60}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.toast .ok{width:24px;height:24px;border-radius:50%;background:var(--ok);display:grid;place-items:center}
+.notes-btn{position:fixed;bottom:24px;left:24px;z-index:30;border-radius:30px;box-shadow:var(--sh-2)}
+.notes{position:fixed;bottom:80px;left:24px;width:380px;max-height:70vh;overflow:auto;z-index:30;padding:20px;display:none;font-size:13px;color:var(--ink-2)}
+.notes.on{display:block;animation:rise .3s var(--ease)}
+.notes h4{margin:0 0 6px;font-size:15px;color:var(--ink)}
+.swatches{display:flex;gap:6px;margin:8px 0 12px}
+.swatches i{width:30px;height:30px;border-radius:8px;display:block;border:1px solid rgba(0,0,0,.06)}
+.notes ul{padding-inline-start:18px;margin:6px 0}
+.demo-badge{position:fixed;left:24px;z-index:70;background:var(--coral-500);color:#fff;font-size:12px;font-weight:600;padding:3px 12px;border-radius:0 0 10px 10px;top:0;box-shadow:var(--sh-1)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="demo-badge">تصور تصميمي — بيانات تجريبية وهمية للعرض فقط</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 3.5a4 4 0 0 1 0 8M22 21v-1a6 6 0 0 0-4-5.6"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-hosp" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 21v-4h6v4M12 7v5M9.5 9.5h5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 9v5M12 17h.01"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></symbol>
+  <symbol id="i-report" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 17v-3M12 17v-6M16 17v-2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-cols" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></symbol>
+  <symbol id="i-xls" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h8M12 13v4"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2-5 4 10 2-5h6"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5z"/><path d="M2 13l10 5 10-5"/></symbol>
+  <symbol id="i-id" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16a3 3 0 0 1 6 0M14 10h4M14 14h3"/></symbol>
+  <symbol id="i-merge" viewBox="0 0 24 24"><path d="M6 3v6a6 6 0 0 0 6 6h6M15 12l3 3-3 3M6 21v-3"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></symbol>
+  <symbol id="i-ward" viewBox="0 0 24 24"><path d="M3 18v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6M3 15h18M3 21v-3M21 21v-3M7 10V7"/></symbol>
+  <symbol id="i-er" viewBox="0 0 24 24"><path d="M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z"/></symbol>
+  <symbol id="i-tooth" viewBox="0 0 24 24"><path d="M7 3c-2.5 0-4 2-4 4.5 0 3 1.5 4 2 7s1 6.5 2.5 6.5S9.5 16 12 16s3 5 4.5 5 2-3.5 2.5-6.5 2-4 2-7C21 5 19.5 3 17 3c-2 0-3 1-5 1S9 3 7 3z"/></symbol>
+  <symbol id="i-baby" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M10 8h.01M14 8h.01M10.5 10.5a2 2 0 0 0 3 0M6 21a6 6 0 0 1 12 0"/></symbol>
+  <symbol id="i-bone" viewBox="0 0 24 24"><path d="M17 10l-7 7a2.5 2.5 0 1 1-3.5 0A2.5 2.5 0 1 1 6.5 13.5l7-7a2.5 2.5 0 1 1 3.5 0 2.5 2.5 0 1 1 0 3.5z"/></symbol>
+  <symbol id="i-scalpel" viewBox="0 0 24 24"><path d="M14 4l6 6-9 9H5v-6z"/><path d="M11 7l6 6"/></symbol>
+  <symbol id="i-steth" viewBox="0 0 24 24"><path d="M6 3v6a5 5 0 0 0 10 0V3M11 14v2a5 5 0 0 0 10 0v-2"/><circle cx="21" cy="12" r="2"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-8-4.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 9c0 6.5-8 11-8 11z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-1-1.5-1-2.5 1-1.5 2-1.5h2a4 4 0 0 0 4-4c0-4.5-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/></symbol>
+</svg>
+
+<div class="app">
+  <!-- ================= SIDEBAR ================= -->
+  <aside class="side" aria-label="القائمة الرئيسية">
+    <div class="brand">
+      <div class="brand-mark"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6v5h5v6h-5v5H9v-5H4V9h5z" fill="rgba(255,255,255,.14)"/><path d="M7 12h3l1-2 2 4 1-2h3"/></svg></div>
+      <div><div class="brand-name">سِجِل</div><div class="brand-sub">تحليلات مراجعي المستشفى</div></div>
+    </div>
+    <nav class="nav">
+      <div class="nav-group">الرئيسية</div>
+      <a href="#" data-v="dash" class="on"><svg class="i"><use href="#i-home"/></svg>لوحة التحكم</a>
+      <a href="#" data-v="upload"><svg class="i"><use href="#i-upload"/></svg>تحليل ملف جديد</a>
+      <div class="nav-group">النتائج</div>
+      <a href="#" data-v="patients"><svg class="i"><use href="#i-users"/></svg>المرضى غير السعوديين<span class="badge num" data-count="patients"></span></a>
+      <a href="#" data-v="insurance"><svg class="i"><use href="#i-shield"/></svg>شركات التأمين<span class="badge num" data-count="ins"></span></a>
+      <a href="#" data-v="depts"><svg class="i"><use href="#i-hosp"/></svg>الأقسام الطبية<span class="badge num" data-count="depts"></span></a>
+      <div class="nav-group">الجودة والأدوات</div>
+      <a href="#" data-v="quality"><svg class="i"><use href="#i-alert"/></svg>جودة البيانات<span class="badge alert num" data-count="issues"></span></a>
+      <a href="#" data-v="ai"><svg class="i"><use href="#i-spark"/></svg>المساعد الذكي</a>
+      <a href="#" data-v="reports"><svg class="i"><use href="#i-report"/></svg>التقارير والتصدير</a>
+    </nav>
+    <div class="side-foot">
+      <div class="privacy"><svg class="i"><use href="#i-lock"/></svg><div><strong>معالجة محلية 100%</strong>الملفات تُحلل داخل متصفحك ولا تُرفع إلى أي خادم.</div></div>
+      <div class="me"><div class="avatar">م</div><div>مستخدم تجريبي<small>قسم الشؤون المالية</small></div></div>
+    </div>
+  </aside>
+
+  <!-- ================= MAIN ================= -->
+  <div class="main">
+    <header class="top">
+      <div class="crumbs" id="crumbs">سِجِل / <b>لوحة التحكم</b></div>
+      <label class="search"><svg class="i sm"><use href="#i-search"/></svg><input id="gsearch" placeholder="ابحث باسم مريض أو رقم ملف أو هوية…"><kbd>Ctrl K</kbd></label>
+      <div class="file-chip"><div class="ic"><svg class="i sm"><use href="#i-xls"/></svg></div><div><b>visits_demo_2026.xlsx</b><small>3 أوراق · 173 سجل · قبل دقيقتين</small></div></div>
+      <button class="iconbtn" aria-label="التنبيهات"><svg class="i"><use href="#i-bell"/></svg><span class="dot"></span></button>
+      <button class="btn primary" data-go="reports"><svg class="i sm"><use href="#i-download"/></svg>تحميل التقرير</button>
+    </header>
+
+    <main class="content">
+      <!-- ========== DASHBOARD ========== -->
+      <section class="view on" id="v-dash">
+        <div class="hero">
+          <div>
+            <span class="eyebrow"><svg class="i sm"><use href="#i-check"/></svg>اكتمل التحليل · 8 ديسمبر 2026، 09:42</span>
+            <h1 id="heroTitle">69 مريضاً غير سعودي في 100 زيارة عبر 9 أقسام</h1>
+            <p>تمت مراجعة كل السجلات في جميع أوراق العمل دون استثناء. كل رقم في هذه اللوحة قابل للتتبع حتى الصف الأصلي في ملف Excel.</p>
+            <div class="hero-actions">
+              <button class="btn lg on-dark" data-go="patients"><svg class="i sm"><use href="#i-users"/></svg>عرض قاعدة المرضى</button>
+              <button class="btn lg on-dark-ghost" data-go="reports"><svg class="i sm"><use href="#i-download"/></svg>تقرير Excel (11 ورقة)</button>
+            </div>
+          </div>
+          <div class="recon">
+            <div class="recon-top"><span class="big num">173</span><span>سجلاً تمت مراجعتها</span><span class="ok"><svg class="i sm"><use href="#i-check"/></svg>المجموع مطابق</span></div>
+            <div class="ribbon" aria-label="توزيع السجلات">
+              <span style="flex:100;background:#7CE0D6" title="غير سعودي"></span>
+              <span style="flex:59;background:rgba(255,255,255,.35);animation-delay:.15s" title="سعودي"></span>
+              <span style="flex:14;background:#F2A48F;animation-delay:.3s" title="غير محدد"></span>
+            </div>
+            <div class="legend3">
+              <div><i style="background:#7CE0D6"></i>غير سعودي<b class="num">100</b></div>
+              <div><i style="background:rgba(255,255,255,.35)"></i>سعودي (مستبعد)<b class="num">59</b></div>
+              <div><i style="background:#F2A48F"></i>للمراجعة<b class="num">14</b></div>
+            </div>
+            <div class="recon-foot"><span>3 صفوف فارغة تم تخطيها</span><span>1 صف عناوين مكرر</span><span>0 سجل مفقود</span></div>
+          </div>
+        </div>
+
+        <div class="kpis" id="kpis"></div>
+
+        <div class="section-title"><div><h2>التوزيعات</h2><p>اضغط على أي عنصر لفتح قائمة المرضى مُصفّاة به</p></div></div>
+        <div class="grid" style="grid-template-columns:1.1fr 1fr 1fr">
+          <div class="card"><div class="card-h"><svg class="i" style="color:var(--teal-600)"><use href="#i-globe"/></svg><div><h3>حسب الجنسية</h3><p>عدد المرضى بدون تكرار</p></div></div><div class="card-b bars" id="natBars"></div></div>
+          <div class="card"><div class="card-h"><svg class="i" style="color:var(--teal-600)"><use href="#i-shield"/></svg><div><h3>شركات التأمين</h3><p>مرضى · زيارات · الحصة</p></div><button class="btn ghost sm act" data-go="insurance">الكل<svg class="i sm"><use href="#i-chev"/></svg></button></div><div class="card-b" id="insList"></div></div>
+          <div class="card"><div class="card-h"><svg class="i" style="color:var(--warn)"><use href="#i-alert"/></svg><div><h3>تحتاج انتباهك</h3><p>قبل اعتماد التقرير</p></div></div><div class="card-b alerts" id="alerts"></div></div>
+        </div>
+        <div class="section-title"><div><h2>الأقسام الطبية</h2><p>مجمّعة في فئات عامة — والأقسام الفعلية كما وردت في الملف داخل كل فئة</p></div><div class="act"><button class="btn sm" data-go="depts">كل الأقسام</button></div></div>
+        <div class="cat-grid" id="catGrid"></div>
+      </section>
+
+      <!-- ========== UPLOAD ========== -->
+      <section class="view" id="v-upload">
+        <div class="stepper" id="stepper">
+          <div class="step cur" data-s="1"><span class="n">1</span><div>رفع الملف<small>xlsx · xls · csv</small></div></div>
+          <div class="step" data-s="2"><span class="n">2</span><div>قراءة الأوراق<small>اكتشاف العناوين</small></div></div>
+          <div class="step" data-s="3"><span class="n">3</span><div>التصنيف والتوحيد<small>جنسية · تأمين · قسم</small></div></div>
+          <div class="step" data-s="4"><span class="n">4</span><div>النتائج والتقرير<small>لوحة + Excel</small></div></div>
+        </div>
+        <div class="up-grid">
+          <div>
+            <div class="drop" id="drop" tabindex="0" role="button" aria-label="رفع ملف Excel">
+              <div class="art">
+                <svg viewBox="0 0 120 96" width="120" height="96" fill="none">
+                  <rect x="22" y="10" width="64" height="80" rx="10" fill="#EEF8F7" stroke="#7CC6C4" stroke-width="2"/>
+                  <rect x="34" y="4" width="64" height="80" rx="10" fill="#fff" stroke="#1A8F93" stroke-width="2"/>
+                  <path d="M46 28h40M46 40h40M46 52h40M46 64h26M60 22v48" stroke="#D9F0EE" stroke-width="3" stroke-linecap="round"/>
+                  <rect x="40" y="18" width="52" height="8" rx="3" fill="#12767C" opacity=".9"/>
+                  <circle cx="94" cy="72" r="16" fill="#12767C"/><path d="M94 79V65M88 71l6-6 6 6" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+              <h3>اسحب ملف Excel الخاص بالمراجعين وأفلته هنا</h3>
+              <p>سنقرأ جميع أوراق العمل — حتى المخفية — ونكتشف صف العناوين تلقائياً</p>
+              <button class="btn primary lg" type="button" id="btnPick"><svg class="i sm"><use href="#i-plus"/></svg>اختيار ملف من الجهاز</button>
+              <div class="formats"><span>XLSX</span><span>XLS</span><span>XLSB</span><span>CSV</span><span>ODS</span></div>
+            </div>
+            <div class="fileprog" id="fileprog">
+              <div class="fp-top"><div class="file-ic"><svg class="i"><use href="#i-xls"/></svg></div><div><b>visits_demo_2026.xlsx</b><small class="muted" id="fpTxt">جارٍ القراءة… 0%</small></div><button class="btn ghost sm" style="margin-inline-start:auto" type="button" id="fpCancel"><svg class="i sm"><use href="#i-x"/></svg></button></div>
+              <div class="prog"><span id="fpBar"></span></div>
+              <div class="sheets" id="sheets"></div>
+              <div class="analyzing" id="analyzing">
+                <div class="stage" data-st="0"><span class="sdot"></span>تصنيف الجنسيات (سعودي / غير سعودي / غير محدد)</div>
+                <div class="stage" data-st="1"><span class="sdot"></span>توحيد أسماء الجنسيات وشركات التأمين</div>
+                <div class="stage" data-st="2"><span class="sdot"></span>تجميع الزيارات حسب رقم الملف الطبي</div>
+                <div class="stage" data-st="3"><span class="sdot"></span>التحقق من مطابقة المجموع لعدد السجلات</div>
+              </div>
+            </div>
+          </div>
+          <div class="card" style="padding:20px">
+            <h3 style="margin:0 0 4px;font-size:16px">خيارات التحليل</h3>
+            <p class="muted" style="margin:0 0 16px;font-size:13px">القواعد الأساسية مفعّلة دائماً لضمان الدقة</p>
+            <div class="opts">
+              <div class="opt"><div class="oi"><svg class="i"><use href="#i-id"/></svg></div><div><b>استنتاج الجنسية من رقم الهوية</b><small>عند غياب الجنسية فقط: يبدأ بـ 1 = سعودي، 2 = مقيم. تُوسم السجلات بأنها «مستنتجة».</small><span class="tag">اختياري · معطّل افتراضياً</span></div><label class="switch"><input type="checkbox" aria-label="استنتاج الجنسية من رقم الهوية"></label></div>
+              <div class="opt"><div class="oi"><svg class="i"><use href="#i-merge"/></svg></div><div><b>توحيد اختلاف الكتابة</b><small>مصري / مصرية / Egyptian ← مصر · بوبا / BUPA ← بوبا العربية، مع عرض الصيغ الأصلية.</small><span class="tag">مفعّل دائماً</span></div><label class="switch"><input type="checkbox" checked disabled aria-label="توحيد اختلاف الكتابة"></label></div>
+              <div class="opt"><div class="oi"><svg class="i"><use href="#i-users"/></svg></div><div><b>تجميع المريض برقم الملف الطبي</b><small>MRN ثم رقم الهوية. لا دمج أبداً بسبب تشابه الأسماء، ولا تُفقد أي زيارة.</small><span class="tag">مفعّل دائماً</span></div><label class="switch"><input type="checkbox" checked disabled aria-label="تجميع المريض"></label></div>
+              <div class="opt"><div class="oi"><svg class="i"><use href="#i-eye"/></svg></div><div><b>عدم تخمين البيانات الناقصة</b><small>الجنسية الفارغة أو الغامضة («مواطن») تُحال للمراجعة اليدوية ولا تُصنّف تلقائياً.</small><span class="tag">مفعّل دائماً</span></div><label class="switch"><input type="checkbox" checked disabled aria-label="عدم التخمين"></label></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== PATIENTS ========== -->
+      <section class="view" id="v-patients">
+        <div class="section-title" style="margin-top:0"><div><h2>قاعدة المرضى غير السعوديين</h2><p>كل مريض في صف مستقل مع جميع أعمدته الأصلية — اضغط على أي صف لعرض الملف الكامل</p></div>
+          <div class="act"><button class="btn sm"><svg class="i sm"><use href="#i-cols"/></svg>الأعمدة (24)</button><button class="btn sm" id="expView"><svg class="i sm"><use href="#i-download"/></svg>تصدير العرض الحالي</button></div></div>
+        <div class="card">
+          <div class="toolbar">
+            <div class="seg" id="seg"><button class="on" type="button">المرضى <span class="num">69</span></button><button type="button">الزيارات <span class="num">100</span></button></div>
+            <label class="search"><svg class="i sm"><use href="#i-search"/></svg><input id="tSearch" placeholder="بحث: اسم، رقم ملف، هوية، جوال…"></label>
+            <div class="fsel" data-f="nat"><select id="fNat" aria-label="الجنسية"></select><svg class="i sm"><use href="#i-down"/></svg></div>
+            <div class="fsel" data-f="ins"><select id="fIns" aria-label="شركة التأمين"></select><svg class="i sm"><use href="#i-down"/></svg></div>
+            <div class="fsel" data-f="state"><select id="fState" aria-label="وضع التأمين"></select><svg class="i sm"><use href="#i-down"/></svg></div>
+            <div class="fsel" data-f="dept"><select id="fDept" aria-label="القسم"></select><svg class="i sm"><use href="#i-down"/></svg></div>
+          </div>
+          <div class="chips-active" id="chips"></div>
+          <div class="tbl-wrap"><table class="t" id="tbl"><thead></thead><tbody></tbody></table></div>
+          <div class="pager" id="pager"></div>
+        </div>
+      </section>
+
+      <!-- ========== INSURANCE ========== -->
+      <section class="view" id="v-insurance">
+        <div class="section-title" style="margin-top:0"><div><h2>المرضى حسب شركات التأمين</h2><p>تم دمج الصيغ المختلفة لاسم كل شركة — راجع «الصيغ الأصلية» للتحقق</p></div></div>
+        <div class="ins-cards" id="insCards"></div>
+      </section>
+
+      <!-- ========== DEPARTMENTS ========== -->
+      <section class="view" id="v-depts">
+        <div class="section-title" style="margin-top:0"><div><h2>الأقسام الطبية</h2><p>الأقسام كما وردت فعلياً في الملف، مع فئة عامة مساعدة</p></div></div>
+        <div class="cat-grid" id="catGrid2" style="grid-template-columns:repeat(5,1fr)"></div>
+        <div class="card" style="margin-top:20px"><div class="tbl-wrap"><table class="t" id="deptTbl"></table></div></div>
+      </section>
+
+      <!-- ========== QUALITY ========== -->
+      <section class="view" id="v-quality">
+        <div class="section-title" style="margin-top:0"><div><h2>جودة البيانات والمراجعة</h2><p>كل ما لم يُحسم آلياً يظهر هنا — لا شيء يُحذف أو يُخمَّن</p></div></div>
+        <div class="card">
+          <div class="tabs" id="qTabs">
+            <button class="on" data-q="unk" type="button">جنسية غير محددة<span class="cnt num">14</span></button>
+            <button data-q="inc" type="button">بيانات ناقصة<span class="cnt num">20</span></button>
+            <button data-q="nat" type="button">مراجعة قيم الجنسية<span class="cnt num">29</span></button>
+            <button data-q="map" type="button">خريطة الأعمدة<span class="cnt num">17</span></button>
+          </div>
+          <div id="qBody" style="padding:4px 0"></div>
+        </div>
+      </section>
+
+      <!-- ========== AI ========== -->
+      <section class="view" id="v-ai">
+        <div class="section-title" style="margin-top:0"><div><h2>المساعد الذكي</h2><p>اسأل بلغتك — الأعداد الدقيقة تُحسب محلياً من الملف، والنموذج لا يرى أي بيانات شخصية</p></div><div class="act"><span class="pill ok"><span class="d"></span>متصل · llama-3.3-70b</span></div></div>
+        <div class="ai-layout">
+          <div class="card chat">
+            <div class="chat-log" id="chatLog">
+              <div class="msg b">مرحباً 👋 حلّلت ملف <b>visits_demo_2026.xlsx</b>. يمكنك سؤالي عن الجنسيات أو شركات التأمين أو الأقسام أو جودة البيانات.</div>
+            </div>
+            <form class="composer" id="composer"><input id="aiIn" placeholder="مثال: كم مريض مصري لدى بوبا في الطوارئ؟" autocomplete="off"><button class="btn primary lg" type="submit"><svg class="i sm"><use href="#i-send"/></svg>إرسال</button></form>
+          </div>
+          <div class="grid">
+            <div class="card" style="padding:18px"><h3 style="margin:0 0 12px;font-size:15px">اقتراحات</h3><div class="suggest" id="suggest"></div></div>
+            <div class="card" style="padding:18px"><h3 style="margin:0 0 8px;font-size:15px;display:flex;gap:8px;align-items:center"><svg class="i sm" style="color:var(--ok)"><use href="#i-shield"/></svg>ما الذي يُرسل للنموذج؟</h3>
+              <ul class="sent-box"><li>✔ أعداد مجمّعة (جنسية، شركة، قسم)</li><li>✔ أسماء الأعمدة والفئات</li><li>✖ لا أسماء مرضى</li><li>✖ لا أرقام ملفات ولا هويات</li><li>✖ لا أرقام جوال</li></ul>
+              <button class="btn sm" type="button"><svg class="i sm"><use href="#i-eye"/></svg>معاينة النص المُرسل</button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== REPORTS ========== -->
+      <section class="view" id="v-reports">
+        <div class="section-title" style="margin-top:0"><div><h2>التقارير والتصدير</h2><p>ملف Excel واحد منسّق من اليمين لليسار، بعوامل تصفية جاهزة في كل ورقة</p></div></div>
+        <div class="rep-grid">
+          <div class="card"><div class="rep-list" id="repList"></div></div>
+          <div class="card summary-card">
+            <h3 style="margin:0;font-size:16px">ملخص التصدير</h3>
+            <div class="preview"><div class="xls">
+              <i class="h"></i><i class="h"></i><i class="h"></i><i class="h"></i><i class="h"></i>
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            </div><div class="xls-tabs"><span>المرضى</span><span>التأمين</span><span>الأقسام</span><span>…</span></div></div>
+            <div style="display:grid;gap:8px;font-size:14px">
+              <div style="display:flex;justify-content:space-between"><span class="muted">الأوراق المختارة</span><b class="num" id="repCount">11</b></div>
+              <div style="display:flex;justify-content:space-between"><span class="muted">المرضى</span><b class="num">69</b></div>
+              <div style="display:flex;justify-content:space-between"><span class="muted">الزيارات</span><b class="num">100</b></div>
+              <div style="display:flex;justify-content:space-between"><span class="muted">اسم الملف</span><b style="font-size:13px">تقرير غير السعوديين.xlsx</b></div>
+            </div>
+            <button class="btn primary lg" style="width:100%;margin-top:18px" id="btnExport" type="button"><svg class="i sm"><use href="#i-download"/></svg>تحميل تقرير Excel</button>
+            <p class="muted" style="font-size:12px;margin:10px 0 0;text-align:center">يُنشأ على جهازك خلال ثوانٍ</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- drawer -->
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-label="ملف المريض"></aside>
+<div class="toast" id="toast"><span class="ok"><svg class="i sm" style="stroke:#fff"><use href="#i-check"/></svg></span><span id="toastTxt"></span></div>
+
+<button class="btn notes-btn" id="notesBtn" type="button"><svg class="i sm"><use href="#i-palette"/></svg>ملاحظات التصميم</button>
+<div class="card notes" id="notes">
+  <h4>الهوية البصرية</h4>
+  <div class="swatches"><i style="background:#06373B"></i><i style="background:#12767C"></i><i style="background:#7CC6C4"></i><i style="background:#EEF8F7"></i><i style="background:#E8735A"></i><i style="background:#0F1F2A"></i></div>
+  <p>تركواز طبي عميق (هدوء وثقة)، حبر كحلي للنصوص، ومرجاني دافئ للتنبيه فقط. ألوان الحالة (أخضر/كهرماني/أحمر) محجوزة ولا تُستخدم للزينة.</p>
+  <h4>الخط</h4>
+  <p>IBM Plex Sans Arabic بأربعة أحجام: 30 / 20 / 15 / 13، وأرقام جدولية متساوية العرض.</p>
+  <h4>قابلية التطبيق على المشروع الأصلي</h4>
+  <ul>
+    <li>كل الألوان والمسافات متغيرات CSS في <code>:root</code> تُنقل كما هي.</li>
+    <li>كل شاشة هنا تقابل وظيفة موجودة: الرفع ← loadFile، الجدول ← dataTable، المراجعة ← renderNatReview / renderMapping، المساعد ← askAi، التقرير ← buildReport.</li>
+    <li>لا يتطلب أي تغيير في engine.js أو منطق التحليل.</li>
+  </ul>
+  <h4>جديد في التجربة</h4>
+  <ul><li>شريط المطابقة البصري (173 = 100 + 59 + 14)</li><li>ملف المريض الجانبي مع خط زمني للزيارات</li><li>رقائق التصفية النشطة القابلة للإزالة</li><li>مراحل تحليل متحركة وتقدم حقيقي</li></ul>
+</div>
+
+<script>
+{
+/* =================== SYNTHETIC DEMO DATA (fake names & numbers) =================== */
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const pick = (a) => a[Math.floor(rnd() * a.length)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (n) => Number(n).toLocaleString('en-US');
+
+const FIRST = ['محمد', 'أحمد', 'علي', 'خالد', 'عمر', 'يوسف', 'فاطمة', 'مريم', 'سارة', 'نورة', 'عائشة', 'حسن', 'إبراهيم', 'زينب', 'رامي', 'جوزيف', 'ماريا', 'راجيش', 'أنيل', 'غريس', 'كريم', 'هالة'];
+const LAST = ['عبدالله', 'الحسن', 'محمود', 'كريم', 'صالح', 'إسماعيل', 'رحمن', 'خان', 'سانتوس', 'كومار', 'حسين', 'النور', 'عثمان', 'الأمين', 'ريّس', 'داس'];
+const NATS = [['الفلبين', 12, 'Filipino'], ['السودان', 11, 'سوداني'], ['بنغلاديش', 9, 'بنغلاديشي'], ['باكستان', 9, 'Pakistani'], ['اليمن', 8, 'يمني'], ['الهند', 8, 'هندي'], ['مصر', 7, 'مصري'], ['الأردن', 4, 'أردني'], ['غير محددة الدولة', 1, 'غير سعودي']];
+const INS = [
+  { name: 'بوبا العربية', n: 18, mono: 'ب', c: '#12767C', v: ['بوبا', 'BUPA', 'Bupa Arabia'] },
+  { name: 'التعاونية', n: 12, mono: 'ت', c: '#2E6CC9', v: ['التعاونية', 'Tawuniya', 'التعاونية للتأمين'] },
+  { name: 'الراجحي تكافل', n: 9, mono: 'ر', c: '#6A4CE2', v: ['الراجحي تكافل', 'Al Rajhi Takaful'] },
+  { name: 'ملاذ', n: 7, mono: 'م', c: '#0E7C66', v: ['ملاذ', 'Malath'] },
+  { name: 'ميدغلف', n: 7, mono: 'ج', c: '#B5651D', v: ['ميدغلف', 'MedGulf', 'ميد غلف'] },
+];
+const DEPTS = [['الجراحة', 'الجراحة', 'i-scalpel'], ['النساء والولادة', 'النساء والولادة', 'i-heart'], ['التنويم - جناح 3', 'التنويم', 'i-ward'], ['الأطفال', 'الأطفال', 'i-baby'], ['العيادات الخارجية - باطنية', 'العيادات الخارجية', 'i-steth'], ['الطوارئ', 'الطوارئ', 'i-er'], ['الأنف والأذن والحنجرة', 'أقسام أخرى', 'i-hosp'], ['العظام', 'العظام', 'i-bone'], ['الأسنان', 'الأسنان', 'i-tooth']];
+const DOCS = ['د. سامي', 'د. هالة', 'د. كومار', 'د. منى', 'د. فهد', 'د. غريس'];
+
+const natList = NATS.flatMap(([n, c, raw]) => Array.from({ length: c }, () => [n, raw]));
+const insList = [...INS.flatMap((x) => Array.from({ length: x.n }, () => x.name)), ...Array(5).fill('cash'), ...Array(11).fill('none')];
+for (let i = insList.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [insList[i], insList[j]] = [insList[j], insList[i]]; }
+const VC = Array(natList.length).fill(1);
+for (let extra = 100 - natList.length; extra > 0;) { const k = Math.floor(rnd() * VC.length); if (VC[k] < 3) { VC[k]++; extra--; } }
+// make sure the scripted AI question ("Egyptian patients with Bupa") has real answers in the demo data
+natList.forEach(([nat], i) => { if (nat === 'مصر' && natList.slice(0, i).filter(([n]) => n === 'مصر').length < 3) { const j = insList.indexOf('بوبا العربية', i); if (j > -1 && insList[i] !== 'بوبا العربية') [insList[i], insList[j]] = [insList[j], insList[i]]; } });
+const P = natList.map(([nat, raw], i) => {
+  const vc = VC[i];
+  const visits = Array.from({ length: vc }, () => {
+    const d = pick(DEPTS);
+    const day = 1 + Math.floor(rnd() * 330);
+    const dt = new Date(2026, 0, day);
+    return { dept: d[0], cat: d[1], doc: pick(DOCS), date: dt.toISOString().slice(0, 10), type: d[1] === 'الطوارئ' ? 'طوارئ' : d[1] === 'التنويم' ? 'تنويم' : 'عيادة خارجية', sheet: d[1] === 'الطوارئ' ? 'الطوارئ' : d[1] === 'التنويم' ? 'Inpatient' : 'العيادات', row: 4 + Math.floor(rnd() * 120) };
+  }).sort((a, b) => a.date.localeCompare(b.date));
+  const ins = insList[i];
+  const missingPolicy = ins !== 'cash' && ins !== 'none' && rnd() < 0.17;
+  return {
+    id: i, name: `${pick(FIRST)} ${pick(LAST)} ${pick(LAST)}`, mrn: String(100000 + i * 3).padStart(7, '0'), nid: '2' + String(Math.floor(rnd() * 1e9)).padStart(9, '0'),
+    nat, natRaw: raw, age: 1 + Math.floor(rnd() * 80), gender: rnd() < 0.5 ? 'ذكر' : 'أنثى', mobile: '05' + String(Math.floor(rnd() * 1e8)).padStart(8, '0'),
+    ins, state: ins === 'cash' ? 'cash' : ins === 'none' ? 'none' : 'ok', policy: ins === 'cash' || ins === 'none' || missingPolicy ? '' : 'P-' + (10000 + Math.floor(rnd() * 89999)),
+    cls: ins === 'cash' || ins === 'none' ? '' : pick(['VIP', 'A', 'B', 'C']), status: ins === 'cash' || ins === 'none' ? '' : pick(['ساري', 'ساري', 'منتهي']),
+    visits, flags: [],
+  };
+});
+P[4].name = P[5].name = 'أحمد محمد علي';
+P[4].flags.push('اسم مطابق لمريض آخر برقم ملف مختلف — لم يُدمجا');
+P[12].flags.push('تعارض: الجنسية غير سعودية لكن رقم الهوية يبدأ بـ 1');
+P.forEach((p) => { if (p.ins !== 'cash' && p.ins !== 'none' && !p.policy) p.flags.push('بيانات تأمين ناقصة: رقم البوليصة'); });
+const totalVisits = P.reduce((a, p) => a + p.visits.length, 0);
+const insMeta = Object.fromEntries(INS.map((x) => [x.name, x]));
+const insLabel = (p) => (p.state === 'cash' ? 'نقدي / كاش' : p.state === 'none' ? 'لا توجد بيانات' : p.ins);
+const statePill = (p) => (p.state === 'ok' ? '<span class="pill ok"><span class="d"></span>مؤمَّن</span>' : p.state === 'cash' ? '<span class="pill warn"><span class="d"></span>نقدي</span>' : '<span class="pill mute"><span class="d"></span>بلا بيانات</span>');
+const avatarColor = (s) => { const h = [...s].reduce((a, c) => a + c.charCodeAt(0), 0); return ['#D9F0EE;color:#0A4A4F', '#E4EDFA;color:#1F4F9A', '#FCE6E0;color:#9A3A26', '#EDE8FB;color:#4B3399', '#E3F4EC;color:#155F43'][h % 5]; };
+const icon = (id, cls = '') => `<svg class="i ${cls}"><use href="#${id}"/></svg>`;
+
+/* aggregates */
+const count = (arr, key) => { const m = new Map(); arr.forEach((x) => { const k = key(x); m.set(k, (m.get(k) || 0) + 1); }); return [...m.entries()].sort((a, b) => b[1] - a[1]); };
+const natAgg = count(P, (p) => p.nat);
+const deptAgg = (() => { const m = new Map(); P.forEach((p) => new Set(p.visits.map((v) => v.dept)).forEach((d) => m.set(d, (m.get(d) || 0) + 1))); return [...m.entries()].sort((a, b) => b[1] - a[1]); })();
+const catAgg = (() => { const m = new Map(); P.forEach((p) => new Set(p.visits.map((v) => v.cat)).forEach((d) => m.set(d, (m.get(d) || 0) + 1))); return [...m.entries()].sort((a, b) => b[1] - a[1]); })();
+const insured = P.filter((p) => p.state === 'ok').length;
+const incomplete = P.filter((p) => p.flags.length).length;
+document.querySelector('[data-count="patients"]').textContent = P.length;
+document.getElementById('heroTitle').textContent = `${P.length} مريضاً غير سعودي في ${totalVisits} زيارة عبر ${DEPTS.length} أقسام`;
+document.querySelector('[data-count="ins"]').textContent = INS.length;
+document.querySelector('[data-count="depts"]').textContent = DEPTS.length;
+document.querySelector('[data-count="issues"]').textContent = 14 + incomplete;
+
+/* =================== NAVIGATION =================== */
+const TITLES = { dash: 'لوحة التحكم', upload: 'تحليل ملف جديد', patients: 'المرضى غير السعوديين', insurance: 'شركات التأمين', depts: 'الأقسام الطبية', quality: 'جودة البيانات', ai: 'المساعد الذكي', reports: 'التقارير والتصدير' };
+function go(v) {
+  document.querySelectorAll('.view').forEach((s) => s.classList.toggle('on', s.id === 'v-' + v));
+  document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.dataset.v === v));
+  document.getElementById('crumbs').innerHTML = `سِجِل / <b>${TITLES[v]}</b>`;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (v === 'dash') animateKpis();
+}
+document.querySelectorAll('.nav a').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); go(a.dataset.v); }));
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); });
+document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); document.getElementById('gsearch').focus(); } if (e.key === 'Escape') closeDrawer(); });
+document.getElementById('gsearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') { go('patients'); const t = document.getElementById('tSearch'); t.value = e.target.value; state.q = t.value; state.page = 0; drawTable(); } });
+
+/* =================== DASHBOARD =================== */
+const KPIS = [
+  { v: P.length, l: 'مريض غير سعودي', d: 'بدون تكرار — حسب رقم الملف', ic: 'i-users' },
+  { v: totalVisits, l: 'زيارة', d: `${(totalVisits / P.length).toFixed(1)} زيارة لكل مريض`, ic: 'i-cal' },
+  { v: natAgg.length, l: 'جنسية', d: `الأعلى: ${natAgg[0][0]}`, ic: 'i-globe' },
+  { v: insured, l: 'مريض مؤمَّن', d: `${Math.round((insured / P.length) * 100)}% من المرضى`, ic: 'i-shield', ring: insured / P.length },
+  { v: P.length - insured, l: 'بدون تأمين', d: '5 نقدي · 11 بلا بيانات', ic: 'i-id' },
+  { v: incomplete + 14, l: 'سجل يحتاج مراجعة', d: 'ناقص أو غير محدد الجنسية', ic: 'i-alert', accent: true },
+];
+const kpiEl = document.getElementById('kpis');
+kpiEl.innerHTML = KPIS.map((k) => `<div class="kpi${k.accent ? ' accent' : ''}">
+  <div class="k-ic">${icon(k.ic)}</div>
+  ${k.ring ? `<svg class="ring" viewBox="0 0 46 46"><circle cx="23" cy="23" r="19" fill="none" stroke="#EEF2F3" stroke-width="5"/><circle cx="23" cy="23" r="19" fill="none" stroke="#12767C" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(k.ring * 119.4).toFixed(1)} 200" transform="rotate(-90 23 23)"/></svg>` : ''}
+  <div class="v num" data-to="${k.v}">0</div><div class="l">${k.l}</div><div class="d">${k.d}</div></div>`).join('');
+function animateKpis() {
+  kpiEl.querySelectorAll('[data-to]').forEach((el) => {
+    const to = +el.dataset.to, t0 = performance.now(), dur = 900;
+    const step = (t) => { const p = Math.min(1, (t - t0) / dur); el.textContent = fmt(Math.round(to * (1 - Math.pow(1 - p, 3)))); if (p < 1) requestAnimationFrame(step); };
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) el.textContent = fmt(to); else requestAnimationFrame(step);
+  });
+}
+animateKpis();
+const maxNat = natAgg[0][1];
+document.getElementById('natBars').innerHTML = natAgg.map(([n, c], i) => `<div class="bar-row" data-nat="${esc(n)}"><span class="lbl">${esc(n)}</span><div class="bar-track"><div class="bar-fill" style="width:${(c / maxNat) * 100}%;animation-delay:${i * 60}ms"></div></div><span class="val num">${c}<small>مريض</small></span></div>`).join('');
+document.getElementById('natBars').addEventListener('click', (e) => { const r = e.target.closest('[data-nat]'); if (r) { state.f.nat = r.dataset.nat; syncFilters(); go('patients'); drawTable(); } });
+const insRows = INS.map((x) => ({ ...x, visits: P.filter((p) => p.ins === x.name).reduce((a, p) => a + p.visits.length, 0) }));
+document.getElementById('insList').innerHTML = insRows.map((x) => `<div class="ins-row"><span class="mono-chip" style="background:${x.c}1a;color:${x.c}">${x.mono}</span><div><div class="nm">${x.name}</div><div class="meta num">${x.n} مريض · ${x.visits} زيارة</div></div><div class="share"><div class="bar-track"><div class="bar-fill" style="width:${(x.n / 18) * 100}%"></div></div><div class="meta num" style="text-align:left">${Math.round((x.n / insured) * 100)}%</div></div></div>`).join('');
+document.getElementById('alerts').innerHTML = [
+  ['w', 'i-globe', '14 سجل بجنسية غير محددة', 'فارغة أو «مواطن» — لم تُدرج في النتائج', 'quality'],
+  ['b', 'i-id', `${P.filter((p) => p.flags.some((f) => f.includes('بوليصة'))).length} مريض مؤمَّن بلا رقم بوليصة`, 'بيانات تأمين ناقصة', 'quality'],
+  ['i', 'i-merge', 'مريضان بنفس الاسم وملفين مختلفين', 'أُبقيا منفصلين كما يجب', 'patients'],
+].map(([k, ic, t, s, v]) => `<div class="alert ${k}"><span class="ai-ic">${icon(ic, 'sm')}</span><div><b>${t}</b><small>${s}</small></div><button class="btn sm" data-go="${v}">مراجعة</button></div>`).join('');
+const CAT_IC = Object.fromEntries(DEPTS.map((d) => [d[1], d[2]]));
+const catHtml = catAgg.map(([c, n]) => `<div class="cat" data-cat="${esc(c)}"><span class="ci">${icon(CAT_IC[c] || 'i-hosp')}</span><div><b class="num">${n}</b><span>${esc(c)}</span></div></div>`).join('');
+document.getElementById('catGrid').innerHTML = catHtml;
+document.getElementById('catGrid2').innerHTML = catHtml;
+
+/* =================== UPLOAD (simulated) =================== */
+const drop = document.getElementById('drop');
+['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', simulate);
+document.getElementById('btnPick').addEventListener('click', (e) => { e.stopPropagation(); simulate(); });
+drop.addEventListener('keydown', (e) => { if (e.key === 'Enter') simulate(); });
+let simT = [];
+function setStep(n) { document.querySelectorAll('.step').forEach((s) => { const k = +s.dataset.s; s.className = 'step' + (k < n ? ' done' : k === n ? ' cur' : ''); s.querySelector('.n').innerHTML = k < n ? icon('i-check', 'sm') : k; }); }
+function simulate() {
+  simT.forEach(clearTimeout); simT = [];
+  const fp = document.getElementById('fileprog'), bar = document.getElementById('fpBar'), txt = document.getElementById('fpTxt'), sh = document.getElementById('sheets'), an = document.getElementById('analyzing');
+  fp.classList.add('on'); sh.innerHTML = ''; an.classList.remove('on'); bar.style.width = '0';
+  an.querySelectorAll('.stage').forEach((s) => { s.className = 'stage'; s.querySelector('.sdot').innerHTML = ''; });
+  setStep(2);
+  let p = 0;
+  const tick = () => { p = Math.min(100, p + 7 + rnd() * 9); bar.style.width = p + '%'; txt.textContent = p < 100 ? `جارٍ القراءة… ${Math.round(p)}%` : '2.4 MB · تمت القراءة'; if (p < 100) simT.push(setTimeout(tick, 90)); else showSheets(); };
+  tick();
+  function showSheets() {
+    const S = [['العيادات', 'صف العناوين: 3 · 104 سجل', 'ok', 'عربي'], ['الطوارئ', 'صف العناوين: 3 · 41 سجل', 'ok', 'عربي'], ['Inpatient', 'صف العناوين: 1 · 28 سجل', 'teal', 'English']];
+    sh.innerHTML = S.map(([n, d, k, l]) => `<div class="sheet"><span class="si">${icon('i-layers', 'sm')}</span><div><b>${n}</b><small class="num">${d}</small></div><span class="pill ${k}">${l} · 17 عموداً مُعرّفاً</span></div>`).join('');
+    [...sh.children].forEach((c, i) => simT.push(setTimeout(() => c.classList.add('in'), 150 * i)));
+    simT.push(setTimeout(() => { setStep(3); an.classList.add('on'); runStages(0); }, 700));
+  }
+  function runStages(i) {
+    const st = an.querySelectorAll('.stage');
+    if (i > 0) { st[i - 1].className = 'stage ok'; st[i - 1].querySelector('.sdot').innerHTML = icon('i-check', 'sm'); }
+    if (i >= st.length) { setStep(4); simT.push(setTimeout(() => { toast('اكتمل التحليل — 69 مريضاً غير سعودي'); go('dash'); setStep(1); fp.classList.remove('on'); }, 700)); return; }
+    st[i].className = 'stage run';
+    simT.push(setTimeout(() => runStages(i + 1), 650));
+  }
+}
+document.getElementById('fpCancel').addEventListener('click', () => { simT.forEach(clearTimeout); document.getElementById('fileprog').classList.remove('on'); setStep(1); });
+
+/* =================== PATIENTS TABLE =================== */
+const state = { q: '', f: { nat: '', ins: '', state: '', dept: '' }, sort: { k: 'visits', d: -1 }, page: 0, size: 12 };
+const COLS = [
+  { k: 'name', l: 'المريض', get: (p) => p.name },
+  { k: 'nat', l: 'الجنسية', get: (p) => p.nat },
+  { k: 'ins', l: 'شركة التأمين', get: (p) => insLabel(p) },
+  { k: 'state', l: 'وضع التأمين', get: (p) => p.state },
+  { k: 'depts', l: 'الأقسام', get: (p) => p.visits[0].dept },
+  { k: 'visits', l: 'الزيارات', get: (p) => p.visits.length },
+  { k: 'last', l: 'آخر زيارة', get: (p) => p.visits[p.visits.length - 1].date },
+  { k: 'q', l: 'الجودة', get: (p) => p.flags.length },
+];
+const FILTERS = [
+  ['fNat', 'nat', 'كل الجنسيات', natAgg.map(([n]) => [n, n])],
+  ['fIns', 'ins', 'كل شركات التأمين', [...INS.map((x) => [x.name, x.name]), ['cash', 'نقدي / كاش'], ['none', 'لا توجد بيانات']]],
+  ['fState', 'state', 'وضع التأمين', [['ok', 'مؤمَّن'], ['cash', 'نقدي'], ['none', 'بلا بيانات']]],
+  ['fDept', 'dept', 'كل الأقسام', DEPTS.map((d) => [d[0], d[0]])],
+];
+FILTERS.forEach(([id, key, all, opts]) => {
+  const s = document.getElementById(id);
+  s.innerHTML = `<option value="">${all}</option>` + opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
+  s.addEventListener('change', () => { state.f[key] = s.value; state.page = 0; syncFilters(); drawTable(); });
+});
+function syncFilters() {
+  FILTERS.forEach(([id, key]) => { const s = document.getElementById(id); s.value = state.f[key]; s.parentElement.classList.toggle('active', !!state.f[key]); });
+  const chips = FILTERS.filter(([, key]) => state.f[key]).map(([id, key, , opts]) => `<span class="chip">${esc(opts.find((o) => o[0] === state.f[key])?.[1] || state.f[key])}<button type="button" data-clear="${key}" aria-label="إزالة">${icon('i-x', 'sm')}</button></span>`);
+  document.getElementById('chips').innerHTML = chips.length ? chips.join('') + '<button class="btn ghost sm" type="button" data-clear="*">مسح الكل</button>' : '';
+}
+document.getElementById('chips').addEventListener('click', (e) => { const b = e.target.closest('[data-clear]'); if (!b) return; if (b.dataset.clear === '*') Object.keys(state.f).forEach((k) => (state.f[k] = '')); else state.f[b.dataset.clear] = ''; syncFilters(); drawTable(); });
+document.getElementById('tSearch').addEventListener('input', (e) => { state.q = e.target.value.trim(); state.page = 0; drawTable(); });
+document.querySelectorAll('#seg button').forEach((b) => b.addEventListener('click', () => { document.querySelectorAll('#seg button').forEach((x) => x.classList.toggle('on', x === b)); toast('في التطبيق: يتبدّل الجدول إلى عرض الزيارات التفصيلي'); }));
+
+function rows() {
+  let r = P.filter((p) => (!state.f.nat || p.nat === state.f.nat) && (!state.f.ins || p.ins === state.f.ins) && (!state.f.state || p.state === state.f.state) && (!state.f.dept || p.visits.some((v) => v.dept === state.f.dept)));
+  if (state.q) r = r.filter((p) => [p.name, p.mrn, p.nid, p.mobile, p.nat, insLabel(p)].join(' ').includes(state.q));
+  const c = COLS.find((x) => x.k === state.sort.k);
+  return [...r].sort((a, b) => { const x = c.get(a), y = c.get(b); return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'ar')) * state.sort.d; });
+}
+const thead = document.querySelector('#tbl thead'), tbody = document.querySelector('#tbl tbody');
+function drawTable() {
+  thead.innerHTML = '<tr>' + COLS.map((c) => `<th data-k="${c.k}" class="${state.sort.k === c.k ? 'sorted' : ''}">${c.l}<span class="s">${state.sort.k === c.k ? (state.sort.d > 0 ? '▲' : '▼') : '↕'}</span></th>`).join('') + '<th></th></tr>';
+  const all = rows(), pages = Math.max(1, Math.ceil(all.length / state.size));
+  state.page = Math.min(state.page, pages - 1);
+  const slice = all.slice(state.page * state.size, (state.page + 1) * state.size);
+  tbody.innerHTML = slice.map((p) => {
+    const im = insMeta[p.ins];
+    const depts = [...new Set(p.visits.map((v) => v.dept))];
+    return `<tr data-id="${p.id}">
+      <td><div class="pt"><span class="avatar" style="background:${avatarColor(p.name)}">${esc(p.name[0])}</span><div><b>${esc(p.name)}</b><small class="num">MRN ${esc(p.mrn)} · ${esc(p.nid)}</small></div></div></td>
+      <td>${esc(p.nat)}</td>
+      <td>${im ? `<div class="pt"><span class="mono-chip" style="width:28px;height:28px;font-size:12px;border-radius:8px;background:${im.c}1a;color:${im.c}">${im.mono}</span>${esc(im.name)}</div>` : `<span class="muted">${insLabel(p)}</span>`}</td>
+      <td>${statePill(p)}</td>
+      <td><div class="dept-chips"><span>${esc(depts[0])}</span>${depts.length > 1 ? `<span>+${depts.length - 1}</span>` : ''}</div></td>
+      <td class="num"><b>${p.visits.length}</b></td>
+      <td class="num muted">${p.visits[p.visits.length - 1].date}</td>
+      <td>${p.flags.length ? `<span class="q-warn" title="${esc(p.flags.join(' · '))}">${icon('i-alert', 'sm')}</span>` : `<span class="q-ok">${icon('i-check', 'sm')}</span>`}</td>
+      <td><span class="row-go">${icon('i-chev', 'sm')}</span></td></tr>`;
+  }).join('') || `<tr><td colspan="9" style="text-align:center;padding:48px" class="muted">لا توجد نتائج مطابقة — جرّب إزالة بعض عوامل التصفية</td></tr>`;
+  const from = all.length ? state.page * state.size + 1 : 0;
+  document.getElementById('pager').innerHTML = `<span class="num">عرض ${from}–${Math.min(all.length, (state.page + 1) * state.size)} من ${all.length} مريض</span><div class="pages">${Array.from({ length: pages }, (_, i) => `<button type="button" class="${i === state.page ? 'on' : ''} num" data-p="${i}">${i + 1}</button>`).join('')}</div>`;
+}
+thead.addEventListener('click', (e) => { const th = e.target.closest('th[data-k]'); if (!th) return; const k = th.dataset.k; state.sort = { k, d: state.sort.k === k ? -state.sort.d : 1 }; drawTable(); });
+tbody.addEventListener('click', (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) openDrawer(P[+tr.dataset.id]); });
+document.getElementById('pager').addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (b) { state.page = +b.dataset.p; drawTable(); } });
+document.getElementById('expView').addEventListener('click', () => toast(`تم تصدير ${rows().length} مريض إلى Excel (محاكاة)`));
+syncFilters(); drawTable();
+
+/* =================== DRAWER =================== */
+const drawer = document.getElementById('drawer'), scrim = document.getElementById('scrim');
+function openDrawer(p) {
+  const im = insMeta[p.ins];
+  const field = (l, v) => `<div><span>${l}</span>${v ? esc(v) : '<em>فارغ في الملف الأصلي</em>'}</div>`;
+  drawer.innerHTML = `<div class="dr-head"><div class="row"><span class="avatar">${esc(p.name[0])}</span><div style="flex:1"><h3>${esc(p.name)}</h3><div class="ids"><span class="pill teal num">MRN ${esc(p.mrn)}</span><span class="pill mute">${esc(p.nat)}</span>${statePill(p)}</div></div><button class="iconbtn" type="button" id="drClose" aria-label="إغلاق">${icon('i-x')}</button></div></div>
+  <div class="dr-body">
+    ${p.flags.map((f) => `<div class="flag">${icon('i-alert', 'sm')}<span>${esc(f)}</span></div>`).join('')}
+    <h4 style="margin:18px 0 4px;font-size:14px">البيانات الأصلية</h4>
+    <div class="kv num">${field('رقم الهوية / الإقامة', p.nid)}${field('الجنسية (كما في الملف)', p.natRaw)}${field('العمر', p.age)}${field('الجنس', p.gender)}${field('رقم الجوال', p.mobile)}${field('شركة التأمين', im ? im.name : insLabel(p))}${field('رقم البوليصة', p.policy)}${field('فئة التأمين', p.cls)}${field('حالة التأمين', p.status)}${field('أساس التعريف', 'رقم الملف الطبي')}</div>
+    <h4 style="margin:22px 0 4px;font-size:14px">الزيارات (${p.visits.length})</h4>
+    <div class="tl">${[...p.visits].reverse().map((v) => `<div class="tl-item"><b>${esc(v.dept)}</b> · <span class="muted">${esc(v.type)}</span><small class="num">${v.date} · ${esc(v.doc)} · الورقة «${esc(v.sheet)}» صف ${v.row}</small></div>`).join('')}</div>
+  </div>
+  <div class="dr-foot"><button class="btn primary" type="button" data-toast="تم تصدير ملف المريض">${icon('i-download', 'sm')}تصدير ملف المريض</button><button class="btn" type="button" data-toast="تم نسخ رقم الملف">${icon('i-copy', 'sm')}نسخ رقم الملف</button></div>`;
+  drawer.classList.add('on'); scrim.classList.add('on');
+  document.getElementById('drClose').addEventListener('click', closeDrawer);
+}
+function closeDrawer() { drawer.classList.remove('on'); scrim.classList.remove('on'); }
+scrim.addEventListener('click', closeDrawer);
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-toast]'); if (b) toast(b.dataset.toast); });
+
+/* =================== INSURANCE / DEPTS =================== */
+document.getElementById('insCards').innerHTML = insRows.map((x) => {
+  const ps = P.filter((p) => p.ins === x.name);
+  const dep = count(ps.flatMap((p) => p.visits), (v) => v.dept).slice(0, 3);
+  return `<div class="card ins-card"><div class="hd"><span class="mono-chip" style="background:${x.c}1a;color:${x.c}">${x.mono}</span><div><h4>${x.name}</h4><span class="muted" style="font-size:12px">${Math.round((x.n / insured) * 100)}% من المؤمَّنين</span></div><button class="btn ghost sm" style="margin-inline-start:auto" type="button" data-ins="${esc(x.name)}">المرضى ${icon('i-chev', 'sm')}</button></div>
+  <div class="stat num"><div><b>${x.n}</b><span>مريض</span></div><div><b>${x.visits}</b><span>زيارة</span></div></div>
+  <div class="bar-track"><div class="bar-fill" style="width:${(x.n / 18) * 100}%"></div></div>
+  <div class="lbl-sm">أكثر الأقسام</div><div class="dept-chips" style="flex-wrap:wrap;margin-top:6px">${dep.map(([d, n]) => `<span>${esc(d)} · ${n}</span>`).join('')}</div>
+  <div class="lbl-sm">الصيغ الأصلية المدمجة</div><div class="variants">${x.v.map((v) => `<span>${esc(v)}</span>`).join('')}</div></div>`;
+}).join('') + `<div class="card ins-card" style="background:var(--surface-2)"><div class="hd"><span class="mono-chip" style="background:var(--warn-bg);color:var(--warn)">${icon('i-id', 'sm')}</span><div><h4>بدون تأمين</h4><span class="muted" style="font-size:12px">نقدي أو بلا بيانات</span></div><button class="btn ghost sm" style="margin-inline-start:auto" type="button" data-state="none">المرضى ${icon('i-chev', 'sm')}</button></div>
+  <div class="stat num"><div><b>5</b><span>نقدي / كاش</span></div><div><b>11</b><span>خانة فارغة</span></div></div><div class="lbl-sm">الصيغ الأصلية</div><div class="variants"><span>كاش</span><span>نقدي</span><span>Cash</span><span>(فارغ)</span></div></div>`;
+document.getElementById('insCards').addEventListener('click', (e) => {
+  const a = e.target.closest('[data-ins]'), s = e.target.closest('[data-state]');
+  if (a) { state.f = { nat: '', ins: a.dataset.ins, state: '', dept: '' }; } else if (s) { state.f = { nat: '', ins: '', state: 'none', dept: '' }; } else return;
+  syncFilters(); drawTable(); go('patients');
+});
+const deptRows = deptAgg.map(([d, n]) => { const meta = DEPTS.find((x) => x[0] === d); const vs = P.flatMap((p) => p.visits).filter((v) => v.dept === d).length; return [d, meta[1], n, vs]; });
+document.getElementById('deptTbl').innerHTML = `<thead><tr><th>القسم كما ورد في الملف</th><th>الفئة العامة</th><th>المرضى</th><th>الزيارات</th><th>الحصة</th></tr></thead><tbody>${deptRows.map(([d, c, n, v]) => `<tr data-dept="${esc(d)}"><td><div class="pt"><span class="mono-chip" style="background:var(--teal-50);color:var(--teal-700)">${icon(CAT_IC[c] || 'i-hosp', 'sm')}</span><b>${esc(d)}</b></div></td><td><span class="pill teal">${esc(c)}</span></td><td class="num"><b>${n}</b></td><td class="num">${v}</td><td style="width:240px"><div class="bar-track"><div class="bar-fill" style="width:${(n / deptRows[0][2]) * 100}%"></div></div></td></tr>`).join('')}</tbody>`;
+document.getElementById('deptTbl').addEventListener('click', (e) => { const r = e.target.closest('[data-dept]'); if (r) { state.f = { nat: '', ins: '', state: '', dept: r.dataset.dept }; syncFilters(); drawTable(); go('patients'); } });
+
+/* =================== QUALITY =================== */
+const NATV = [['Filipino', 8, 'n', 'الفلبين'], ['سعودي', 21, 's', 'السعودية'], ['Saudi', 14, 's', 'السعودية'], ['سوداني', 11, 'n', 'السودان'], ['(فارغ)', 9, 'u', '—'], ['KSA', 9, 's', 'السعودية'], ['بنغلاديشي', 7, 'n', 'بنغلاديش'], ['مواطن', 5, 'u', '—'], ['Pakistani', 6, 'n', 'باكستان'], ['غير سعودي', 1, 'n', 'غير محددة الدولة']];
+const MAP = [['اسم المريض', 'اسم المريض', 'Patient Name', 100], ['رقم الملف الطبي', 'رقم الملف الطبي', 'MRN', 100], ['رقم الهوية / الإقامة', 'رقم الهوية/الإقامة', 'Iqama/ID', 96], ['الجنسية', 'الجنسية', 'Nationality', 100], ['القسم الطبي', 'القسم', 'Department', 100], ['شركة التأمين', 'شركة التأمين', 'Insurance Company', 100], ['رقم البوليصة', 'رقم البوليصة', 'Policy No', 92], ['العيادة', 'العيادة', 'Ward', 70]];
+const Q = {
+  unk: () => `<table class="t"><thead><tr><th>الورقة / الصف</th><th>الاسم في الملف</th><th>القيمة الأصلية للجنسية</th><th>السبب</th><th></th></tr></thead><tbody>${Array.from({ length: 7 }, (_, i) => `<tr><td class="num">${pick(['العيادات', 'الطوارئ', 'Inpatient'])} · صف ${10 + i * 7}</td><td>${pick(FIRST)} ${pick(LAST)}</td><td>${i % 3 === 0 ? '<span class="pill warn">مواطن</span>' : '<span class="pill mute">(فارغ)</span>'}</td><td class="muted">${i % 3 === 0 ? 'قيمة غامضة تحتاج مراجعة يدوية' : 'خانة الجنسية فارغة'}</td><td><button class="btn sm" type="button" data-toast="سيُفتح تصنيف القيمة في «مراجعة قيم الجنسية»">تصنيف</button></td></tr>`).join('')}</tbody></table>`,
+  inc: () => `<table class="t"><thead><tr><th>المريض</th><th>الحقول الناقصة</th><th>ملاحظات</th><th></th></tr></thead><tbody>${P.filter((p) => p.flags.length).map((p) => `<tr data-open="${p.id}"><td><div class="pt"><span class="avatar" style="background:${avatarColor(p.name)}">${esc(p.name[0])}</span><div><b>${esc(p.name)}</b><small class="num">MRN ${esc(p.mrn)}</small></div></div></td><td>${p.flags.some((f) => f.includes('بوليصة')) ? '<span class="pill bad">رقم البوليصة</span>' : '<span class="muted">—</span>'}</td><td class="muted" style="white-space:normal">${esc(p.flags.join(' · '))}</td><td><span class="row-go" style="opacity:1">${icon('i-chev', 'sm')}</span></td></tr>`).join('')}</tbody></table>`,
+  nat: () => `<div style="padding:14px 20px;display:flex;gap:10px;align-items:center"><span class="muted" style="font-size:13px">غيّر تصنيف أي قيمة ثم أعد التحليل — التغيير يُطبق على كل السجلات التي تحملها</span><button class="btn primary sm" style="margin-inline-start:auto" type="button" data-toast="أُعيد التحليل بالتصنيف المعدّل">إعادة التحليل</button></div><table class="t"><thead><tr><th>القيمة كما وردت</th><th>عدد السجلات</th><th>التصنيف</th><th>الجنسية الموحدة</th></tr></thead><tbody>${NATV.map(([v, n, k, c]) => `<tr><td><b>${esc(v)}</b></td><td class="num">${n}</td><td><div class="nat-sel" role="radiogroup"><button type="button" class="s ${k === 's' ? 'on' : ''}">سعودي</button><button type="button" class="n ${k === 'n' ? 'on' : ''}">غير سعودي</button><button type="button" class="u ${k === 'u' ? 'on' : ''}">غير محدد</button></div></td><td>${esc(c)}</td></tr>`).join('')}</tbody></table>`,
+  map: () => `<table class="t"><thead><tr><th>الحقل</th><th>ورقة «العيادات»</th><th>ورقة «Inpatient»</th><th>ثقة التعرّف</th><th>تحديد يدوي</th></tr></thead><tbody>${MAP.map(([f, a, b, w]) => `<tr><td><b>${f}</b></td><td>${a}</td><td style="direction:ltr;text-align:right">${b}</td><td><span class="conf"><i style="--w:${w}%"></i>${w}%</span></td><td><div class="fsel"><select aria-label="تحديد يدوي"><option>(تلقائي)</option><option>تجاهل</option></select>${icon('i-down', 'sm')}</div></td></tr>`).join('')}</tbody></table>`,
+};
+const qBody = document.getElementById('qBody');
+function drawQ(k) { document.querySelectorAll('#qTabs button').forEach((b) => b.classList.toggle('on', b.dataset.q === k)); qBody.innerHTML = Q[k](); }
+document.getElementById('qTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (b) drawQ(b.dataset.q); });
+qBody.addEventListener('click', (e) => {
+  const s = e.target.closest('.nat-sel button'); if (s) { s.parentElement.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === s)); }
+  const r = e.target.closest('[data-open]'); if (r) openDrawer(P[+r.dataset.open]);
+});
+drawQ('unk');
+
+/* =================== AI (scripted demo) =================== */
+const SUG = [['i-shield', 'كم مريض مصري لدى بوبا العربية؟'], ['i-hosp', 'ما أكثر 3 أقسام استقبالاً للمرضى؟'], ['i-alert', 'ما أبرز مشاكل جودة البيانات؟'], ['i-report', 'لخّص وضع التأمين في فقرة']];
+document.getElementById('suggest').innerHTML = SUG.map(([ic, t]) => `<button type="button">${icon(ic, 'sm')}${t}</button>`).join('');
+document.getElementById('suggest').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) ask(b.textContent.trim()); });
+document.getElementById('composer').addEventListener('submit', (e) => { e.preventDefault(); const i = document.getElementById('aiIn'); if (i.value.trim()) { ask(i.value.trim()); i.value = ''; } });
+const log = document.getElementById('chatLog');
+function ask(q) {
+  log.insertAdjacentHTML('beforeend', `<div class="msg u">${esc(q)}</div><div class="msg b" id="typing"><span class="typing"><i></i><i></i><i></i></span></div>`);
+  log.scrollTop = log.scrollHeight;
+  setTimeout(() => {
+    document.getElementById('typing').remove();
+    const n = P.filter((p) => p.nat === 'مصر' && p.ins === 'بوبا العربية');
+    const ans = /بوبا|مصر/.test(q)
+      ? `حدّدت الشروط وطلبت حسابها محلياً على الملف الكامل:<div class="local-res"><div class="lr-top">${icon('i-lock', 'sm')}نتيجة محسوبة محلياً — دقيقة 100%</div><div class="lr-n num">${n.length} مريض · ${n.reduce((a, p) => a + p.visits.length, 0)} زيارة</div><div class="muted" style="font-size:13px">الجنسية: مصر · شركة التأمين: بوبا العربية</div><button class="btn sm" style="margin-top:10px" type="button" data-ai-open>عرض المرضى ${icon('i-chev', 'sm')}</button></div>`
+      : /قسم|أقسام/.test(q)
+        ? `أكثر الأقسام استقبالاً للمرضى غير السعوديين: <b>${deptAgg[0][0]}</b> (${deptAgg[0][1]})، ثم <b>${deptAgg[1][0]}</b> (${deptAgg[1][1]})، ثم <b>${deptAgg[2][0]}</b> (${deptAgg[2][1]}).`
+        : `${insured} من ${P.length} مريضاً (${Math.round((insured / P.length) * 100)}%) لديهم تأمين، أكبرها بوبا العربية بـ 18 مريضاً. 16 مريضاً بدون تأمين: 5 مسجلون نقدي و11 بخانة فارغة. كما يوجد 14 سجلاً بجنسية غير محددة تحتاج مراجعة قبل اعتماد التقرير.`;
+    log.insertAdjacentHTML('beforeend', `<div class="msg b">${ans}</div>`);
+    log.scrollTop = log.scrollHeight;
+  }, 1100);
+}
+log.addEventListener('click', (e) => { if (e.target.closest('[data-ai-open]')) { state.f = { nat: 'مصر', ins: 'بوبا العربية', state: '', dept: '' }; syncFilters(); drawTable(); go('patients'); } });
+
+/* =================== REPORTS =================== */
+const REP = [['المرضى غير السعوديين', 'مريض في كل صف، كل الأعمدة الأصلية', 1], ['حسب شركة التأمين', 'ملخص + تفاصيل لكل شركة', 1], ['حسب القسم', 'الأقسام الفعلية والفئات العامة', 1], ['تفاصيل الزيارات', 'كل زيارة مع الورقة ورقم الصف', 1], ['بدون تأمين', 'نقدي أو خانة فارغة مع السبب', 0], ['بيانات ناقصة', 'الحقول الفارغة والتعارضات', 0], ['الإحصائيات', 'المطابقة والمؤشرات والتوزيعات', 1], ['حسب الجنسية', 'مرضى وزيارات لكل جنسية', 0], ['جنسية غير محددة', 'سجلات للمراجعة اليدوية', 0], ['مراجعة قيم الجنسية', 'كل القيم وتصنيفها', 0], ['خريطة الأعمدة', 'العمود المكتشف لكل حقل', 0]];
+const repList = document.getElementById('repList');
+repList.innerHTML = REP.map(([t, d, req], i) => `<div class="rep sel" data-r="${i}" data-req="${req}"><span class="ck">${icon('i-check', 'sm')}</span><div><b><span class="no num">${i + 1}</span>${t}${req ? ' <span class="pill teal" style="font-size:11px;padding:0 6px">أساسية</span>' : ''}</b><small>${d}</small></div></div>`).join('');
+repList.addEventListener('click', (e) => { const r = e.target.closest('.rep'); if (!r) return; if (r.dataset.req === '1') { toast('الأوراق الأساسية مطلوبة دائماً'); return; } r.classList.toggle('sel'); document.getElementById('repCount').textContent = repList.querySelectorAll('.rep.sel').length; });
+document.getElementById('btnExport').addEventListener('click', (e) => { const b = e.currentTarget; b.disabled = true; b.innerHTML = '<span class="sdot" style="width:16px;height:16px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:spin .8s linear infinite"></span>جارٍ إنشاء التقرير…'; setTimeout(() => { b.disabled = false; b.innerHTML = `${icon('i-download', 'sm')}تحميل تقرير Excel`; toast('تم إنشاء التقرير (محاكاة — لا يُنزَّل ملف في التصور)'); }, 1200); });
+
+/* =================== TOAST & NOTES =================== */
+let tt;
+function toast(msg) { const t = document.getElementById('toast'); document.getElementById('toastTxt').textContent = msg; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2600); }
+document.getElementById('notesBtn').addEventListener('click', () => document.getElementById('notes').classList.toggle('on'));
+
+/* deep link: #patients, #upload … */
+const h = location.hash.slice(1); if (TITLES[h]) go(h);
+}
+</script>
+</body>
+</html>
