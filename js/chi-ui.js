@@ -507,26 +507,6 @@
     return text;
   }
 
-  /* Remembers the chosen Downloads-folder handle across reloads, so the employee picks the folder only once ever;
-     later sessions need at most a single "allow" (requestPermission), not the folder-navigation dialog again. */
-  function dlHandle(method, val) {
-    return new Promise((resolve) => {
-      let r;
-      try { r = indexedDB.open('nsp-chi-fs', 1); } catch (e) { return resolve(null); }
-      r.onupgradeneeded = () => r.result.createObjectStore('h');
-      r.onerror = () => resolve(null);
-      r.onsuccess = () => {
-        const db = r.result;
-        try {
-          const tx = db.transaction('h', method === 'get' ? 'readonly' : 'readwrite');
-          const os = tx.objectStore('h');
-          if (method === 'get') { const g = os.get('downloads'); g.onsuccess = () => resolve(g.result || null); g.onerror = () => resolve(null); }
-          else { os.put(val, 'downloads'); tx.oncomplete = () => resolve(true); tx.onerror = () => resolve(false); }
-        } catch (e) { resolve(method === 'get' ? null : false); }
-      };
-    });
-  }
-
   function startManualWalk() {
     const list = filtered().filter((r) => ['pending', 'failed'].includes(C.outcomeOf(r)));
     if (!list.length) { setRunMsg('لا توجد أرقام تنتظر الاستعلام اليدوي ضمن التصفية الحالية.', false); return; }
@@ -545,71 +525,43 @@
     const msg = el('div', { class: 'status', role: 'status', 'aria-live': 'polite' });
     const idx = st.walk ? st.walk.ix : -1;
     // paste-and-sort, or drop the downloaded PDF: the employee obtains the result from CHI; the platform only sorts it.
-    const paste = el('textarea', { id: 'mPaste', class: 'chi-paste', rows: '3', placeholder: 'الصق هنا نتيجة صفحة المجلس كاملة (أو اسحب ملف PDF)، ثم اضغط «فرز وتعبئة» — تُملأ الحقول تلقائياً للمراجعة.' });
+    const paste = el('textarea', { id: 'mPaste', class: 'chi-paste', rows: '3', placeholder: 'الصق هنا نتيجة صفحة المجلس كاملة (انسخها من الشاشة ثم الصقها)، ثم اضغط «فرز وتعبئة» — تُملأ الحقول تلقائياً للمراجعة.' });
+    // Secondary CHI fields the grid has no column for (الجنس، نوع المشترك، رقم المشترك، نسبة التحمل…) ride along as `extra`,
+    // seeded from the saved record so re-opening keeps them, refreshed on each paste/sort.
+    let extraParsed = (r.result && Array.isArray(r.result.extra)) ? r.result.extra.slice() : [];
     const applyParsed = (text, from) => {
-      const { outcome: o, fields: fl, matched } = C.parseResultText(text);
-      if (!matched.length && !o) { msg.className = 'status err'; msg.textContent = 'تعذّر تمييز الحقول من ' + (from || 'النص') + ' — اكتبها يدوياً أو انسخ جدول النتيجة كاملاً.'; return; }
+      const { outcome: o, fields: fl, matched, extra } = C.parseResultText(text);
+      if (!matched.length && !o) { msg.className = 'status err'; msg.textContent = 'تعذّر تمييز الحقول من ' + (from || 'النص') + ' — اكتبها يدوياً أو انسخ نتيجة الصفحة كاملةً.'; return 0; }
       grid.querySelectorAll('input[data-k]').forEach((i) => { const k = i.getAttribute('data-k'); if (fl[k]) i.value = fl[k]; });
       if (o) { outcome.value = o; syncGrid(); }
-      msg.className = 'status'; msg.textContent = `عُبّئ ${fmtN(matched.length)} حقلاً تلقائياً${o ? ' وحُدِّدت الحالة' : ''} — راجعها قبل الحفظ.`;
+      extraParsed = Array.isArray(extra) ? extra : [];
+      const ex = extraParsed.length ? ` ‏+${fmtN(extraParsed.length)} حقلاً إضافياً` : '';
+      msg.className = 'status'; msg.textContent = `عُبّئ ${fmtN(matched.length)} حقلاً تلقائياً${o ? ' وحُدِّدت الحالة' : ''}${ex} — راجعها قبل الحفظ.`;
+      return matched.length;
     };
     const readPdf = async (file) => {
       if (!file) return;
+      if (!/\.pdf$/i.test(file.name || '') && file.type !== 'application/pdf') { msg.className = 'status err'; msg.textContent = 'اختر ملف PDF.'; return; }
       msg.className = 'status'; msg.textContent = 'جاري قراءة ملف PDF...';
       try {
         const text = await pdfToText(file);
         paste.value = text; // always show what was read — the employee can correct it or read values off it
-        applyParsed(text, 'ملف PDF');
-      } catch (e) { msg.className = 'status err'; msg.textContent = e.message === 'offline' ? 'قراءة PDF تعمل على الموقع فقط — الصق النص هنا في النسخة المحلية.' : 'تعذّرت قراءة ملف PDF — انسخ النص من الملف والصقه.'; }
+        const n = applyParsed(text, 'ملف PDF');
+        // CHI's PDF stores Arabic as reversed, per-character glyphs that cannot be read back reliably; only Latin
+        // numbers/dates survive. When little was recognised, steer the employee to the reliable path: copy from the screen.
+        if (n < 3) { msg.className = 'status err'; msg.textContent = 'ملف المجلس يخزّن النص العربي بصيغة يصعب قراءتها آلياً. الأدق: انسخ النتيجة من شاشة المجلس كاملةً والصقها في الصندوق ثم «فرز وتعبئة».'; }
+      } catch (e) { msg.className = 'status err'; msg.textContent = e.message === 'offline' ? 'قراءة PDF تعمل على الموقع فقط — الصق النص هنا في النسخة المحلية.' : 'تعذّرت قراءة ملف PDF — انسخ النتيجة من شاشة المجلس والصقها.'; }
     };
-    const pdfInput = el('input', { type: 'file', id: 'mPdf', accept: '.pdf,application/pdf', class: 'chi-pdf-input', onchange: (e) => readPdf(e.target.files[0]) });
+    const pdfInput = el('input', { type: 'file', id: 'mPdf', accept: '.pdf,application/pdf', class: 'chi-pdf-input', onchange: (e) => { readPdf(e.target.files[0]); e.target.value = ''; } });
     const sortBtn = el('button', { class: 'btn', type: 'button', onclick: () => applyParsed(paste.value) }, icon('i-merge'), el('span', {}, 'فرز وتعبئة'));
-    const pdfBtn = el('label', { class: 'btn', for: 'mPdf', title: 'اقرأ نتيجة التأمين من ملف PDF نزّلته من الموقع' }, icon('i-xls'), el('span', {}, 'قراءة PDF'), pdfInput);
-    // Pick the Downloads folder once (Chrome requires a user-chosen folder; there is no "grant Downloads" shortcut).
-    // The handle is remembered across reloads, so later sessions need at most a single "allow", then one click pulls the newest PDF.
-    const ensureDir = async () => {
-      if (st.dlDir) return st.dlDir;
-      const saved = await dlHandle('get');
-      if (saved && saved.queryPermission) {
-        let p = await saved.queryPermission({ mode: 'read' });
-        if (p !== 'granted' && saved.requestPermission) p = await saved.requestPermission({ mode: 'read' }); // a single "allow", not the folder dialog
-        if (p === 'granted') { st.dlDir = saved; return saved; }
-      }
-      // first time ever (or access revoked) → the browser needs the employee to choose the folder once
-      msg.className = 'status'; msg.textContent = 'اختر مجلد «التنزيلات» مرة واحدة فقط — ستتذكّره المنصة بعد ذلك.';
-      const dir = await window.showDirectoryPicker({ id: 'chi-downloads', startIn: 'downloads', mode: 'read' });
-      st.dlDir = dir; await dlHandle('set', dir);
-      return dir;
-    };
-    const importLatest = async () => {
-      if (!window.showDirectoryPicker) { msg.className = 'status err'; msg.textContent = 'هذا المتصفح لا يدعم الربط بمجلد التنزيلات — استخدم السحب أو «قراءة PDF».'; return; }
-      try {
-        const dir = await ensureDir();
-        if (!dir) { msg.className = 'status err'; msg.textContent = 'لم يُسمح بقراءة المجلد.'; return; }
-        msg.className = 'status'; msg.textContent = 'جاري البحث عن آخر ملف PDF في مجلد التنزيلات...';
-        let newest = null;
-        for await (const [name, h] of dir.entries()) {
-          if (h.kind !== 'file' || !/\.pdf$/i.test(name)) continue;
-          const file = await h.getFile();
-          if (!newest || file.lastModified > newest.lastModified) newest = file;
-        }
-        if (!newest) { msg.className = 'status err'; msg.textContent = 'لا يوجد ملف PDF في المجلد — نزّل النتيجة أولاً.'; return; }
-        await readPdf(newest);
-      } catch (e) {
-        if (e && e.name === 'AbortError') return; // the employee closed the folder picker
-        st.dlDir = null; msg.className = 'status err'; msg.textContent = 'تعذّر الوصول لمجلد التنزيلات — استخدم السحب أو «قراءة PDF».';
-      }
-    };
-    const importBtn = window.showDirectoryPicker
-      ? el('button', { class: 'btn', type: 'button', title: 'اختر مجلد التنزيلات مرة واحدة، ثم تُسحب أحدث نتيجة PDF بضغطة', onclick: importLatest }, icon('i-download'), el('span', {}, 'استيراد آخر PDF نُزِّل'))
-      : '';
+    const pdfBtn = el('label', { class: 'btn', for: 'mPdf', title: 'اختر ملف PDF نزّلته من الموقع (ملاحظة: النسخ من الشاشة أدق)' }, icon('i-xls'), el('span', {}, 'اختيار ملف PDF'), pdfInput);
     ['dragover', 'dragenter'].forEach((ev) => paste.addEventListener(ev, (e) => { e.preventDefault(); paste.classList.add('over'); }));
     ['dragleave', 'drop'].forEach((ev) => paste.addEventListener(ev, (e) => { e.preventDefault(); paste.classList.remove('over'); }));
     paste.addEventListener('drop', (e) => { const f = [...(e.dataTransfer.files || [])].find((x) => /pdf$/i.test(x.name) || x.type === 'application/pdf'); if (f) readPdf(f); });
     const save = async (closeAfter) => {
       const fields = {};
       grid.querySelectorAll('input[data-k]').forEach((i) => { if (i.value.trim()) fields[i.getAttribute('data-k')] = i.value.trim(); });
-      const res = C.manualResult({ outcome: outcome.value, fields });
+      const res = C.manualResult({ outcome: outcome.value, fields, extra: extraParsed });
       Object.assign(r, { result: res, state: 'done', checkedAt: new Date().toISOString(), lastError: null, attempts: (r.attempts || 0) + 1 });
       await S.put(r);
       await S.audit('manual.verify', { idMasked: C.maskId(r.id), outcome: C.outcomeOf(r) });
@@ -634,7 +586,7 @@
     } },
       el('p', { class: 'muted' }, 'استعلم من صفحة المجلس الرسمية (الرقم منسوخ في الحافظة)، حل رمز التحقق، ثم انسخ النتيجة والصقها بالأسفل أو اكتبها. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.'),
       el('div', { class: 'chi-mrow' }, el('label', { class: 'chi-mfield' }, el('span', {}, 'نتيجة التأمين (أو اضغط 1 ساري · 2 منتهي · 3 لا يوجد)'), outcome)),
-      el('div', { class: 'chi-paste-row' }, paste, el('div', { class: 'chi-paste-btns' }, sortBtn, pdfBtn, importBtn)),
+      el('div', { class: 'chi-paste-row' }, paste, el('div', { class: 'chi-paste-btns' }, sortBtn, pdfBtn)),
       grid, msg, actions);
     $('#dlgTitle').replaceChildren(keep(el('bdi', {}, r.name || '—')), ' — ', keep(el('bdi', {}, st.showIds ? r.id : C.maskId(r.id))));
     $('#dlgBody').replaceChildren(body);

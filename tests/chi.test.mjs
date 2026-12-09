@@ -201,6 +201,56 @@ test('parseResultText: harder real-world layouts fill every clear field', () => 
   assert.equal(j.fields.endDate, undefined);
 });
 
+test('parseResultText: a real CHI result copied whole sorts correctly', () => {
+  // Exactly what the employee gets when they select-all and copy the official CHI check-insurance result
+  // (label line, then value line; section headings البيانات الشخصية / بيانات التغطية are NOT fields;
+  //  the insurer value spans an Arabic line then an English line; رقم المشترك must not hijack رقم بوليصة التأمين).
+  // synthetic values only — the real layout/labels, but no real patient's numbers in the repo
+  const r = C.parseResultText(`البيانات الشخصية
+رقم بطاقة الأحوال / الإقامة
+2000000009
+الجنس
+ذكر / Male
+نوع المشترك
+مشترك أساسي / Main
+رقم المشترك
+002000000009001
+بيانات التغطية
+اسم شركة التأمين
+شركة ملاذ النموذجية للتأمين
+Sample Cooperative Insurance Co.
+الشبكة الطبية
+11
+رقم بوليصة التأمين
+30000001
+الفئة
+mb4s
+نسبة التحمل
+20 %
+حدود التغطية
+300
+تاريخ الرفع
+2026-03-29
+تاريخ انتهاء التأمين
+2027-03-28`);
+  assert.equal(r.outcome, 'active');
+  assert.equal(r.fields.insurer, 'شركة ملاذ النموذجية للتأمين');
+  assert.equal(r.fields.network, '11');
+  assert.equal(r.fields.policyNumber, '30000001');       // the policy number, not رقم المشترك
+  assert.equal(r.fields.class, 'mb4s');
+  assert.equal(r.fields.coverage, '300');                 // حدود التغطية value, not the بيانات التغطية heading
+  assert.equal(r.fields.startDate, '2026-03-29');
+  assert.equal(r.fields.endDate, '2027-03-28');
+  // the two section headings never leak into a field value
+  for (const k of Object.keys(r.fields)) { assert.notEqual(r.fields[k], 'بيانات التغطية'); assert.notEqual(r.fields[k], 'البيانات الشخصية'); }
+  // secondary fields the grid has no column for are preserved as labelled extras
+  const ex = Object.fromEntries(r.extra.map((e) => [e.label, e.value]));
+  assert.equal(ex['الجنس'], 'ذكر / Male');
+  assert.equal(ex['نوع المشترك'], 'مشترك أساسي / Main');
+  assert.equal(ex['رقم المشترك'], '002000000009001');
+  assert.equal(ex['نسبة التحمل'], '20 %');
+});
+
 /* ------------------------------ queue ------------------------------ */
 function fakeClock() {
   let now = 0; const timers = [];
