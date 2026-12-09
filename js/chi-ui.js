@@ -413,7 +413,15 @@
           el('td', {}, badge(o), r.state === 'running' ? ' …' : '', o === 'failed' && r.lastError ? el('small', { class: 'muted' }, ' ', errLabel(r.lastError)) : ''),
           el('td', { class: 'num' }, keep(el('bdi', {}, fmtDT(r.checkedAt || r.lastTriedAt)))),
           el('td', { class: 'chi-rowact' },
-            el('button', { class: 'btn small', type: 'button', title: 'استعلام يدوي من صفحة المجلس', onclick: () => manualVerify(r) }, o === 'pending' || o === 'failed' ? 'استعلام يدوي' : 'تعديل يدوي'),
+            (() => {
+              const done = r.result && r.result.manual;
+              return el('button', {
+                class: 'btn small' + (done ? ' chi-done' : ''),
+                type: 'button',
+                title: done ? 'تم الاستعلام اليدوي — اضغط للتعديل' : 'استعلام يدوي من صفحة المجلس',
+                onclick: () => manualVerify(r),
+              }, done ? '✓ تم (تعديل)' : (o === 'pending' || o === 'failed' ? 'استعلام يدوي' : 'تعديل يدوي'));
+            })(),
             el('button', { class: 'btn small', type: 'button', onclick: () => showRecord(r) }, 'التفاصيل')));
       })));
     $('#chiTable').replaceChildren(
@@ -451,9 +459,48 @@
   const setOp = (v) => { try { if (v) sessionStorage.setItem(OP_KEY, v); else sessionStorage.removeItem(OP_KEY); } catch (e) { /* storage unavailable */ } };
 
   async function manualVerify(r, openPage = true) {
-    try { await navigator.clipboard.writeText(r.id); } catch (e) { /* clipboard may be blocked */ }
+    let copied = true;
+    try { await navigator.clipboard.writeText(r.id); } catch (e) { copied = false; }
     if (openPage) window.open(CHI_URL, 'chi_official', 'noopener');
+    toast(copied ? 'تم نسخ رقم الهوية — الصقه في صفحة المجلس (Ctrl+V)' : 'افتح صفحة المجلس وأدخل الرقم يدوياً');
     openManualForm(r);
+  }
+
+  function toast(text) {
+    const n = el('div', { class: 'chi-toast' }, text);
+    document.body.appendChild(n);
+    requestAnimationFrame(() => n.classList.add('show'));
+    setTimeout(() => { n.classList.remove('show'); setTimeout(() => n.remove(), 300); }, 2200);
+  }
+
+  /* pdf.js is loaded only when the employee drops a result PDF (not inlined, not on every page load). */
+  let _pdfjs = null;
+  function loadPdfjs() {
+    if (_pdfjs) return _pdfjs;
+    _pdfjs = new Promise((resolve, reject) => {
+      if (window.pdfjsLib) return resolve(window.pdfjsLib);
+      if (location.protocol === 'file:') return reject(new Error('offline'));
+      const s = document.createElement('script');
+      s.src = 'vendor/pdf.min.js';
+      s.onload = () => { try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js'; resolve(window.pdfjsLib); } catch (e) { reject(e); } };
+      s.onerror = () => reject(new Error('load-failed'));
+      document.head.appendChild(s);
+    });
+    return _pdfjs;
+  }
+  async function pdfToText(file) {
+    const pdfjs = await loadPdfjs();
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    let text = '';
+    for (let p = 1; p <= doc.numPages; p++) {
+      const content = await (await doc.getPage(p)).getTextContent();
+      const rows = {};
+      for (const it of content.items) { const y = Math.round(it.transform[5]); (rows[y] = rows[y] || []).push(it.str); }
+      text += Object.keys(rows).map(Number).sort((a, b) => b - a).map((y) => rows[y].join(' ')).join('\n') + '\n';
+    }
+    // NFKC folds Arabic presentation forms (ﺔﻛﺮﺷ…) back to base letters; fidelity still depends on the PDF's encoding.
+    try { text = text.normalize('NFKC'); } catch (e) { /* older engines */ }
+    return text;
   }
 
   function startManualWalk() {
@@ -474,15 +521,30 @@
     outcome.addEventListener('change', syncGrid); syncGrid();
     const msg = el('div', { class: 'status', role: 'status', 'aria-live': 'polite' });
     const idx = st.walk ? st.walk.ix : -1;
-    // paste-and-sort: the employee copies the whole result from the CHI page; the platform fills the fields.
-    const paste = el('textarea', { id: 'mPaste', class: 'chi-paste', rows: '3', placeholder: 'الصق هنا نتيجة صفحة المجلس كاملة، ثم اضغط «فرز وتعبئة» — تُملأ الحقول تلقائياً للمراجعة.' });
-    const sortBtn = el('button', { class: 'btn', type: 'button', onclick: () => {
-      const { outcome: o, fields: fl, matched } = C.parseResultText(paste.value);
-      if (!matched.length && !o) { msg.className = 'status err'; msg.textContent = 'تعذّر تمييز الحقول من النص — اكتبها يدوياً أو انسخ جدول النتيجة كاملاً.'; return; }
+    // paste-and-sort, or drop the downloaded PDF: the employee obtains the result from CHI; the platform only sorts it.
+    const paste = el('textarea', { id: 'mPaste', class: 'chi-paste', rows: '3', placeholder: 'الصق هنا نتيجة صفحة المجلس كاملة (أو اسحب ملف PDF)، ثم اضغط «فرز وتعبئة» — تُملأ الحقول تلقائياً للمراجعة.' });
+    const applyParsed = (text, from) => {
+      const { outcome: o, fields: fl, matched } = C.parseResultText(text);
+      if (!matched.length && !o) { msg.className = 'status err'; msg.textContent = 'تعذّر تمييز الحقول من ' + (from || 'النص') + ' — اكتبها يدوياً أو انسخ جدول النتيجة كاملاً.'; return; }
       grid.querySelectorAll('input[data-k]').forEach((i) => { const k = i.getAttribute('data-k'); if (fl[k]) i.value = fl[k]; });
       if (o) { outcome.value = o; syncGrid(); }
       msg.className = 'status'; msg.textContent = `عُبّئ ${fmtN(matched.length)} حقلاً تلقائياً${o ? ' وحُدِّدت الحالة' : ''} — راجعها قبل الحفظ.`;
-    } }, icon('i-merge'), el('span', {}, 'فرز وتعبئة'));
+    };
+    const readPdf = async (file) => {
+      if (!file) return;
+      msg.className = 'status'; msg.textContent = 'جاري قراءة ملف PDF...';
+      try {
+        const text = await pdfToText(file);
+        paste.value = text; // always show what was read — the employee can correct it or read values off it
+        applyParsed(text, 'ملف PDF');
+      } catch (e) { msg.className = 'status err'; msg.textContent = e.message === 'offline' ? 'قراءة PDF تعمل على الموقع فقط — الصق النص هنا في النسخة المحلية.' : 'تعذّرت قراءة ملف PDF — انسخ النص من الملف والصقه.'; }
+    };
+    const pdfInput = el('input', { type: 'file', id: 'mPdf', accept: '.pdf,application/pdf', class: 'chi-pdf-input', onchange: (e) => readPdf(e.target.files[0]) });
+    const sortBtn = el('button', { class: 'btn', type: 'button', onclick: () => applyParsed(paste.value) }, icon('i-merge'), el('span', {}, 'فرز وتعبئة'));
+    const pdfBtn = el('label', { class: 'btn', for: 'mPdf', title: 'اقرأ نتيجة التأمين من ملف PDF نزّلته من الموقع' }, icon('i-xls'), el('span', {}, 'قراءة PDF'), pdfInput);
+    ['dragover', 'dragenter'].forEach((ev) => paste.addEventListener(ev, (e) => { e.preventDefault(); paste.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach((ev) => paste.addEventListener(ev, (e) => { e.preventDefault(); paste.classList.remove('over'); }));
+    paste.addEventListener('drop', (e) => { const f = [...(e.dataTransfer.files || [])].find((x) => /pdf$/i.test(x.name) || x.type === 'application/pdf'); if (f) readPdf(f); });
     const save = async (closeAfter) => {
       const operator = op.value.trim();
       if (!operator) { msg.className = 'status err'; msg.textContent = 'اكتب اسم الموظف المُستعلِم.'; op.focus(); return false; }
@@ -514,7 +576,7 @@
     } },
       el('p', { class: 'muted' }, 'استعلم من صفحة المجلس الرسمية (الرقم منسوخ في الحافظة)، حل رمز التحقق، ثم انسخ النتيجة والصقها بالأسفل أو اكتبها. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.'),
       el('div', { class: 'chi-mrow' }, el('label', { class: 'chi-mfield' }, el('span', {}, 'اسم الموظف'), op), el('label', { class: 'chi-mfield' }, el('span', {}, 'نتيجة التأمين (أو اضغط 1 ساري · 2 منتهي · 3 لا يوجد)'), outcome)),
-      el('div', { class: 'chi-paste-row' }, paste, sortBtn),
+      el('div', { class: 'chi-paste-row' }, paste, el('div', { class: 'chi-paste-btns' }, sortBtn, pdfBtn)),
       grid, msg, actions);
     $('#dlgTitle').replaceChildren(keep(el('bdi', {}, r.name || '—')), ' — ', keep(el('bdi', {}, st.showIds ? r.id : C.maskId(r.id))));
     $('#dlgBody').replaceChildren(body);
@@ -621,5 +683,5 @@
   }
 
   init();
-  window.ChiUI = { reloadStatus: loadStatus, state: st };
+  window.ChiUI = { reloadStatus: loadStatus, state: st, __test: { pdfToText, parseResultText: C.parseResultText } };
 })();

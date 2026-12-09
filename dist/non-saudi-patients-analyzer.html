@@ -384,7 +384,17 @@ dialog::backdrop { background: rgba(10, 20, 40, .42); backdrop-filter: blur(2px)
 .chi-paste-row { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 14px; }
 .chi-paste { flex: 1; font: inherit; font-size: 13.5px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); color: var(--ink); resize: vertical; min-height: 64px; line-height: 1.6; }
 .chi-paste:focus { border-color: var(--brand-500); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-500) 20%, transparent); background: var(--surface); }
-.chi-paste-row .btn { flex: none; margin-top: 2px; }
+.chi-paste.over { border-color: var(--brand-500); border-style: dashed; background: color-mix(in srgb, var(--brand-500) 8%, var(--surface)); }
+.chi-paste-btns { display: flex; flex-direction: column; gap: 8px; flex: none; margin-top: 2px; }
+.chi-paste-btns .btn { white-space: nowrap; }
+.chi-pdf-input { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); border: 0; }
+
+/* per-row "done" indicator for assisted manual verification */
+.chi-rowact .btn.chi-done { border-color: var(--ok, #16a34a); color: var(--ok, #16a34a); background: color-mix(in srgb, var(--ok, #16a34a) 12%, transparent); }
+
+/* transient copy / status toast */
+.chi-toast { position: fixed; inset-inline: 0; bottom: 24px; margin-inline: auto; width: max-content; max-width: min(90vw, 440px); background: var(--ink); color: var(--surface); font-size: 14px; padding: 11px 18px; border-radius: 999px; box-shadow: 0 8px 28px rgba(0,0,0,.28); opacity: 0; transform: translateY(12px); transition: opacity .25s, transform .25s; z-index: 9999; text-align: center; pointer-events: none; }
+.chi-toast.show { opacity: 1; transform: translateY(0); }
 
 </style>
 <script>try { var t = localStorage.getItem('nsp-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
@@ -1819,7 +1829,17 @@ window.I18N_EN = {
     'الاستعلام اليدوي المساعد: تفتح المنصة صفحة المجلس الرسمية وتنسخ رقم كل مراجع، وتستعلم أنت بنفسك وتُدخل رمز التحقق، ثم تكتب النتيجة فتُحفظ مع وقت الاستعلام واسمك. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.': 'Assisted manual verification: the platform opens the official CHI page and copies each visitor\'s number; you run the lookup yourself and enter the CAPTCHA, then type the result and it is saved with the query time and your name. The platform does not submit the request for you and does not bypass the CAPTCHA.',
     'استعلم من صفحة المجلس الرسمية (الرقم منسوخ في الحافظة)، ثم اكتب ما ظهر لك. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.': 'Look the number up on the official CHI page (it is copied to your clipboard), then type what you saw. The platform does not submit the request for you and does not bypass the CAPTCHA.',
     'استعلم من صفحة المجلس الرسمية (الرقم منسوخ في الحافظة)، حل رمز التحقق، ثم انسخ النتيجة والصقها بالأسفل أو اكتبها. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.': 'Look the number up on the official CHI page (it is copied to your clipboard), solve the CAPTCHA, then copy the result and paste it below, or type it. The platform does not submit the request for you and does not bypass the CAPTCHA.',
-    'الصق هنا نتيجة صفحة المجلس كاملة، ثم اضغط «فرز وتعبئة» — تُملأ الحقول تلقائياً للمراجعة.': 'Paste the whole CHI result here, then press "Sort and fill" — the fields are filled in automatically for review.',
+    'الصق هنا نتيجة صفحة المجلس كاملة (أو اسحب ملف PDF)، ثم اضغط «فرز وتعبئة» — تُملأ الحقول تلقائياً للمراجعة.': 'Paste the whole CHI result here (or drop a PDF file), then press "Sort and fill" — the fields are filled in automatically for review.',
+    'اقرأ نتيجة التأمين من ملف PDF نزّلته من الموقع': 'Read the insurance result from a PDF you downloaded from the site',
+    'جاري قراءة ملف PDF...': 'Reading PDF file...',
+    'تعذّر تمييز الحقول من ملف PDF — اكتبها يدوياً أو انسخ جدول النتيجة كاملاً.': 'Could not recognise the fields in the PDF file — type them, or copy the whole result table.',
+    'قراءة PDF تعمل على الموقع فقط — الصق النص هنا في النسخة المحلية.': 'PDF reading works on the website only — paste the text here in the local copy.',
+    'تعذّرت قراءة ملف PDF — انسخ النص من الملف والصقه.': 'Could not read the PDF file — copy the text from the file and paste it.',
+    'تم نسخ رقم الهوية — الصقه في صفحة المجلس (Ctrl+V)': 'ID number copied — paste it on the CHI page (Ctrl+V)',
+    'افتح صفحة المجلس وأدخل الرقم يدوياً': 'Open the CHI page and enter the number manually',
+    'تم الاستعلام اليدوي — اضغط للتعديل': 'Manual lookup done — click to edit',
+    '✓ تم (تعديل)': '✓ Done (edit)',
+    'قراءة PDF': 'Read PDF',
   },
   runs: {
     'منصة تحليل بيانات المراجعين': 'Visitor Data Analytics Platform', 'تجمع الجوف الصحي': 'Al-Jouf Health Cluster',
@@ -3714,7 +3734,15 @@ window.I18N_EN = {
           el('td', {}, badge(o), r.state === 'running' ? ' …' : '', o === 'failed' && r.lastError ? el('small', { class: 'muted' }, ' ', errLabel(r.lastError)) : ''),
           el('td', { class: 'num' }, keep(el('bdi', {}, fmtDT(r.checkedAt || r.lastTriedAt)))),
           el('td', { class: 'chi-rowact' },
-            el('button', { class: 'btn small', type: 'button', title: 'استعلام يدوي من صفحة المجلس', onclick: () => manualVerify(r) }, o === 'pending' || o === 'failed' ? 'استعلام يدوي' : 'تعديل يدوي'),
+            (() => {
+              const done = r.result && r.result.manual;
+              return el('button', {
+                class: 'btn small' + (done ? ' chi-done' : ''),
+                type: 'button',
+                title: done ? 'تم الاستعلام اليدوي — اضغط للتعديل' : 'استعلام يدوي من صفحة المجلس',
+                onclick: () => manualVerify(r),
+              }, done ? '✓ تم (تعديل)' : (o === 'pending' || o === 'failed' ? 'استعلام يدوي' : 'تعديل يدوي'));
+            })(),
             el('button', { class: 'btn small', type: 'button', onclick: () => showRecord(r) }, 'التفاصيل')));
       })));
     $('#chiTable').replaceChildren(
@@ -3752,9 +3780,48 @@ window.I18N_EN = {
   const setOp = (v) => { try { if (v) sessionStorage.setItem(OP_KEY, v); else sessionStorage.removeItem(OP_KEY); } catch (e) { /* storage unavailable */ } };
 
   async function manualVerify(r, openPage = true) {
-    try { await navigator.clipboard.writeText(r.id); } catch (e) { /* clipboard may be blocked */ }
+    let copied = true;
+    try { await navigator.clipboard.writeText(r.id); } catch (e) { copied = false; }
     if (openPage) window.open(CHI_URL, 'chi_official', 'noopener');
+    toast(copied ? 'تم نسخ رقم الهوية — الصقه في صفحة المجلس (Ctrl+V)' : 'افتح صفحة المجلس وأدخل الرقم يدوياً');
     openManualForm(r);
+  }
+
+  function toast(text) {
+    const n = el('div', { class: 'chi-toast' }, text);
+    document.body.appendChild(n);
+    requestAnimationFrame(() => n.classList.add('show'));
+    setTimeout(() => { n.classList.remove('show'); setTimeout(() => n.remove(), 300); }, 2200);
+  }
+
+  /* pdf.js is loaded only when the employee drops a result PDF (not inlined, not on every page load). */
+  let _pdfjs = null;
+  function loadPdfjs() {
+    if (_pdfjs) return _pdfjs;
+    _pdfjs = new Promise((resolve, reject) => {
+      if (window.pdfjsLib) return resolve(window.pdfjsLib);
+      if (location.protocol === 'file:') return reject(new Error('offline'));
+      const s = document.createElement('script');
+      s.src = 'vendor/pdf.min.js';
+      s.onload = () => { try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js'; resolve(window.pdfjsLib); } catch (e) { reject(e); } };
+      s.onerror = () => reject(new Error('load-failed'));
+      document.head.appendChild(s);
+    });
+    return _pdfjs;
+  }
+  async function pdfToText(file) {
+    const pdfjs = await loadPdfjs();
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    let text = '';
+    for (let p = 1; p <= doc.numPages; p++) {
+      const content = await (await doc.getPage(p)).getTextContent();
+      const rows = {};
+      for (const it of content.items) { const y = Math.round(it.transform[5]); (rows[y] = rows[y] || []).push(it.str); }
+      text += Object.keys(rows).map(Number).sort((a, b) => b - a).map((y) => rows[y].join(' ')).join('\n') + '\n';
+    }
+    // NFKC folds Arabic presentation forms (ﺔﻛﺮﺷ…) back to base letters; fidelity still depends on the PDF's encoding.
+    try { text = text.normalize('NFKC'); } catch (e) { /* older engines */ }
+    return text;
   }
 
   function startManualWalk() {
@@ -3775,15 +3842,30 @@ window.I18N_EN = {
     outcome.addEventListener('change', syncGrid); syncGrid();
     const msg = el('div', { class: 'status', role: 'status', 'aria-live': 'polite' });
     const idx = st.walk ? st.walk.ix : -1;
-    // paste-and-sort: the employee copies the whole result from the CHI page; the platform fills the fields.
-    const paste = el('textarea', { id: 'mPaste', class: 'chi-paste', rows: '3', placeholder: 'الصق هنا نتيجة صفحة المجلس كاملة، ثم اضغط «فرز وتعبئة» — تُملأ الحقول تلقائياً للمراجعة.' });
-    const sortBtn = el('button', { class: 'btn', type: 'button', onclick: () => {
-      const { outcome: o, fields: fl, matched } = C.parseResultText(paste.value);
-      if (!matched.length && !o) { msg.className = 'status err'; msg.textContent = 'تعذّر تمييز الحقول من النص — اكتبها يدوياً أو انسخ جدول النتيجة كاملاً.'; return; }
+    // paste-and-sort, or drop the downloaded PDF: the employee obtains the result from CHI; the platform only sorts it.
+    const paste = el('textarea', { id: 'mPaste', class: 'chi-paste', rows: '3', placeholder: 'الصق هنا نتيجة صفحة المجلس كاملة (أو اسحب ملف PDF)، ثم اضغط «فرز وتعبئة» — تُملأ الحقول تلقائياً للمراجعة.' });
+    const applyParsed = (text, from) => {
+      const { outcome: o, fields: fl, matched } = C.parseResultText(text);
+      if (!matched.length && !o) { msg.className = 'status err'; msg.textContent = 'تعذّر تمييز الحقول من ' + (from || 'النص') + ' — اكتبها يدوياً أو انسخ جدول النتيجة كاملاً.'; return; }
       grid.querySelectorAll('input[data-k]').forEach((i) => { const k = i.getAttribute('data-k'); if (fl[k]) i.value = fl[k]; });
       if (o) { outcome.value = o; syncGrid(); }
       msg.className = 'status'; msg.textContent = `عُبّئ ${fmtN(matched.length)} حقلاً تلقائياً${o ? ' وحُدِّدت الحالة' : ''} — راجعها قبل الحفظ.`;
-    } }, icon('i-merge'), el('span', {}, 'فرز وتعبئة'));
+    };
+    const readPdf = async (file) => {
+      if (!file) return;
+      msg.className = 'status'; msg.textContent = 'جاري قراءة ملف PDF...';
+      try {
+        const text = await pdfToText(file);
+        paste.value = text; // always show what was read — the employee can correct it or read values off it
+        applyParsed(text, 'ملف PDF');
+      } catch (e) { msg.className = 'status err'; msg.textContent = e.message === 'offline' ? 'قراءة PDF تعمل على الموقع فقط — الصق النص هنا في النسخة المحلية.' : 'تعذّرت قراءة ملف PDF — انسخ النص من الملف والصقه.'; }
+    };
+    const pdfInput = el('input', { type: 'file', id: 'mPdf', accept: '.pdf,application/pdf', class: 'chi-pdf-input', onchange: (e) => readPdf(e.target.files[0]) });
+    const sortBtn = el('button', { class: 'btn', type: 'button', onclick: () => applyParsed(paste.value) }, icon('i-merge'), el('span', {}, 'فرز وتعبئة'));
+    const pdfBtn = el('label', { class: 'btn', for: 'mPdf', title: 'اقرأ نتيجة التأمين من ملف PDF نزّلته من الموقع' }, icon('i-xls'), el('span', {}, 'قراءة PDF'), pdfInput);
+    ['dragover', 'dragenter'].forEach((ev) => paste.addEventListener(ev, (e) => { e.preventDefault(); paste.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach((ev) => paste.addEventListener(ev, (e) => { e.preventDefault(); paste.classList.remove('over'); }));
+    paste.addEventListener('drop', (e) => { const f = [...(e.dataTransfer.files || [])].find((x) => /pdf$/i.test(x.name) || x.type === 'application/pdf'); if (f) readPdf(f); });
     const save = async (closeAfter) => {
       const operator = op.value.trim();
       if (!operator) { msg.className = 'status err'; msg.textContent = 'اكتب اسم الموظف المُستعلِم.'; op.focus(); return false; }
@@ -3815,7 +3897,7 @@ window.I18N_EN = {
     } },
       el('p', { class: 'muted' }, 'استعلم من صفحة المجلس الرسمية (الرقم منسوخ في الحافظة)، حل رمز التحقق، ثم انسخ النتيجة والصقها بالأسفل أو اكتبها. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.'),
       el('div', { class: 'chi-mrow' }, el('label', { class: 'chi-mfield' }, el('span', {}, 'اسم الموظف'), op), el('label', { class: 'chi-mfield' }, el('span', {}, 'نتيجة التأمين (أو اضغط 1 ساري · 2 منتهي · 3 لا يوجد)'), outcome)),
-      el('div', { class: 'chi-paste-row' }, paste, sortBtn),
+      el('div', { class: 'chi-paste-row' }, paste, el('div', { class: 'chi-paste-btns' }, sortBtn, pdfBtn)),
       grid, msg, actions);
     $('#dlgTitle').replaceChildren(keep(el('bdi', {}, r.name || '—')), ' — ', keep(el('bdi', {}, st.showIds ? r.id : C.maskId(r.id))));
     $('#dlgBody').replaceChildren(body);
@@ -3922,7 +4004,7 @@ window.I18N_EN = {
   }
 
   init();
-  window.ChiUI = { reloadStatus: loadStatus, state: st };
+  window.ChiUI = { reloadStatus: loadStatus, state: st, __test: { pdfToText, parseResultText: C.parseResultText } };
 })();
 
 </script>

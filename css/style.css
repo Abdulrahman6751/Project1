@@ -374,4 +374,14 @@ dialog::backdrop { background: rgba(10, 20, 40, .42); backdrop-filter: blur(2px)
 .chi-paste-row { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 14px; }
 .chi-paste { flex: 1; font: inherit; font-size: 13.5px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); color: var(--ink); resize: vertical; min-height: 64px; line-height: 1.6; }
 .chi-paste:focus { border-color: var(--brand-500); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-500) 20%, transparent); background: var(--surface); }
-.chi-paste-row .btn { flex: none; margin-top: 2px; }
+.chi-paste.over { border-color: var(--brand-500); border-style: dashed; background: color-mix(in srgb, var(--brand-500) 8%, var(--surface)); }
+.chi-paste-btns { display: flex; flex-direction: column; gap: 8px; flex: none; margin-top: 2px; }
+.chi-paste-btns .btn { white-space: nowrap; }
+.chi-pdf-input { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); border: 0; }
+
+/* per-row "done" indicator for assisted manual verification */
+.chi-rowact .btn.chi-done { border-color: var(--ok, #16a34a); color: var(--ok, #16a34a); background: color-mix(in srgb, var(--ok, #16a34a) 12%, transparent); }
+
+/* transient copy / status toast */
+.chi-toast { position: fixed; inset-inline: 0; bottom: 24px; margin-inline: auto; width: max-content; max-width: min(90vw, 440px); background: var(--ink); color: var(--surface); font-size: 14px; padding: 11px 18px; border-radius: 999px; box-shadow: 0 8px 28px rgba(0,0,0,.28); opacity: 0; transform: translateY(12px); transition: opacity .25s, transform .25s; z-index: 9999; text-align: center; pointer-events: none; }
+.chi-toast.show { opacity: 1; transform: translateY(0); }

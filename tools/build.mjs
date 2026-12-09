@@ -1,5 +1,5 @@
 // Builds a single self-contained HTML file (works offline, double-click to open): dist/non-saudi-patients-analyzer.html
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,4 +18,7 @@ const out = join(root, 'dist', 'non-saudi-patients-analyzer.html');
 writeFileSync(out, html);
 // index.html for static hosting (Vercel serves dist/ — see vercel.json)
 writeFileSync(join(root, 'dist', 'index.html'), html);
+// pdf.js is loaded on demand (only when the employee drops a result PDF), so it is copied, not inlined
+mkdirSync(join(root, 'dist', 'vendor'), { recursive: true });
+for (const f of ['pdf.min.js', 'pdf.worker.min.js']) copyFileSync(join(root, 'vendor', f), join(root, 'dist', 'vendor', f));
 console.log('built', out, (html.length / 1024).toFixed(0) + ' KB');

@@ -139,6 +139,7 @@ const callsBeforeManual = verifyCalls;
 await page.click('#chiFilters [data-f=failed]');
 await page.click('#chiTable tbody tr:first-child .chi-rowact button:first-child'); // "استعلام يدوي"
 await page.waitForSelector('dialog[open] #mOp');
+check(await page.$('dialog[open] #mPdf') !== null && await page.$('dialog[open] label[for=mPdf]') !== null, 'manual form offers a PDF-read control');
 await page.fill('#mOp', 'الموظف أحمد');
 // paste the result copied from the CHI page → the platform sorts it into the fields
 await page.fill('#mPaste', 'شركة التأمين: شركة التأمين التعاونية\nرقم الوثيقة: POL-MANUAL-1\nحالة التأمين: ساري\nتاريخ الانتهاء: 31/12/2027');
@@ -154,6 +155,11 @@ const manualRec = await page.evaluate(() => window.ChiUI.state.records.find((r) 
 check(manualRec && manualRec.result.operator === 'الموظف أحمد' && manualRec.result.fields.insurer === 'شركة التأمين التعاونية' && manualRec.result.fields.policyNumber === 'POL-MANUAL-1', 'manual result stored with operator and the pasted insurer/policy');
 await page.screenshot({ path: out + '/7-manual.png' });
 await page.click('#chiFilters [data-f=all]'); // export follows the active filter
+const doneBtn = await page.evaluate(() => {
+  const b = document.querySelector('#chiTable tbody tr .chi-rowact button.chi-done');
+  return b ? { ok: true, txt: b.textContent } : { ok: false };
+});
+check(doneBtn.ok && doneBtn.txt.includes('تم'), 'verified row shows the manual-done indicator');
 
 // export
 const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#chiExport')]);
