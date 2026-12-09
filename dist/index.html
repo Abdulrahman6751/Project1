@@ -2976,18 +2976,36 @@ window.I18N_EN = {
     .replace(/[*:：%]/g, '').replace(/\s+/g, ' ').trim();
   // label → canonical field, longest synonyms first so "الشبكة الطبية" wins over "الشبكة".
   const _LABELS = [
-    ['memberName', ['اسم المؤمن له', 'اسم المؤمن', 'اسم المريض', 'اسم المستفيد', 'الاسم', 'insured name', 'member name', 'beneficiary name', 'name']],
-    ['insurer', ['اسم شركة التأمين', 'شركة التأمين', 'جهة التأمين', 'المؤمن', 'insurance company', 'insurer', 'payer', 'company', 'tpa']],
-    ['policyNumber', ['رقم الوثيقة', 'رقم البوليصة', 'رقم العقد', 'رقم بوليصة التأمين', 'policy number', 'policy no', 'contract number', 'policy']],
-    ['startDate', ['تاريخ بداية التأمين', 'تاريخ البداية', 'بداية التغطية', 'تاريخ السريان', 'start date', 'effective date', 'valid from', 'from', 'start']],
-    ['endDate', ['تاريخ نهاية التأمين', 'تاريخ الانتهاء', 'تاريخ النهاية', 'نهاية التغطية', 'end date', 'expiry date', 'expiration', 'valid to', 'to', 'end']],
-    ['class', ['فئة التأمين', 'درجة التأمين', 'الفئة', 'الدرجة', 'class', 'category', 'plan']],
-    ['network', ['الشبكة الطبية', 'شبكة مقدمي الخدمة', 'الشبكة', 'network', 'provider network']],
+    ['memberName', ['اسم المؤمن له', 'اسم المؤمن', 'اسم المريض', 'اسم المستفيد', 'اسم المشترك', 'اسم العميل', 'الاسم', 'insured name', 'member name', 'beneficiary name', 'patient name', 'name']],
+    ['insurer', ['اسم شركة التأمين', 'شركة التأمين الصحي', 'شركة التأمين', 'اسم الشركة', 'جهة التأمين', 'الناقل الصحي', 'الناقل', 'المؤمن', 'الشركة', 'insurance company', 'insurer', 'payer', 'company', 'tpa']],
+    ['policyNumber', ['رقم الوثيقة', 'رقم وثيقة التأمين', 'رقم البوليصة', 'رقم العقد', 'رقم بوليصة التأمين', 'رقم بطاقة التأمين', 'رقم البطاقة', 'رقم العضوية', 'رقم المشترك', 'رقم التأمين', 'policy number', 'policy no', 'card number', 'membership number', 'contract number', 'policy']],
+    ['startDate', ['تاريخ بداية التأمين', 'تاريخ بدء التأمين', 'تاريخ بداية الوثيقة', 'تاريخ بداية الصلاحية', 'تاريخ بدء الصلاحية', 'تاريخ بداية الاشتراك', 'تاريخ بداية التغطية', 'تاريخ البداية', 'بداية التغطية', 'بداية الصلاحية', 'تاريخ السريان', 'ساري من', 'صالحة من', 'صالح من', 'من تاريخ', 'start date', 'effective date', 'coverage start', 'valid from', 'from', 'start']],
+    ['endDate', ['تاريخ نهاية التأمين', 'تاريخ انتهاء التأمين', 'تاريخ نهاية الوثيقة', 'تاريخ انتهاء الوثيقة', 'تاريخ انتهاء الصلاحية', 'تاريخ نهاية الصلاحية', 'تاريخ نهاية الاشتراك', 'تاريخ نهاية التغطية', 'تاريخ الانتهاء', 'تاريخ النهاية', 'نهاية التغطية', 'نهاية الصلاحية', 'صالحة إلى', 'صالح إلى', 'إلى تاريخ', 'ينتهي في', 'end date', 'expiry date', 'expiration date', 'expiration', 'coverage end', 'valid to', 'valid until', 'to', 'end']],
+    ['class', ['فئة التأمين', 'الفئة التأمينية', 'فئة الوثيقة', 'درجة التأمين', 'درجة الاشتراك', 'الفئة', 'الدرجة', 'المستوى', 'class', 'category', 'plan', 'tier']],
+    ['network', ['الشبكة الطبية', 'شبكة مقدمي الخدمة', 'شبكة التأمين', 'الشبكة', 'network', 'provider network']],
     ['coverage', ['بيانات التغطية', 'نوع التغطية', 'التغطية', 'coverage type', 'coverage', 'benefits']],
-    ['status', ['حالة التأمين', 'حالة الوثيقة', 'الحالة', 'insurance status', 'policy status', 'status']],
+    ['status', ['حالة التأمين', 'حالة الوثيقة', 'حالة الاشتراك', 'صلاحية التأمين', 'سريان التأمين', 'الحالة', 'insurance status', 'policy status', 'eligibility', 'status']],
   ];
   const _SYNS = _LABELS.flatMap(([k, syns]) => syns.map((s) => [k, _norm(s)])).sort((a, b) => b[1].length - a[1].length);
   const _labelKey = (s) => { const n = _norm(s); for (const [k, syn] of _SYNS) if (n === syn || n.startsWith(syn + ' ')) return k; return null; };
+  // Split "label value" written on one line without a colon (e.g. "شركة التأمين بوبا العربية") by matching
+  // the label as a leading run of tokens; returns [key, value] (value '' = a bare label line), or [null, ''].
+  const _splitLabel = (line) => {
+    const toks = String(line).split(/\s+/).filter(Boolean);
+    const ntoks = toks.map(_norm);
+    for (const [k, syn] of _SYNS) {
+      const sy = syn.split(' ');
+      if (sy.length > toks.length) continue;
+      let ok = true;
+      for (let i = 0; i < sy.length; i++) if (ntoks[i] !== sy[i]) { ok = false; break; }
+      if (ok) {
+        const rest = toks.slice(sy.length).join(' ').replace(/^[\s:：\-–—|]+/, '').trim();
+        if (sy.length === 1 && rest) continue; // a lone generic word (e.g. "to", "name") must not swallow an inline value
+        return [k, rest];
+      }
+    }
+    return [null, ''];
+  };
   function _parseDate(s) {
     const m = String(s).match(/(\d{1,4})[\/\-.](\d{1,2})[\/\-.](\d{1,4})/);
     if (!m) return null;
@@ -3006,17 +3024,30 @@ window.I18N_EN = {
   function parseResultText(text) {
     const fields = {}, matched = [];
     const lines = String(text || '').replace(/\r/g, '').split('\n').map((s) => s.trim()).filter(Boolean);
-    const pairs = [], singles = [];
+    const assign = (k, v) => { v = String(v || '').replace(/^[\s:：\-–—|]+/, '').trim(); if (v && !fields[k]) { fields[k] = v; matched.push(k); } };
+    // 1) split each line into label/value where possible; anything left is a bare label or a bare value (kept in order).
+    const items = []; // ordered: { label } for a bare label line, { value } for a value-only line
     for (const line of lines) {
       const tab = line.split('\t');
-      if (tab.length >= 2 && tab[0].trim()) { pairs.push([tab[0], tab.slice(1).join(' ')]); continue; }
-      const idx = (() => { const a = line.indexOf(':'), b = line.indexOf('：'); return a >= 0 ? a : b; })();
-      if (idx > 0 && idx < line.length - 1) pairs.push([line.slice(0, idx), line.slice(idx + 1)]);
-      else singles.push(line);
+      if (tab.length >= 2 && tab[0].trim()) { const k = _labelKey(tab[0]); if (k) { assign(k, tab.slice(1).join(' ')); continue; } }
+      const ci = (() => { const a = line.indexOf(':'), b = line.indexOf('：'); return a >= 0 ? a : b; })();
+      if (ci > 0) { const k = _labelKey(line.slice(0, ci)); if (k) { const v = line.slice(ci + 1).trim(); if (v) assign(k, v); else items.push({ label: k }); continue; } }
+      const [k, rest] = _splitLabel(line);         // "label value" with no colon, or a bare label
+      if (k) { if (rest) assign(k, rest); else items.push({ label: k }); }
+      else items.push({ value: line });
     }
-    const assign = (k, v) => { v = String(v).trim(); if (v && !fields[k]) { fields[k] = v; matched.push(k); } };
-    for (const [l, v] of pairs) { const k = _labelKey(l); if (k) assign(k, v); }
-    for (let i = 0; i < singles.length - 1; i++) { const k = _labelKey(singles[i]); if (k && !_labelKey(singles[i + 1])) assign(k, singles[i + 1]); }
+    // 2) pair bare labels with the value line(s) that follow — handles both "label\nvalue" and a column of
+    //    "label\nlabel\n…\nvalue\nvalue\n…" (labels block then values block).
+    let i = 0;
+    while (i < items.length) {
+      if (!items[i].label) { i++; continue; }
+      const labs = []; let j = i; while (j < items.length && items[j].label) labs.push(items[j++].label);
+      const vals = []; let m = j; while (m < items.length && items[m].value !== undefined) vals.push(items[m++].value);
+      if (!vals.length) { i = j; continue; }
+      const n = Math.min(labs.length, vals.length);
+      for (let x = 0; x < n; x++) assign(labs[x], vals[x]);
+      i = (labs.length === 1) ? j + 1 : m; // single label consumes one value; a block consumes the whole value block
+    }
     const all = _norm(lines.join(' '));
     let outcome = null;
     if (/ليس لديك تامين|لا يوجد تامين|غير مؤمن|غير مامن|no insurance|not insured|not covered|no active/.test(all)) outcome = 'not_found';

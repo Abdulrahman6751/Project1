@@ -172,6 +172,35 @@ test('parseResultText: sorts a pasted official result into fields without invent
   assert.equal(r.fields.insurer, 'بوبا العربية');
 });
 
+test('parseResultText: harder real-world layouts fill every clear field', () => {
+  // (1) "label value" on one line, no colon, no tab (common when copying a rendered table)
+  const g = C.parseResultText('شركة التأمين بوبا العربية\nرقم الوثيقة POL-55\nتاريخ بداية التأمين 01/01/2026\nتاريخ نهاية التأمين 31/12/2026\nحالة التأمين ساري\nفئة التأمين A');
+  assert.equal(g.fields.insurer, 'بوبا العربية');
+  assert.equal(g.fields.policyNumber, 'POL-55');
+  assert.equal(g.fields.startDate, '01/01/2026');
+  assert.equal(g.fields.endDate, '31/12/2026');
+  assert.equal(g.fields.class, 'A');
+  assert.equal(g.outcome, 'active');
+
+  // (2) column layout: a block of labels, then a block of values (copied column-by-column)
+  const h = C.parseResultText('شركة التأمين\nرقم الوثيقة\nتاريخ البداية\nتاريخ الانتهاء\nحالة التأمين\nالتعاونية\nX-9\n01/02/2026\n31/01/2027\nساري');
+  assert.equal(h.fields.insurer, 'التعاونية');
+  assert.equal(h.fields.policyNumber, 'X-9');
+  assert.equal(h.fields.startDate, '01/02/2026');
+  assert.equal(h.fields.endDate, '31/01/2027');
+  assert.equal(h.outcome, 'active');
+
+  // (3) alternate label wording for the dates (صلاحية / اشتراك variants)
+  const k = C.parseResultText('تاريخ بداية الصلاحية: 2026-03-01\nتاريخ انتهاء الصلاحية: 2026-09-30\nحالة الاشتراك: منتهي');
+  assert.equal(k.fields.startDate, '2026-03-01');
+  assert.equal(k.fields.endDate, '2026-09-30');
+  assert.equal(k.outcome, 'expired');
+
+  // a lone generic English word must not swallow an unrelated value
+  const j = C.parseResultText('to be confirmed by the clinic');
+  assert.equal(j.fields.endDate, undefined);
+});
+
 /* ------------------------------ queue ------------------------------ */
 function fakeClock() {
   let now = 0; const timers = [];
