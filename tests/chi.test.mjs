@@ -127,6 +127,50 @@ test('manualResult: builds a result from an employee lookup, cleans fields, tags
   assert.deepEqual(C.exportRows([rec])[1].slice(-2), ['إدخال يدوي من الموظف', 'سارة']);
 });
 
+test('parseResultText: sorts a pasted official result into fields without inventing anything', () => {
+  // colon-separated Arabic block (active)
+  const a = C.parseResultText(`نتيجة الاستعلام\nاسم المؤمن له: محمد علي\nشركة التأمين: بوبا العربية\nرقم الوثيقة: P-12345\nحالة التأمين: ساري\nتاريخ البداية: 01/01/2026\nتاريخ الانتهاء: 31/12/2026\nالفئة: A\nالشبكة الطبية: الشبكة الذهبية`);
+  assert.equal(a.outcome, 'active');
+  assert.equal(a.fields.insurer, 'بوبا العربية');
+  assert.equal(a.fields.policyNumber, 'P-12345');
+  assert.equal(a.fields.endDate, '31/12/2026');
+  assert.equal(a.fields.class, 'A');
+  assert.equal(a.fields.network, 'الشبكة الذهبية'); // "الشبكة الطبية" matched, not the bare "الشبكة"
+  assert.ok(a.matched.includes('insurer') && a.matched.includes('memberName'));
+
+  // tab-separated (copied table), status expired
+  const b = C.parseResultText('شركة التأمين\tالتعاونية\nحالة الوثيقة\tمنتهي\nرقم الوثيقة\tX9');
+  assert.equal(b.outcome, 'expired');
+  assert.equal(b.fields.insurer, 'التعاونية');
+  assert.equal(b.fields.policyNumber, 'X9');
+
+  // label line then value line
+  const c = C.parseResultText('Insurance company\nAXA Cooperative\nPolicy number\nPOL-7\nStatus\nActive');
+  assert.equal(c.fields.insurer, 'AXA Cooperative');
+  assert.equal(c.fields.policyNumber, 'POL-7');
+  assert.equal(c.outcome, 'active');
+
+  // no insurance message → not_found, no fields invented
+  const d = C.parseResultText('ليس لديك تأمين صحي او تم ادخال رقم هوية/ اقامة خاطئ');
+  assert.equal(d.outcome, 'not_found');
+  assert.deepEqual(d.fields, {});
+
+  // outcome inferred from end date when status is absent
+  const past = C.parseResultText('شركة التأمين: ميدغلف\nتاريخ الانتهاء: 01/01/2020');
+  assert.equal(past.outcome, 'expired');
+  const future = C.parseResultText('شركة التأمين: ميدغلف\nتاريخ الانتهاء: 01/01/2099');
+  assert.equal(future.outcome, 'active');
+
+  // nothing recognisable → empty, outcome null (employee fills it in)
+  const e = C.parseResultText('بلا عنوان واضح\n123 456');
+  assert.equal(e.outcome, null);
+  assert.deepEqual(e.fields, {});
+
+  // a parsed paste feeds manualResult unchanged
+  const r = C.manualResult({ outcome: a.outcome, fields: a.fields, operator: 'ن' });
+  assert.equal(r.fields.insurer, 'بوبا العربية');
+});
+
 /* ------------------------------ queue ------------------------------ */
 function fakeClock() {
   let now = 0; const timers = [];

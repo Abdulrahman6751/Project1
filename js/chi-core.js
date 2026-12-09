@@ -159,6 +159,66 @@
     return { found, status: found ? outcome : null, fields: clean, extra: ex, source: 'إدخال يدوي من الموظف (صفحة المجلس الرسمية)', operator: String(operator || '').trim(), manual: true, outcome };
   }
 
+  /* ------------------------------ parse a pasted official result ------------------------------ */
+  const _norm = (s) => String(s || '').toLowerCase()
+    .replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[*:：%]/g, '').replace(/\s+/g, ' ').trim();
+  // label → canonical field, longest synonyms first so "الشبكة الطبية" wins over "الشبكة".
+  const _LABELS = [
+    ['memberName', ['اسم المؤمن له', 'اسم المؤمن', 'اسم المريض', 'اسم المستفيد', 'الاسم', 'insured name', 'member name', 'beneficiary name', 'name']],
+    ['insurer', ['اسم شركة التأمين', 'شركة التأمين', 'جهة التأمين', 'المؤمن', 'insurance company', 'insurer', 'payer', 'company', 'tpa']],
+    ['policyNumber', ['رقم الوثيقة', 'رقم البوليصة', 'رقم العقد', 'رقم بوليصة التأمين', 'policy number', 'policy no', 'contract number', 'policy']],
+    ['startDate', ['تاريخ بداية التأمين', 'تاريخ البداية', 'بداية التغطية', 'تاريخ السريان', 'start date', 'effective date', 'valid from', 'from', 'start']],
+    ['endDate', ['تاريخ نهاية التأمين', 'تاريخ الانتهاء', 'تاريخ النهاية', 'نهاية التغطية', 'end date', 'expiry date', 'expiration', 'valid to', 'to', 'end']],
+    ['class', ['فئة التأمين', 'درجة التأمين', 'الفئة', 'الدرجة', 'class', 'category', 'plan']],
+    ['network', ['الشبكة الطبية', 'شبكة مقدمي الخدمة', 'الشبكة', 'network', 'provider network']],
+    ['coverage', ['بيانات التغطية', 'نوع التغطية', 'التغطية', 'coverage type', 'coverage', 'benefits']],
+    ['status', ['حالة التأمين', 'حالة الوثيقة', 'الحالة', 'insurance status', 'policy status', 'status']],
+  ];
+  const _SYNS = _LABELS.flatMap(([k, syns]) => syns.map((s) => [k, _norm(s)])).sort((a, b) => b[1].length - a[1].length);
+  const _labelKey = (s) => { const n = _norm(s); for (const [k, syn] of _SYNS) if (n === syn || n.startsWith(syn + ' ')) return k; return null; };
+  function _parseDate(s) {
+    const m = String(s).match(/(\d{1,4})[\/\-.](\d{1,2})[\/\-.](\d{1,4})/);
+    if (!m) return null;
+    let [, a, b, c] = m.map(Number); let y, mo, d;
+    if (a > 31) { y = a; mo = b; d = c; } else { d = a; mo = b; y = c; }
+    if (y < 100) y += 2000;
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    const dt = new Date(y, mo - 1, d); return isNaN(dt) ? null : dt;
+  }
+
+  /**
+   * Turn the text an employee copied from the official CHI result page into the canonical fields.
+   * This never contacts CHI — it only sorts text the person already obtained and pasted. It fills only
+   * what it recognises (nothing is invented) and returns the fields for the employee to review.
+   */
+  function parseResultText(text) {
+    const fields = {}, matched = [];
+    const lines = String(text || '').replace(/\r/g, '').split('\n').map((s) => s.trim()).filter(Boolean);
+    const pairs = [], singles = [];
+    for (const line of lines) {
+      const tab = line.split('\t');
+      if (tab.length >= 2 && tab[0].trim()) { pairs.push([tab[0], tab.slice(1).join(' ')]); continue; }
+      const idx = (() => { const a = line.indexOf(':'), b = line.indexOf('：'); return a >= 0 ? a : b; })();
+      if (idx > 0 && idx < line.length - 1) pairs.push([line.slice(0, idx), line.slice(idx + 1)]);
+      else singles.push(line);
+    }
+    const assign = (k, v) => { v = String(v).trim(); if (v && !fields[k]) { fields[k] = v; matched.push(k); } };
+    for (const [l, v] of pairs) { const k = _labelKey(l); if (k) assign(k, v); }
+    for (let i = 0; i < singles.length - 1; i++) { const k = _labelKey(singles[i]); if (k && !_labelKey(singles[i + 1])) assign(k, singles[i + 1]); }
+    const all = _norm(lines.join(' '));
+    let outcome = null;
+    if (/ليس لديك تامين|لا يوجد تامين|غير مؤمن|غير مامن|no insurance|not insured|not covered|no active/.test(all)) outcome = 'not_found';
+    else {
+      const stat = _norm(fields.status || '');
+      if (/ساري|نشط|فعال|مغطى|active|valid|covered|eligible/.test(stat)) outcome = 'active';
+      else if (/منتهي|غير ساري|متوقف|ملغي|expired|inactive|terminated|cancel/.test(stat)) outcome = 'expired';
+      else if (fields.endDate) { const d = _parseDate(fields.endDate); if (d) outcome = d.getTime() >= Date.now() - 864e5 ? 'active' : 'expired'; }
+      else if (fields.insurer || fields.policyNumber) outcome = 'active';
+    }
+    return { outcome, fields, matched: [...new Set(matched)] };
+  }
+
   /** Outcome of a stored record, for filters, KPIs and export. */
   function outcomeOf(rec) {
     if (!rec) return 'pending';
@@ -293,5 +353,5 @@
     return new VerifyError(msg, { code, retryable: false, status });
   }
 
-  return { normalizeId, validateId, checksumOk, maskId, buildRoster, RESULT_FIELDS, OUTCOMES, normalizeResult, manualResult, outcomeOf, stats, exportRows, VerifyQueue, VerifyError, errorFromResponse };
+  return { normalizeId, validateId, checksumOk, maskId, buildRoster, RESULT_FIELDS, OUTCOMES, normalizeResult, manualResult, parseResultText, outcomeOf, stats, exportRows, VerifyQueue, VerifyError, errorFromResponse };
 });

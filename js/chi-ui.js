@@ -474,6 +474,15 @@
     outcome.addEventListener('change', syncGrid); syncGrid();
     const msg = el('div', { class: 'status', role: 'status', 'aria-live': 'polite' });
     const idx = st.walk ? st.walk.ix : -1;
+    // paste-and-sort: the employee copies the whole result from the CHI page; the platform fills the fields.
+    const paste = el('textarea', { id: 'mPaste', class: 'chi-paste', rows: '3', placeholder: 'الصق هنا نتيجة صفحة المجلس كاملة، ثم اضغط «فرز وتعبئة» — تُملأ الحقول تلقائياً للمراجعة.' });
+    const sortBtn = el('button', { class: 'btn', type: 'button', onclick: () => {
+      const { outcome: o, fields: fl, matched } = C.parseResultText(paste.value);
+      if (!matched.length && !o) { msg.className = 'status err'; msg.textContent = 'تعذّر تمييز الحقول من النص — اكتبها يدوياً أو انسخ جدول النتيجة كاملاً.'; return; }
+      grid.querySelectorAll('input[data-k]').forEach((i) => { const k = i.getAttribute('data-k'); if (fl[k]) i.value = fl[k]; });
+      if (o) { outcome.value = o; syncGrid(); }
+      msg.className = 'status'; msg.textContent = `عُبّئ ${fmtN(matched.length)} حقلاً تلقائياً${o ? ' وحُدِّدت الحالة' : ''} — راجعها قبل الحفظ.`;
+    } }, icon('i-merge'), el('span', {}, 'فرز وتعبئة'));
     const save = async (closeAfter) => {
       const operator = op.value.trim();
       if (!operator) { msg.className = 'status err'; msg.textContent = 'اكتب اسم الموظف المُستعلِم.'; op.focus(); return false; }
@@ -498,13 +507,19 @@
       el('span', { class: 'chi-run-sp' }),
       st.walk ? el('button', { class: 'btn primary', type: 'button', onclick: next }, el('span', {}, `حفظ والتالي (${fmtN(idx + 1)}/${fmtN(st.walk.list.length)})`)) : '',
       el('button', { class: st.walk ? 'btn' : 'btn primary', type: 'button', onclick: () => save(true) }, el('span', {}, 'حفظ النتيجة')));
-    $('#dlgTitle').replaceChildren(keep(el('bdi', {}, r.name || '—')), ' — ', keep(el('bdi', {}, st.showIds ? r.id : C.maskId(r.id))));
-    $('#dlgBody').replaceChildren(
-      el('p', { class: 'muted' }, 'استعلم من صفحة المجلس الرسمية (الرقم منسوخ في الحافظة)، ثم اكتب ما ظهر لك. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.'),
-      el('div', { class: 'chi-mrow' }, el('label', { class: 'chi-mfield' }, el('span', {}, 'اسم الموظف'), op), el('label', { class: 'chi-mfield' }, el('span', {}, 'نتيجة التأمين'), outcome)),
+    const body = el('div', { onkeydown: (e) => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+      if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') { e.preventDefault(); st.walk ? next() : save(true); }
+      else if (!typing && ['1', '2', '3'].includes(e.key)) { outcome.value = { 1: 'active', 2: 'expired', 3: 'not_found' }[e.key]; syncGrid(); }
+    } },
+      el('p', { class: 'muted' }, 'استعلم من صفحة المجلس الرسمية (الرقم منسوخ في الحافظة)، حل رمز التحقق، ثم انسخ النتيجة والصقها بالأسفل أو اكتبها. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.'),
+      el('div', { class: 'chi-mrow' }, el('label', { class: 'chi-mfield' }, el('span', {}, 'اسم الموظف'), op), el('label', { class: 'chi-mfield' }, el('span', {}, 'نتيجة التأمين (أو اضغط 1 ساري · 2 منتهي · 3 لا يوجد)'), outcome)),
+      el('div', { class: 'chi-paste-row' }, paste, sortBtn),
       grid, msg, actions);
+    $('#dlgTitle').replaceChildren(keep(el('bdi', {}, r.name || '—')), ' — ', keep(el('bdi', {}, st.showIds ? r.id : C.maskId(r.id))));
+    $('#dlgBody').replaceChildren(body);
     $('#dlg').showModal();
-    setTimeout(() => (op.value ? outcome.focus() : op.focus()), 0);
+    setTimeout(() => (op.value ? paste.focus() : op.focus()), 0);
   }
 
   async function exportXlsx() {

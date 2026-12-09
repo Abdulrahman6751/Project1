@@ -381,6 +381,11 @@ dialog::backdrop { background: rgba(10, 20, 40, .42); backdrop-filter: blur(2px)
 .chi-mfield input:focus, .chi-mrow select:focus { border-color: var(--brand-500); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-500) 20%, transparent); }
 .chi-mact { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
 
+.chi-paste-row { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 14px; }
+.chi-paste { flex: 1; font: inherit; font-size: 13.5px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); color: var(--ink); resize: vertical; min-height: 64px; line-height: 1.6; }
+.chi-paste:focus { border-color: var(--brand-500); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-500) 20%, transparent); background: var(--surface); }
+.chi-paste-row .btn { flex: none; margin-top: 2px; }
+
 </style>
 <script>try { var t = localStorage.getItem('nsp-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 </head>
@@ -1813,6 +1818,8 @@ window.I18N_EN = {
     'يُرسل الأعداد الإجمالية فقط — لا أسماء ولا أرقام هوية': 'Sends totals only — no names or ID numbers',
     'الاستعلام اليدوي المساعد: تفتح المنصة صفحة المجلس الرسمية وتنسخ رقم كل مراجع، وتستعلم أنت بنفسك وتُدخل رمز التحقق، ثم تكتب النتيجة فتُحفظ مع وقت الاستعلام واسمك. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.': 'Assisted manual verification: the platform opens the official CHI page and copies each visitor\'s number; you run the lookup yourself and enter the CAPTCHA, then type the result and it is saved with the query time and your name. The platform does not submit the request for you and does not bypass the CAPTCHA.',
     'استعلم من صفحة المجلس الرسمية (الرقم منسوخ في الحافظة)، ثم اكتب ما ظهر لك. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.': 'Look the number up on the official CHI page (it is copied to your clipboard), then type what you saw. The platform does not submit the request for you and does not bypass the CAPTCHA.',
+    'استعلم من صفحة المجلس الرسمية (الرقم منسوخ في الحافظة)، حل رمز التحقق، ثم انسخ النتيجة والصقها بالأسفل أو اكتبها. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.': 'Look the number up on the official CHI page (it is copied to your clipboard), solve the CAPTCHA, then copy the result and paste it below, or type it. The platform does not submit the request for you and does not bypass the CAPTCHA.',
+    'الصق هنا نتيجة صفحة المجلس كاملة، ثم اضغط «فرز وتعبئة» — تُملأ الحقول تلقائياً للمراجعة.': 'Paste the whole CHI result here, then press "Sort and fill" — the fields are filled in automatically for review.',
   },
   runs: {
     'منصة تحليل بيانات المراجعين': 'Visitor Data Analytics Platform', 'تجمع الجوف الصحي': 'Al-Jouf Health Cluster',
@@ -2047,6 +2054,21 @@ window.I18N_EN = {
     'اكتب اسم الموظف المُستعلِم.': 'Enter the name of the employee doing the lookup.',
     'اكتمل الاستعلام اليدوي للقائمة.': 'Manual verification of the list is complete.',
     'لا توجد أرقام تنتظر الاستعلام اليدوي ضمن التصفية الحالية.': 'No numbers are waiting for manual verification in the current filter.',
+    'فرز وتعبئة': 'Sort and fill',
+    'نتيجة التأمين (أو اضغط 1 ساري · 2 منتهي · 3 لا يوجد)': 'Insurance result (or press 1 active · 2 expired · 3 none)',
+    'أو اضغط 1 ساري · 2 منتهي · 3 لا يوجد': 'or press 1 active · 2 expired · 3 none',
+    'تعذّر تمييز الحقول من النص — اكتبها يدوياً أو انسخ جدول النتيجة كاملاً.': 'Could not recognise the fields in the text — type them, or copy the whole result table.',
+    'عُبّئ': 'Filled',
+    'حقلاً تلقائياً': 'fields automatically',
+    'وحُدِّدت الحالة': 'and set the status',
+    'راجعها قبل الحفظ': 'review before saving',
+    'حقلاً تلقائياً وحُدِّدت الحالة — راجعها قبل الحفظ': 'fields automatically and set the status — review before saving',
+    'حقلاً تلقائياً — راجعها قبل الحفظ': 'fields automatically — review before saving',
+    'حقلاً تلقائياً وحُدِّدت الحالة': 'fields automatically and set the status',
+    'أو اضغط': 'or press',
+    'ساري': 'active',
+    'منتهي': 'expired',
+    'لا يوجد': 'none',
   },
 };
 
@@ -2901,6 +2923,66 @@ window.I18N_EN = {
     return { found, status: found ? outcome : null, fields: clean, extra: ex, source: 'إدخال يدوي من الموظف (صفحة المجلس الرسمية)', operator: String(operator || '').trim(), manual: true, outcome };
   }
 
+  /* ------------------------------ parse a pasted official result ------------------------------ */
+  const _norm = (s) => String(s || '').toLowerCase()
+    .replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[*:：%]/g, '').replace(/\s+/g, ' ').trim();
+  // label → canonical field, longest synonyms first so "الشبكة الطبية" wins over "الشبكة".
+  const _LABELS = [
+    ['memberName', ['اسم المؤمن له', 'اسم المؤمن', 'اسم المريض', 'اسم المستفيد', 'الاسم', 'insured name', 'member name', 'beneficiary name', 'name']],
+    ['insurer', ['اسم شركة التأمين', 'شركة التأمين', 'جهة التأمين', 'المؤمن', 'insurance company', 'insurer', 'payer', 'company', 'tpa']],
+    ['policyNumber', ['رقم الوثيقة', 'رقم البوليصة', 'رقم العقد', 'رقم بوليصة التأمين', 'policy number', 'policy no', 'contract number', 'policy']],
+    ['startDate', ['تاريخ بداية التأمين', 'تاريخ البداية', 'بداية التغطية', 'تاريخ السريان', 'start date', 'effective date', 'valid from', 'from', 'start']],
+    ['endDate', ['تاريخ نهاية التأمين', 'تاريخ الانتهاء', 'تاريخ النهاية', 'نهاية التغطية', 'end date', 'expiry date', 'expiration', 'valid to', 'to', 'end']],
+    ['class', ['فئة التأمين', 'درجة التأمين', 'الفئة', 'الدرجة', 'class', 'category', 'plan']],
+    ['network', ['الشبكة الطبية', 'شبكة مقدمي الخدمة', 'الشبكة', 'network', 'provider network']],
+    ['coverage', ['بيانات التغطية', 'نوع التغطية', 'التغطية', 'coverage type', 'coverage', 'benefits']],
+    ['status', ['حالة التأمين', 'حالة الوثيقة', 'الحالة', 'insurance status', 'policy status', 'status']],
+  ];
+  const _SYNS = _LABELS.flatMap(([k, syns]) => syns.map((s) => [k, _norm(s)])).sort((a, b) => b[1].length - a[1].length);
+  const _labelKey = (s) => { const n = _norm(s); for (const [k, syn] of _SYNS) if (n === syn || n.startsWith(syn + ' ')) return k; return null; };
+  function _parseDate(s) {
+    const m = String(s).match(/(\d{1,4})[\/\-.](\d{1,2})[\/\-.](\d{1,4})/);
+    if (!m) return null;
+    let [, a, b, c] = m.map(Number); let y, mo, d;
+    if (a > 31) { y = a; mo = b; d = c; } else { d = a; mo = b; y = c; }
+    if (y < 100) y += 2000;
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    const dt = new Date(y, mo - 1, d); return isNaN(dt) ? null : dt;
+  }
+
+  /**
+   * Turn the text an employee copied from the official CHI result page into the canonical fields.
+   * This never contacts CHI — it only sorts text the person already obtained and pasted. It fills only
+   * what it recognises (nothing is invented) and returns the fields for the employee to review.
+   */
+  function parseResultText(text) {
+    const fields = {}, matched = [];
+    const lines = String(text || '').replace(/\r/g, '').split('\n').map((s) => s.trim()).filter(Boolean);
+    const pairs = [], singles = [];
+    for (const line of lines) {
+      const tab = line.split('\t');
+      if (tab.length >= 2 && tab[0].trim()) { pairs.push([tab[0], tab.slice(1).join(' ')]); continue; }
+      const idx = (() => { const a = line.indexOf(':'), b = line.indexOf('：'); return a >= 0 ? a : b; })();
+      if (idx > 0 && idx < line.length - 1) pairs.push([line.slice(0, idx), line.slice(idx + 1)]);
+      else singles.push(line);
+    }
+    const assign = (k, v) => { v = String(v).trim(); if (v && !fields[k]) { fields[k] = v; matched.push(k); } };
+    for (const [l, v] of pairs) { const k = _labelKey(l); if (k) assign(k, v); }
+    for (let i = 0; i < singles.length - 1; i++) { const k = _labelKey(singles[i]); if (k && !_labelKey(singles[i + 1])) assign(k, singles[i + 1]); }
+    const all = _norm(lines.join(' '));
+    let outcome = null;
+    if (/ليس لديك تامين|لا يوجد تامين|غير مؤمن|غير مامن|no insurance|not insured|not covered|no active/.test(all)) outcome = 'not_found';
+    else {
+      const stat = _norm(fields.status || '');
+      if (/ساري|نشط|فعال|مغطى|active|valid|covered|eligible/.test(stat)) outcome = 'active';
+      else if (/منتهي|غير ساري|متوقف|ملغي|expired|inactive|terminated|cancel/.test(stat)) outcome = 'expired';
+      else if (fields.endDate) { const d = _parseDate(fields.endDate); if (d) outcome = d.getTime() >= Date.now() - 864e5 ? 'active' : 'expired'; }
+      else if (fields.insurer || fields.policyNumber) outcome = 'active';
+    }
+    return { outcome, fields, matched: [...new Set(matched)] };
+  }
+
   /** Outcome of a stored record, for filters, KPIs and export. */
   function outcomeOf(rec) {
     if (!rec) return 'pending';
@@ -3035,7 +3117,7 @@ window.I18N_EN = {
     return new VerifyError(msg, { code, retryable: false, status });
   }
 
-  return { normalizeId, validateId, checksumOk, maskId, buildRoster, RESULT_FIELDS, OUTCOMES, normalizeResult, manualResult, outcomeOf, stats, exportRows, VerifyQueue, VerifyError, errorFromResponse };
+  return { normalizeId, validateId, checksumOk, maskId, buildRoster, RESULT_FIELDS, OUTCOMES, normalizeResult, manualResult, parseResultText, outcomeOf, stats, exportRows, VerifyQueue, VerifyError, errorFromResponse };
 });
 
 </script>
@@ -3693,6 +3775,15 @@ window.I18N_EN = {
     outcome.addEventListener('change', syncGrid); syncGrid();
     const msg = el('div', { class: 'status', role: 'status', 'aria-live': 'polite' });
     const idx = st.walk ? st.walk.ix : -1;
+    // paste-and-sort: the employee copies the whole result from the CHI page; the platform fills the fields.
+    const paste = el('textarea', { id: 'mPaste', class: 'chi-paste', rows: '3', placeholder: 'الصق هنا نتيجة صفحة المجلس كاملة، ثم اضغط «فرز وتعبئة» — تُملأ الحقول تلقائياً للمراجعة.' });
+    const sortBtn = el('button', { class: 'btn', type: 'button', onclick: () => {
+      const { outcome: o, fields: fl, matched } = C.parseResultText(paste.value);
+      if (!matched.length && !o) { msg.className = 'status err'; msg.textContent = 'تعذّر تمييز الحقول من النص — اكتبها يدوياً أو انسخ جدول النتيجة كاملاً.'; return; }
+      grid.querySelectorAll('input[data-k]').forEach((i) => { const k = i.getAttribute('data-k'); if (fl[k]) i.value = fl[k]; });
+      if (o) { outcome.value = o; syncGrid(); }
+      msg.className = 'status'; msg.textContent = `عُبّئ ${fmtN(matched.length)} حقلاً تلقائياً${o ? ' وحُدِّدت الحالة' : ''} — راجعها قبل الحفظ.`;
+    } }, icon('i-merge'), el('span', {}, 'فرز وتعبئة'));
     const save = async (closeAfter) => {
       const operator = op.value.trim();
       if (!operator) { msg.className = 'status err'; msg.textContent = 'اكتب اسم الموظف المُستعلِم.'; op.focus(); return false; }
@@ -3717,13 +3808,19 @@ window.I18N_EN = {
       el('span', { class: 'chi-run-sp' }),
       st.walk ? el('button', { class: 'btn primary', type: 'button', onclick: next }, el('span', {}, `حفظ والتالي (${fmtN(idx + 1)}/${fmtN(st.walk.list.length)})`)) : '',
       el('button', { class: st.walk ? 'btn' : 'btn primary', type: 'button', onclick: () => save(true) }, el('span', {}, 'حفظ النتيجة')));
-    $('#dlgTitle').replaceChildren(keep(el('bdi', {}, r.name || '—')), ' — ', keep(el('bdi', {}, st.showIds ? r.id : C.maskId(r.id))));
-    $('#dlgBody').replaceChildren(
-      el('p', { class: 'muted' }, 'استعلم من صفحة المجلس الرسمية (الرقم منسوخ في الحافظة)، ثم اكتب ما ظهر لك. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.'),
-      el('div', { class: 'chi-mrow' }, el('label', { class: 'chi-mfield' }, el('span', {}, 'اسم الموظف'), op), el('label', { class: 'chi-mfield' }, el('span', {}, 'نتيجة التأمين'), outcome)),
+    const body = el('div', { onkeydown: (e) => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+      if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') { e.preventDefault(); st.walk ? next() : save(true); }
+      else if (!typing && ['1', '2', '3'].includes(e.key)) { outcome.value = { 1: 'active', 2: 'expired', 3: 'not_found' }[e.key]; syncGrid(); }
+    } },
+      el('p', { class: 'muted' }, 'استعلم من صفحة المجلس الرسمية (الرقم منسوخ في الحافظة)، حل رمز التحقق، ثم انسخ النتيجة والصقها بالأسفل أو اكتبها. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.'),
+      el('div', { class: 'chi-mrow' }, el('label', { class: 'chi-mfield' }, el('span', {}, 'اسم الموظف'), op), el('label', { class: 'chi-mfield' }, el('span', {}, 'نتيجة التأمين (أو اضغط 1 ساري · 2 منتهي · 3 لا يوجد)'), outcome)),
+      el('div', { class: 'chi-paste-row' }, paste, sortBtn),
       grid, msg, actions);
+    $('#dlgTitle').replaceChildren(keep(el('bdi', {}, r.name || '—')), ' — ', keep(el('bdi', {}, st.showIds ? r.id : C.maskId(r.id))));
+    $('#dlgBody').replaceChildren(body);
     $('#dlg').showModal();
-    setTimeout(() => (op.value ? outcome.focus() : op.focus()), 0);
+    setTimeout(() => (op.value ? paste.focus() : op.focus()), 0);
   }
 
   async function exportXlsx() {

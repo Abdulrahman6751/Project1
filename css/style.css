@@ -370,3 +370,8 @@ dialog::backdrop { background: rgba(10, 20, 40, .42); backdrop-filter: blur(2px)
 .chi-mrow .chi-mfield { flex: 1; min-width: 220px; }
 .chi-mfield input:focus, .chi-mrow select:focus { border-color: var(--brand-500); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-500) 20%, transparent); }
 .chi-mact { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
+
+.chi-paste-row { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 14px; }
+.chi-paste { flex: 1; font: inherit; font-size: 13.5px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); color: var(--ink); resize: vertical; min-height: 64px; line-height: 1.6; }
+.chi-paste:focus { border-color: var(--brand-500); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-500) 20%, transparent); background: var(--surface); }
+.chi-paste-row .btn { flex: none; margin-top: 2px; }

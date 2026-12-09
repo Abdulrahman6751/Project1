@@ -140,16 +140,18 @@ await page.click('#chiFilters [data-f=failed]');
 await page.click('#chiTable tbody tr:first-child .chi-rowact button:first-child'); // "استعلام يدوي"
 await page.waitForSelector('dialog[open] #mOp');
 await page.fill('#mOp', 'الموظف أحمد');
-await page.selectOption('#mOutcome', 'active');
-await page.fill('dialog[open] input[data-k=insurer]', 'شركة التأمين التعاونية');
-await page.fill('dialog[open] input[data-k=policyNumber]', 'POL-MANUAL-1');
+// paste the result copied from the CHI page → the platform sorts it into the fields
+await page.fill('#mPaste', 'شركة التأمين: شركة التأمين التعاونية\nرقم الوثيقة: POL-MANUAL-1\nحالة التأمين: ساري\nتاريخ الانتهاء: 31/12/2027');
+await page.click('dialog[open] .chi-paste-row button');
+check((await page.inputValue('dialog[open] input[data-k=insurer]')) === 'شركة التأمين التعاونية', 'paste-and-sort filled the insurer field');
+check((await page.inputValue('#mOutcome')) === 'active', 'paste-and-sort set the outcome from the pasted status');
 await page.click('dialog[open] .chi-mact button.primary');
 await page.waitForSelector('dialog[open]', { state: 'hidden' });
 check(verifyCalls === callsBeforeManual, 'manual verification sends no backend request');
 const sM = await page.evaluate(() => window.ChiCore.stats(window.ChiUI.state.records));
 check(sM.failed === 0 && sM.succeeded === 12, 'manual entry turned the failed record into a successful one');
 const manualRec = await page.evaluate(() => window.ChiUI.state.records.find((r) => r.result && r.result.manual));
-check(manualRec && manualRec.result.operator === 'الموظف أحمد' && manualRec.result.fields.insurer === 'شركة التأمين التعاونية', 'manual result stored with operator and insurer from the employee');
+check(manualRec && manualRec.result.operator === 'الموظف أحمد' && manualRec.result.fields.insurer === 'شركة التأمين التعاونية' && manualRec.result.fields.policyNumber === 'POL-MANUAL-1', 'manual result stored with operator and the pasted insurer/policy');
 await page.screenshot({ path: out + '/7-manual.png' });
 await page.click('#chiFilters [data-f=all]'); // export follows the active filter
 
