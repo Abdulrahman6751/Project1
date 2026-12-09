@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node scripts/start-all.js",
     "demo-site": "node demo-site/server.js",
+    "light-site": "node light-site/server.js",
     "dashboard": "node src/server.js",
     "sample": "node scripts/make-sample-excel.js",
     "test": "node --test \"tests/unit/*.test.js\"",
