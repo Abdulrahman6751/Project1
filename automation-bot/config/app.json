@@ -1,0 +1,14 @@
+{
+  "dashboard": { "port": 3000, "host": "127.0.0.1" },
+  "browser": {
+    "headless": true,
+    "slowMoMs": 0,
+    "locale": "ar-SA",
+    "screenshotOnError": true
+  },
+  "storage": { "dataDir": "./data" },
+  "safety": {
+    "maxConcurrency": 10,
+    "autoPauseAfterConsecutiveFatal": 5
+  }
+}

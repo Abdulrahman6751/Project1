@@ -1,0 +1,188 @@
+{
+  "sites": [
+    {
+      "id": "demo-insurance",
+      "name": "بوابة الاستعلام الموحّدة (تجريبي) — متصفح",
+      "description": "موقع المشروع التجريبي: تسجيل دخول + CAPTCHA + صفحة استعلام + صفحة نتائج بجدول (حقل: قيمة).",
+      "adapter": "browser-form",
+      "baseUrl": "http://localhost:4000",
+      "queryUrl": "/inquiry",
+      "concurrency": 3,
+      "timing": {
+        "navigationTimeoutMs": 20000,
+        "actionTimeoutMs": 8000,
+        "resultTimeoutMs": 15000,
+        "delayBetweenMs": 100,
+        "maxRetries": 3,
+        "retryBackoffMs": 700,
+        "backoffMultiplier": 2
+      },
+      "auth": {
+        "enabled": true,
+        "loginUrl": "/login",
+        "username": "${env:DEMO_USERNAME|demo}",
+        "password": "${env:DEMO_PASSWORD|Demo@123}",
+        "usernameField": { "by": "label", "value": "اسم المستخدم" },
+        "passwordField": { "by": "label", "value": "كلمة المرور" },
+        "submit": { "by": "role", "role": "button", "value": "دخول" },
+        "useCaptcha": true,
+        "successUrlContains": "/inquiry",
+        "failureIndicator": { "by": "css", "value": ".alert-danger" },
+        "sessionExpiredUrlContains": "/login"
+      },
+      "captcha": {
+        "strategy": "test-hook",
+        "image": { "by": "css", "value": "#captchaImage" },
+        "input": { "by": "label", "value": "رمز التحقق" },
+        "errorText": "رمز التحقق غير صحيح",
+        "contexts": { "login": "login", "query": "inquiry" },
+        "testHook": {
+          "url": "/__test/captcha?ctx={context}",
+          "header": "X-Test-Key",
+          "key": "${env:DEMO_TEST_KEY|local-test-key}",
+          "answerPath": "answer"
+        },
+        "manualTimeoutMs": 300000
+      },
+      "inputs": [
+        {
+          "key": "inquiryType",
+          "label": "نوع الاستعلام",
+          "locator": { "by": "label", "value": "نوع الاستعلام" },
+          "type": "select",
+          "source": "static",
+          "value": "coverage"
+        },
+        {
+          "key": "idNumber",
+          "label": "رقم الهوية",
+          "locator": { "by": "label", "value": "رقم الهوية / الإقامة" },
+          "type": "text",
+          "source": "query",
+          "validate": "^[12]\\d{9}$",
+          "validateMessage": "رقم الهوية يجب أن يتكون من 10 أرقام ويبدأ بـ 1 أو 2"
+        }
+      ],
+      "submit": { "by": "role", "role": "button", "value": "استعلام" },
+      "results": {
+        "success": { "by": "css", "value": "#resultTable" },
+        "notFound": { "by": "css", "value": ".no-data" },
+        "errors": [
+          { "type": "captcha", "locator": { "by": "text", "value": "رمز التحقق غير صحيح" } },
+          { "type": "validation", "locator": { "by": "css", "value": ".validation-error" } },
+          { "type": "transient", "locator": { "by": "css", "value": ".service-error" } }
+        ],
+        "container": { "by": "css", "value": "#resultsSection" },
+        "mode": "keyValue",
+        "fields": {
+          "queryStatus": { "label": "حالة التأمين" },
+          "entityName": { "label": "شركة التأمين" },
+          "expiryDate": { "label": "تاريخ انتهاء الوثيقة", "emptyValues": ["—", "-"] },
+          "holderName": { "label": "اسم المستفيد" },
+          "policyNumber": { "label": "رقم الوثيقة" },
+          "coverageClass": { "label": "فئة التغطية" }
+        }
+      }
+    },
+    {
+      "id": "demo-insurance-api",
+      "name": "بوابة الاستعلام الموحّدة (تجريبي) — API رسمي",
+      "description": "نفس البيانات عبر واجهة API رسمية بمفتاح: الطريقة الموصى بها للمواقع الخارجية التي توفّر تكاملاً مصرّحاً به.",
+      "adapter": "http-api",
+      "baseUrl": "http://localhost:4000",
+      "queryUrl": "/api/v1/coverage/{query}",
+      "concurrency": 5,
+      "timing": {
+        "navigationTimeoutMs": 15000,
+        "delayBetweenMs": 0,
+        "maxRetries": 3,
+        "retryBackoffMs": 500,
+        "backoffMultiplier": 2
+      },
+      "api": {
+        "method": "GET",
+        "headers": { "X-API-Key": "${env:DEMO_API_KEY|demo-api-key-123}", "Accept": "application/json" },
+        "body": null,
+        "notFoundStatus": [404],
+        "validationStatus": [400, 422],
+        "authErrorStatus": [401, 403],
+        "transientStatus": [429, 500, 502, 503, 504],
+        "foundPath": "found",
+        "errorMessagePath": "message",
+        "fields": {
+          "queryStatus": "data.coverage.status",
+          "entityName": "data.coverage.insurer",
+          "expiryDate": "data.coverage.expiresOn",
+          "holderName": "data.beneficiary.name",
+          "policyNumber": "data.coverage.policyNumber"
+        }
+      },
+      "inputs": [
+        { "key": "idNumber", "label": "رقم الهوية", "source": "query", "validate": "^[12]\\d{9}$", "validateMessage": "رقم الهوية يجب أن يتكون من 10 أرقام ويبدأ بـ 1 أو 2" }
+      ]
+    },
+    {
+      "id": "demo-commercial",
+      "name": "منصة السجلات التجارية (تجريبي) — تصميم مختلف",
+      "description": "موقع بتصميم مختلف كلياً: بدون تسجيل دخول، الحقل يُحدَّد بالـ placeholder، والنتائج في جدول أعمدة بنفس الصفحة. أُضيف بالإعدادات فقط دون تعديل المحرك.",
+      "adapter": "browser-form",
+      "baseUrl": "http://localhost:4000",
+      "queryUrl": "/alt",
+      "concurrency": 2,
+      "timing": {
+        "navigationTimeoutMs": 20000,
+        "actionTimeoutMs": 8000,
+        "resultTimeoutMs": 15000,
+        "delayBetweenMs": 100,
+        "maxRetries": 3,
+        "retryBackoffMs": 700,
+        "backoffMultiplier": 2
+      },
+      "auth": { "enabled": false },
+      "captcha": {
+        "strategy": "test-hook",
+        "image": { "by": "css", "value": "img.captcha-img" },
+        "input": { "by": "name", "value": "captcha" },
+        "errorText": "رمز التحقق خاطئ",
+        "contexts": { "query": "alt" },
+        "testHook": {
+          "url": "/__test/captcha?ctx={context}",
+          "header": "X-Test-Key",
+          "key": "${env:DEMO_TEST_KEY|local-test-key}",
+          "answerPath": "answer"
+        },
+        "manualTimeoutMs": 300000
+      },
+      "inputs": [
+        {
+          "key": "crNumber",
+          "label": "رقم السجل التجاري",
+          "locator": { "by": "placeholder", "value": "10 أرقام تبدأ بـ 7" },
+          "type": "text",
+          "source": "query",
+          "validate": "^7\\d{9}$",
+          "validateMessage": "رقم السجل يجب أن يتكون من 10 أرقام ويبدأ بـ 7"
+        }
+      ],
+      "submit": { "by": "css", "value": "button[data-action=verify]" },
+      "results": {
+        "success": { "by": "css", "value": "#resultsGrid table.grid-table" },
+        "notFound": { "by": "css", "value": "#resultsGrid .empty-box" },
+        "errors": [
+          { "type": "captcha", "locator": { "by": "text", "value": "رمز التحقق خاطئ" } },
+          { "type": "validation", "locator": { "by": "css", "value": "#resultsGrid .invalid" } },
+          { "type": "transient", "locator": { "by": "text", "value": "تعذر الاتصال بالخادم" } }
+        ],
+        "container": { "by": "css", "value": "#resultsGrid" },
+        "mode": "table",
+        "table": { "rowMatchColumn": "رقم السجل" },
+        "fields": {
+          "queryStatus": { "column": "الحالة" },
+          "entityName": { "column": "اسم المنشأة" },
+          "expiryDate": { "column": "تاريخ الانتهاء" },
+          "city": { "column": "المدينة" }
+        }
+      }
+    }
+  ]
+}

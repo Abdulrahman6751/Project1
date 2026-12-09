@@ -1,0 +1,24 @@
+{
+  "name": "config-driven-automation-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "بوت أتمتة قابل لإعادة الاستخدام يعتمد على إعدادات المواقع (Site Configuration / Adapters) مع موقع تجريبي ولوحة تحكم",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node scripts/start-all.js",
+    "demo-site": "node demo-site/server.js",
+    "dashboard": "node src/server.js",
+    "sample": "node scripts/make-sample-excel.js",
+    "test": "node --test \"tests/unit/*.test.js\"",
+    "e2e": "node tests/e2e/run-e2e.js"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "express": "^4.22.3",
+    "multer": "^2.5.0",
+    "playwright": "^1.63.0"
+  }
+}

@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>لوحة تحكم بوت الأتمتة</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="logo"><div class="mark">ب</div><div><b>بوت الأتمتة</b><small>Config-driven Automation</small></div></div>
+    <a class="nav" data-view="overview"><span class="ic">◉</span>لوحة المتابعة</a>
+    <a class="nav" data-view="sites"><span class="ic">⚙</span>إعدادات المواقع</a>
+    <a class="nav" data-view="newjob"><span class="ic">⤒</span>رفع ملف Excel</a>
+    <a class="nav" data-view="jobs"><span class="ic">☰</span>المهام والنتائج</a>
+    <a class="nav" data-view="logs"><span class="ic">≡</span>سجل العمليات</a>
+    <div class="foot"><span class="conn" id="conn"><i></i><span>جارٍ الاتصال…</span></span></div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <h2 id="viewTitle">لوحة المتابعة</h2>
+      <label class="small muted" for="siteSwitch">الموقع الحالي:</label>
+      <select id="siteSwitch" style="width:auto;max-width:320px"></select>
+    </header>
+    <div class="content">
+
+      <!-- ================= لوحة المتابعة ================= -->
+      <section data-page="overview">
+        <div class="panel">
+          <div class="row">
+            <div class="grow">
+              <div class="small muted">المهمة المختارة</div>
+              <select id="ovJob" style="max-width:520px"></select>
+            </div>
+            <span id="ovStatus" class="badge">—</span>
+            <button class="btn big ok" id="ovRun">▶ تشغيل</button>
+            <button class="btn big warn" id="ovPause">⏸ إيقاف مؤقت</button>
+            <button class="btn big danger" id="ovStop">■ إيقاف</button>
+          </div>
+          <div style="margin-top:14px" class="progress" id="ovBar"><span class="s"></span><span class="n"></span><span class="f"></span></div>
+          <div class="row small muted" style="margin-top:6px"><span id="ovProgressText">—</span><span class="grow"></span><span id="ovRate"></span></div>
+          <div id="ovMsg" class="callout warn hidden" style="margin-top:10px"></div>
+        </div>
+        <div class="kpis">
+          <div class="kpi"><div class="n" id="kTotal">0</div><div class="l">إجمالي السجلات</div></div>
+          <div class="kpi ok"><div class="n" id="kSuccess">0</div><div class="l">تم بنجاح</div></div>
+          <div class="kpi warn"><div class="n" id="kNotFound">0</div><div class="l">لا توجد بيانات</div></div>
+          <div class="kpi bad"><div class="n" id="kFailed">0</div><div class="l">فشل</div></div>
+          <div class="kpi info"><div class="n" id="kPending">0</div><div class="l">متبقٍ في الطابور</div></div>
+          <div class="kpi"><div class="n" id="kDup">0</div><div class="l">مكرر (تم تجاهله)</div></div>
+        </div>
+        <div class="panel">
+          <h3>آخر العمليات <span class="sub">بث مباشر</span></h3>
+          <div class="log" id="ovLog" style="max-height:340px"></div>
+        </div>
+      </section>
+
+      <!-- ================= إعدادات المواقع ================= -->
+      <section data-page="sites" class="hidden">
+        <div class="editor-layout">
+          <div class="panel">
+            <h3>المواقع المحفوظة</h3>
+            <div class="site-list" id="siteList"></div>
+            <div class="row" style="margin-top:12px">
+              <button class="btn sm" id="siteNew">＋ موقع جديد</button>
+              <button class="btn sm" id="siteDup">⧉ نسخ الحالي</button>
+            </div>
+            <p class="small muted" id="sitesFile"></p>
+          </div>
+          <div>
+            <div class="panel">
+              <div class="row">
+                <h3 class="grow" id="edTitle" style="margin:0">—</h3>
+                <button class="btn primary" id="siteSave">💾 حفظ</button>
+                <button class="btn danger sm" id="siteDelete">حذف</button>
+              </div>
+              <div class="row" style="margin-top:12px">
+                <input type="text" id="testValue" class="ltr" placeholder="قيمة تجريبية (اختياري) مثل 1495871341" style="max-width:260px">
+                <button class="btn" id="siteTest">🔌 اختبار الاتصال</button>
+                <button class="btn" id="siteTry">🔍 استعلام تجريبي</button>
+                <span class="small muted">يُختبر بالإعدادات المعروضة حتى لو لم تُحفظ</span>
+              </div>
+              <div id="testOut" class="hidden" style="margin-top:12px"></div>
+            </div>
+            <div class="panel">
+              <div class="tabs" id="edTabs">
+                <button data-tab="general" class="active">عام والروابط</button>
+                <button data-tab="exec">التنفيذ والانتظار</button>
+                <button data-tab="auth">تسجيل الدخول والتحقق</button>
+                <button data-tab="inputs">حقول الإدخال</button>
+                <button data-tab="results">مكان النتائج</button>
+                <button data-tab="api">إعدادات API</button>
+                <button data-tab="json">JSON</button>
+              </div>
+              <div id="edBody"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= رفع Excel ================= -->
+      <section data-page="newjob" class="hidden">
+        <div class="panel">
+          <h3>1) اختر ملف Excel <span class="sub">xlsx أو csv — آلاف السجلات مدعومة</span></h3>
+          <label class="drop" id="drop"><input type="file" id="fileInput" accept=".xlsx,.xlsm,.csv" hidden>
+            <div style="font-size:28px">⤒</div><b>اسحب الملف هنا أو اضغط للاختيار</b><div class="small muted" id="fileInfo">لم يتم اختيار ملف</div></label>
+        </div>
+        <div class="panel hidden" id="mapPanel">
+          <h3>2) حدد الورقة والعمود الذي يحتوي رقم الهوية / الاستعلام</h3>
+          <div class="grid g4">
+            <div class="field"><label>الورقة</label><select id="sheetSel"></select></div>
+            <div class="field"><label>عمود رقم الهوية / الاستعلام</label><select id="colSel"></select><span class="hint" id="colHint"></span></div>
+            <div class="field"><label>الموقع المستهدف</label><select id="jobSite"></select></div>
+            <div class="field"><label>اسم المهمة</label><input type="text" id="jobName"></div>
+            <div class="field"><label>العمليات المتزامنة (اختياري)</label><input type="number" id="jobConc" min="1" max="50" placeholder="من إعدادات الموقع"></div>
+            <div class="field"><label>إعادة استخدام نتائج سابقة (ساعات)</label><input type="number" id="jobReuse" min="0" value="0"><span class="hint">0 = استعلام كل السجلات من جديد</span></div>
+          </div>
+          <h3 style="margin-top:16px">معاينة <span class="sub" id="rowCount"></span></h3>
+          <div class="tbl-wrap" style="max-height:300px"><table class="data preview" id="previewTbl"></table></div>
+          <div class="row" style="margin-top:14px">
+            <button class="btn primary big" id="createStart">▶ إنشاء المهمة وتشغيلها</button>
+            <button class="btn big" id="createOnly">إنشاء فقط</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= المهام والنتائج ================= -->
+      <section data-page="jobs" class="hidden">
+        <div class="panel"><h3>المهام</h3><div id="jobList"></div></div>
+        <div class="panel hidden" id="resultsPanel">
+          <div class="row">
+            <h3 class="grow" style="margin:0" id="resTitle">النتائج</h3>
+            <a class="btn primary" id="exportBtn" href="#">⤓ تصدير إلى Excel</a>
+          </div>
+          <div class="row" style="margin:12px 0">
+            <div class="tabs" id="resTabs" style="margin:0;border:0">
+              <button data-st="" class="active">الكل</button><button data-st="success">نجاح</button><button data-st="not_found">لا توجد بيانات</button>
+              <button data-st="failed">فشل</button><button data-st="pending">بالانتظار</button>
+            </div>
+            <span class="grow"></span>
+            <input type="text" id="resSearch" placeholder="بحث برقم الهوية أو الجهة أو الخطأ" style="max-width:280px">
+          </div>
+          <div class="tbl-wrap"><table class="data" id="resTbl">
+            <thead><tr><th>رقم السجل</th><th>رقم الهوية</th><th>حالة الاستعلام</th><th>اسم الجهة / الشركة</th><th>تاريخ الانتهاء</th><th>وقت الاستعلام</th><th>حالة العملية</th><th>سبب الخطأ</th><th>المحاولات</th></tr></thead>
+            <tbody></tbody></table></div>
+          <div class="pager"><span class="small muted" id="resInfo"></span><button class="btn sm" id="resPrev">السابق</button><button class="btn sm" id="resNext">التالي</button></div>
+        </div>
+      </section>
+
+      <!-- ================= سجل العمليات ================= -->
+      <section data-page="logs" class="hidden">
+        <div class="panel">
+          <div class="row" style="margin-bottom:10px">
+            <select id="logJob" style="max-width:340px"><option value="">كل المهام</option></select>
+            <select id="logLevel" style="max-width:160px"><option value="">كل المستويات</option><option value="info">معلومات</option><option value="success">نجاح</option><option value="warn">تحذير</option><option value="error">خطأ</option></select>
+            <input type="text" id="logQ" placeholder="بحث في السجل" style="max-width:260px">
+            <button class="btn sm" id="logRefresh">تحديث</button>
+            <label class="small"><input type="checkbox" id="logLive" checked> تحديث مباشر</label>
+          </div>
+          <div class="log" id="logBox" style="max-height:70vh"></div>
+          <div class="row" style="margin-top:8px"><button class="btn sm" id="logMore">تحميل الأقدم</button></div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="captchaModal"><div class="box">
+  <h3 style="margin-top:0">مطلوب تدخل بشري: رمز التحقق</h3>
+  <p class="small muted" id="capInfo"></p>
+  <img id="capImg" alt="رمز التحقق">
+  <div class="field" style="margin-top:12px"><label for="capAnswer">اكتب الرمز الظاهر</label><input type="text" id="capAnswer" class="ltr" autocomplete="off"></div>
+  <div class="row" style="margin-top:12px"><button class="btn primary" id="capSend">إرسال</button><button class="btn" id="capCancel">تخطي / إلغاء</button><span class="small muted" id="capQueue"></span></div>
+</div></div>
+<div class="toast-box" id="toasts"></div>
+<script src="/app.js"></script>
+</body>
+</html>
