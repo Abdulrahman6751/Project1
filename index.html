@@ -175,6 +175,11 @@
           </nav>
           <div class="tbar">
             <input type="search" id="chiSearch" placeholder="بحث بالاسم أو الرقم أو الشركة أو الوثيقة">
+            <select id="chiNat" class="chi-sel" title="تصفية حسب الجنسية (تُحدَّد من رقم الهوية/الإقامة)" aria-label="تصفية حسب الجنسية">
+              <option value="all">الكل (سعودي وغير سعودي)</option>
+              <option value="citizen">السعوديون</option>
+              <option value="resident">غير السعوديين</option>
+            </select>
             <label class="chi-chk"><input type="checkbox" id="chiShowIds"> إظهار الأرقام كاملة</label>
             <button class="btn small" id="chiExport" type="button"><svg class="i sm"><use href="#i-download"/></svg><span>تصدير Excel</span></button>
             <button class="btn small" id="chiAiSum" type="button" title="يُرسل الأعداد الإجمالية فقط — لا أسماء ولا أرقام هوية"><svg class="i sm"><use href="#i-spark"/></svg><span>ملخص إحصائي بالذكاء الاصطناعي</span></button>

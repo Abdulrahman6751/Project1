@@ -564,6 +564,11 @@ dialog::backdrop { background: rgba(10, 20, 40, .42); backdrop-filter: blur(2px)
           </nav>
           <div class="tbar">
             <input type="search" id="chiSearch" placeholder="بحث بالاسم أو الرقم أو الشركة أو الوثيقة">
+            <select id="chiNat" class="chi-sel" title="تصفية حسب الجنسية (تُحدَّد من رقم الهوية/الإقامة)" aria-label="تصفية حسب الجنسية">
+              <option value="all">الكل (سعودي وغير سعودي)</option>
+              <option value="citizen">السعوديون</option>
+              <option value="resident">غير السعوديين</option>
+            </select>
             <label class="chi-chk"><input type="checkbox" id="chiShowIds"> إظهار الأرقام كاملة</label>
             <button class="btn small" id="chiExport" type="button"><svg class="i sm"><use href="#i-download"/></svg><span>تصدير Excel</span></button>
             <button class="btn small" id="chiAiSum" type="button" title="يُرسل الأعداد الإجمالية فقط — لا أسماء ولا أرقام هوية"><svg class="i sm"><use href="#i-spark"/></svg><span>ملخص إحصائي بالذكاء الاصطناعي</span></button>
@@ -1847,6 +1852,11 @@ window.I18N_EN = {
     'جاري البحث عن آخر ملف PDF في مجلد التنزيلات...': 'Looking for the newest PDF in the Downloads folder...',
     'لا يوجد ملف PDF في المجلد — نزّل النتيجة أولاً.': 'No PDF in the folder — download the result first.',
     'تعذّر الوصول لمجلد التنزيلات — استخدم السحب أو «قراءة PDF».': 'Could not access the Downloads folder — use drag-and-drop or "Read PDF".',
+    'الكل (سعودي وغير سعودي)': 'All (Saudi and non-Saudi)',
+    'السعوديون': 'Saudis',
+    'غير السعوديين': 'Non-Saudis',
+    'تصفية حسب الجنسية (تُحدَّد من رقم الهوية/الإقامة)': 'Filter by nationality (determined from the ID / Iqama number)',
+    'تصفية حسب الجنسية': 'Filter by nationality',
   },
   runs: {
     'منصة تحليل بيانات المراجعين': 'Visitor Data Analytics Platform', 'تجمع الجوف الصحي': 'Al-Jouf Health Cluster',
@@ -3416,7 +3426,7 @@ window.I18N_EN = {
     records: [],             // decrypted records (memory only while unlocked)
     roster: null, book: null, fileName: '', overrides: {},
     queue: null, run: null,  // run = {total, done, failed, startedAt}
-    filter: 'all', q: '', page: 0, showIds: false,
+    filter: 'all', nat: 'all', q: '', page: 0, showIds: false,
     walk: null,              // assisted manual walk-through: {list, ix}
   };
   const byId = () => new Map(st.records.map((r) => [r.id, r]));
@@ -3775,6 +3785,7 @@ window.I18N_EN = {
     const q = st.q.trim().toLowerCase();
     return st.records.filter((r) => {
       if (st.filter !== 'all' && C.outcomeOf(r) !== st.filter) return false;
+      if (st.nat !== 'all') { const d = String(r.id || '')[0]; const kind = d === '1' ? 'citizen' : d === '2' ? 'resident' : null; if (kind !== st.nat) return false; }
       if (!q) return true;
       const f = (r.result && r.result.fields) || {};
       return [r.id, ...(r.names || []), f.insurer, f.policyNumber, f.memberName].some((v) => v && String(v).toLowerCase().includes(q));
@@ -4070,6 +4081,7 @@ window.I18N_EN = {
     $('#chiLockBtn').addEventListener('click', () => S.lock());
     $('#chiShowIds').addEventListener('change', (e) => { st.showIds = e.target.checked; renderTable(); if (st.roster) renderRoster(); });
     $('#chiSearch').addEventListener('input', (e) => { st.q = e.target.value; st.page = 0; renderTable(); });
+    $('#chiNat').addEventListener('change', (e) => { st.nat = e.target.value; st.page = 0; renderTable(); });
     $('#chiFilters').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-f]'); if (!b) return;
       st.filter = b.dataset.f; st.page = 0;

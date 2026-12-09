@@ -86,6 +86,11 @@ window.I18N_EN = {
     'جاري البحث عن آخر ملف PDF في مجلد التنزيلات...': 'Looking for the newest PDF in the Downloads folder...',
     'لا يوجد ملف PDF في المجلد — نزّل النتيجة أولاً.': 'No PDF in the folder — download the result first.',
     'تعذّر الوصول لمجلد التنزيلات — استخدم السحب أو «قراءة PDF».': 'Could not access the Downloads folder — use drag-and-drop or "Read PDF".',
+    'الكل (سعودي وغير سعودي)': 'All (Saudi and non-Saudi)',
+    'السعوديون': 'Saudis',
+    'غير السعوديين': 'Non-Saudis',
+    'تصفية حسب الجنسية (تُحدَّد من رقم الهوية/الإقامة)': 'Filter by nationality (determined from the ID / Iqama number)',
+    'تصفية حسب الجنسية': 'Filter by nationality',
   },
   runs: {
     'منصة تحليل بيانات المراجعين': 'Visitor Data Analytics Platform', 'تجمع الجوف الصحي': 'Al-Jouf Health Cluster',

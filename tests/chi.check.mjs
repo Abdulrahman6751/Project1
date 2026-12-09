@@ -99,6 +99,13 @@ await page.waitForSelector('#chiBody:not([hidden])');
 check(!(await page.isVisible('#chiLock')), 'reopens automatically after reload — no passphrase prompt');
 await page.waitForSelector('#chiConn.ok');
 check((await page.textContent('#chiKpis')).includes('12'), 'records persisted across reload');
+// nationality filter (derived from the ID first digit: 1=Saudi, 2=non-Saudi). 4 citizens, 8 residents in the fixture.
+await page.selectOption('#chiNat', 'citizen');
+check((await page.locator('#chiTable tbody tr').count()) === 4, 'nationality filter shows Saudis only (prefix 1)');
+await page.selectOption('#chiNat', 'resident');
+check((await page.locator('#chiTable tbody tr').count()) === 8, 'nationality filter shows non-Saudis only (prefix 2)');
+await page.selectOption('#chiNat', 'all');
+check((await page.locator('#chiTable tbody tr').count()) === 12, 'nationality filter shows all when not selected');
 await page.fill('#chiAccess', 'test-access');
 await page.click('#chiStart');
 await page.waitForFunction(() => document.querySelector('#chiRunMsg').textContent.includes('اكتمل'), null, { timeout: 60000 });

@@ -33,7 +33,7 @@
     records: [],             // decrypted records (memory only while unlocked)
     roster: null, book: null, fileName: '', overrides: {},
     queue: null, run: null,  // run = {total, done, failed, startedAt}
-    filter: 'all', q: '', page: 0, showIds: false,
+    filter: 'all', nat: 'all', q: '', page: 0, showIds: false,
     walk: null,              // assisted manual walk-through: {list, ix}
   };
   const byId = () => new Map(st.records.map((r) => [r.id, r]));
@@ -392,6 +392,7 @@
     const q = st.q.trim().toLowerCase();
     return st.records.filter((r) => {
       if (st.filter !== 'all' && C.outcomeOf(r) !== st.filter) return false;
+      if (st.nat !== 'all') { const d = String(r.id || '')[0]; const kind = d === '1' ? 'citizen' : d === '2' ? 'resident' : null; if (kind !== st.nat) return false; }
       if (!q) return true;
       const f = (r.result && r.result.fields) || {};
       return [r.id, ...(r.names || []), f.insurer, f.policyNumber, f.memberName].some((v) => v && String(v).toLowerCase().includes(q));
@@ -687,6 +688,7 @@
     $('#chiLockBtn').addEventListener('click', () => S.lock());
     $('#chiShowIds').addEventListener('change', (e) => { st.showIds = e.target.checked; renderTable(); if (st.roster) renderRoster(); });
     $('#chiSearch').addEventListener('input', (e) => { st.q = e.target.value; st.page = 0; renderTable(); });
+    $('#chiNat').addEventListener('change', (e) => { st.nat = e.target.value; st.page = 0; renderTable(); });
     $('#chiFilters').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-f]'); if (!b) return;
       st.filter = b.dataset.f; st.page = 0;
