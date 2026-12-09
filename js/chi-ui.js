@@ -25,6 +25,9 @@
   const ERR = { network: 'تعذّر الاتصال', UPSTREAM_ERROR: 'خطأ من مصدر المجلس', UPSTREAM_REJECTED: 'رفض المصدر الطلب', rate_limited: 'تجاوز حد الطلبات', INVALID_ID: 'رقم غير صالح', 'invalid-result': 'رد غير صالح' };
   const errLabel = (c) => ERR[c] || c;
   const SS_KEY = 'nsp-chi-access'; // platform access key: this tab only (sessionStorage), never localStorage
+  const OP_KEY = 'nsp-chi-operator';
+  // Official CHI public lookup page — opened for the employee to run the lookup themselves (solve the CAPTCHA, consent, read the result).
+  const CHI_URL = 'https://www.chi.gov.sa/ServicesDirectory/Pages/Eservices-CheckInsurance.aspx?servicename=checkinsurance';
 
   const st = {
     server: null,            // /api/chi/status answer, or {configured:false, offline:true}
@@ -32,6 +35,7 @@
     roster: null, book: null, fileName: '', overrides: {},
     queue: null, run: null,  // run = {total, done, failed, startedAt}
     filter: 'all', q: '', page: 0, showIds: false,
+    walk: null,              // assisted manual walk-through: {list, ix}
   };
   const byId = () => new Map(st.records.map((r) => [r.id, r]));
 
@@ -408,7 +412,9 @@
           el('td', {}, v(f.startDate)), el('td', {}, v(f.endDate)), el('td', {}, v(f.class)),
           el('td', {}, badge(o), r.state === 'running' ? ' …' : '', o === 'failed' && r.lastError ? el('small', { class: 'muted' }, ' ', errLabel(r.lastError)) : ''),
           el('td', { class: 'num' }, keep(el('bdi', {}, fmtDT(r.checkedAt || r.lastTriedAt)))),
-          el('td', {}, el('button', { class: 'btn small', type: 'button', onclick: () => showRecord(r) }, 'التفاصيل')));
+          el('td', { class: 'chi-rowact' },
+            el('button', { class: 'btn small', type: 'button', title: 'استعلام يدوي من صفحة المجلس', onclick: () => manualVerify(r) }, o === 'pending' || o === 'failed' ? 'استعلام يدوي' : 'تعديل يدوي'),
+            el('button', { class: 'btn small', type: 'button', onclick: () => showRecord(r) }, 'التفاصيل')));
       })));
     $('#chiTable').replaceChildren(
       rows.length ? el('div', { class: 'tscroll' }, tbl) : el('p', { class: 'muted chi-empty' }, st.records.length ? 'لا توجد سجلات مطابقة للتصفية.' : 'لا توجد بيانات بعد — ارفع ملف المراجعين أعلاه.'),
@@ -438,12 +444,75 @@
     $('#dlg').showModal();
   }
 
+  /* ============================== assisted manual verification ==============================
+     The employee runs the lookup on the official CHI page (solving the CAPTCHA and consenting there),
+     then records what they read. The platform never submits that page or bypasses its verification. */
+  const opName = () => { try { return sessionStorage.getItem(OP_KEY) || ''; } catch (e) { return ''; } };
+  const setOp = (v) => { try { if (v) sessionStorage.setItem(OP_KEY, v); else sessionStorage.removeItem(OP_KEY); } catch (e) { /* storage unavailable */ } };
+
+  async function manualVerify(r, openPage = true) {
+    try { await navigator.clipboard.writeText(r.id); } catch (e) { /* clipboard may be blocked */ }
+    if (openPage) window.open(CHI_URL, 'chi_official', 'noopener');
+    openManualForm(r);
+  }
+
+  function startManualWalk() {
+    const list = filtered().filter((r) => ['pending', 'failed'].includes(C.outcomeOf(r)));
+    if (!list.length) { setRunMsg('لا توجد أرقام تنتظر الاستعلام اليدوي ضمن التصفية الحالية.', false); return; }
+    st.walk = { list, ix: 0 };
+    manualVerify(list[0]);
+  }
+
+  function openManualForm(r) {
+    const f = (r.result && r.result.fields) || {};
+    const cur = r.result ? C.outcomeOf(r) : 'active';
+    const op = el('input', { type: 'text', id: 'mOp', value: (r.result && r.result.operator) || opName(), placeholder: 'اسم الموظف المُستعلِم', required: true, autocomplete: 'off' });
+    const outcome = el('select', { id: 'mOutcome' }, [['active', 'تأمين ساري'], ['expired', 'تأمين منتهي'], ['not_found', 'لا يوجد تأمين']].map(([v, l]) => el('option', { value: v, selected: v === cur || undefined }, l)));
+    const field = (key, label) => el('label', { class: 'chi-mfield' }, el('span', {}, label), el('input', { type: 'text', 'data-k': key, value: f[key] || '', autocomplete: 'off' }));
+    const grid = el('div', { class: 'chi-mgrid' }, [['insurer', 'شركة التأمين'], ['policyNumber', 'رقم الوثيقة'], ['status', 'حالة التأمين (كما تظهر)'], ['startDate', 'تاريخ البداية'], ['endDate', 'تاريخ الانتهاء'], ['class', 'الفئة'], ['network', 'الشبكة الطبية'], ['coverage', 'بيانات التغطية']].map(([k, l]) => field(k, l)));
+    const syncGrid = () => { grid.hidden = outcome.value === 'not_found'; };
+    outcome.addEventListener('change', syncGrid); syncGrid();
+    const msg = el('div', { class: 'status', role: 'status', 'aria-live': 'polite' });
+    const idx = st.walk ? st.walk.ix : -1;
+    const save = async (closeAfter) => {
+      const operator = op.value.trim();
+      if (!operator) { msg.className = 'status err'; msg.textContent = 'اكتب اسم الموظف المُستعلِم.'; op.focus(); return false; }
+      const fields = {};
+      grid.querySelectorAll('input[data-k]').forEach((i) => { if (i.value.trim()) fields[i.getAttribute('data-k')] = i.value.trim(); });
+      const res = C.manualResult({ outcome: outcome.value, fields, operator });
+      Object.assign(r, { result: res, state: 'done', checkedAt: new Date().toISOString(), lastError: null, attempts: (r.attempts || 0) + 1 });
+      await S.put(r);
+      setOp(operator);
+      await S.audit('manual.verify', { idMasked: C.maskId(r.id), outcome: C.outcomeOf(r) });
+      renderAll();
+      if (closeAfter) $('#dlg').close();
+      return true;
+    };
+    const next = async () => {
+      if (!(await save(false))) return;
+      if (st.walk && st.walk.ix < st.walk.list.length - 1) { st.walk.ix++; const nx = st.walk.list[st.walk.ix]; $('#dlg').close(); manualVerify(nx); }
+      else { st.walk = null; $('#dlg').close(); setRunMsg('اكتمل الاستعلام اليدوي للقائمة.', false); }
+    };
+    const actions = el('div', { class: 'chi-mact' },
+      el('button', { class: 'btn', type: 'button', onclick: () => manualVerify(r) }, icon('i-globe'), el('span', {}, 'نسخ الرقم وفتح صفحة المجلس')),
+      el('span', { class: 'chi-run-sp' }),
+      st.walk ? el('button', { class: 'btn primary', type: 'button', onclick: next }, el('span', {}, `حفظ والتالي (${fmtN(idx + 1)}/${fmtN(st.walk.list.length)})`)) : '',
+      el('button', { class: st.walk ? 'btn' : 'btn primary', type: 'button', onclick: () => save(true) }, el('span', {}, 'حفظ النتيجة')));
+    $('#dlgTitle').replaceChildren(keep(el('bdi', {}, r.name || '—')), ' — ', keep(el('bdi', {}, st.showIds ? r.id : C.maskId(r.id))));
+    $('#dlgBody').replaceChildren(
+      el('p', { class: 'muted' }, 'استعلم من صفحة المجلس الرسمية (الرقم منسوخ في الحافظة)، ثم اكتب ما ظهر لك. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.'),
+      el('div', { class: 'chi-mrow' }, el('label', { class: 'chi-mfield' }, el('span', {}, 'اسم الموظف'), op), el('label', { class: 'chi-mfield' }, el('span', {}, 'نتيجة التأمين'), outcome)),
+      grid, msg, actions);
+    $('#dlg').showModal();
+    setTimeout(() => (op.value ? outcome.focus() : op.focus()), 0);
+  }
+
   async function exportXlsx() {
     const rows = filtered();
     if (!rows.length) return;
     const aoa = C.exportRows(rows);
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = [28, 16, 24, 18, 14, 14, 14, 16, 20].map((w) => ({ wch: w }));
+    ws['!cols'] = [28, 16, 24, 18, 14, 14, 14, 16, 20, 22, 18].map((w) => ({ wch: w }));
     ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: aoa[0].length - 1 } }) };
     for (let c = 0; c < aoa[0].length; c++) {
       const cell = ws[XLSX.utils.encode_cell({ r: 0, c })];
@@ -467,7 +536,7 @@
 
   async function showAudit() {
     const rows = await S.auditLog(300);
-    const L = { 'store.create': 'إنشاء القاعدة', 'store.unlock': 'فتح القاعدة', 'store.unlock_failed': 'محاولة فتح فاشلة', 'file.load': 'رفع ملف', 'roster.save': 'حفظ قائمة', 'run.start': 'بدء استعلام', 'run.end': 'انتهاء استعلام', 'run.stopped': 'توقف الاستعلام', verify: 'استعلام', export: 'تصدير Excel', 'record.view': 'عرض سجل', 'records.clear': 'حذف السجلات' };
+    const L = { 'store.create': 'إنشاء القاعدة', 'store.unlock': 'فتح القاعدة', 'store.unlock_failed': 'محاولة فتح فاشلة', 'file.load': 'رفع ملف', 'roster.save': 'حفظ قائمة', 'run.start': 'بدء استعلام', 'run.end': 'انتهاء استعلام', 'run.stopped': 'توقف الاستعلام', verify: 'استعلام', 'manual.verify': 'استعلام يدوي', export: 'تصدير Excel', 'record.view': 'عرض سجل', 'records.clear': 'حذف السجلات' };
     $('#dlgTitle').textContent = 'سجل عمليات الاستعلام';
     $('#dlgBody').replaceChildren(el('p', { class: 'muted' }, 'يحفظ السجل آخر أربعة أرقام فقط من رقم الهوية، ولا يحفظ الأسماء أو بيانات التأمين.'),
       el('div', { class: 'tscroll' }, el('table', { class: 'dt' },
@@ -510,6 +579,7 @@
     $('#chiResume').addEventListener('click', resumeRun);
     $('#chiExport').addEventListener('click', exportXlsx);
     $('#chiAudit').addEventListener('click', showAudit);
+    $('#chiManual').addEventListener('click', startManualWalk);
     $('#chiAiSum').addEventListener('click', aiSummary);
     $('#chiLockBtn').addEventListener('click', () => S.lock());
     $('#chiShowIds').addEventListener('change', (e) => { st.showIds = e.target.checked; renderTable(); if (st.roster) renderRoster(); });

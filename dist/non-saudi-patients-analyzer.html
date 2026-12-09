@@ -367,6 +367,20 @@ dialog::backdrop { background: rgba(10, 20, 40, .42); backdrop-filter: blur(2px)
 .pill.chi-o-failed { background: var(--bad-bg); color: var(--bad); }
 .pill.chi-o-pending { background: var(--brand-50); color: var(--brand-600); }
 
+/* assisted manual verification */
+.chi-manual-help { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0 0; font-size: 13px; }
+.chi-manual-help .i { color: var(--brand-600); flex: none; margin-top: 2px; }
+.chi-rowact { display: flex; gap: 6px; white-space: nowrap; }
+.chi-mrow { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+.chi-mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.chi-mgrid[hidden] { display: none; }
+.chi-mfield { display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
+.chi-mfield span { color: var(--ink-3); font-size: 12px; }
+.chi-mfield input, .chi-mrow select { font: inherit; font-size: 14px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); }
+.chi-mrow .chi-mfield { flex: 1; min-width: 220px; }
+.chi-mfield input:focus, .chi-mrow select:focus { border-color: var(--brand-500); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-500) 20%, transparent); }
+.chi-mact { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
+
 </style>
 <script>try { var t = localStorage.getItem('nsp-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 </head>
@@ -508,6 +522,7 @@ dialog::backdrop { background: rgba(10, 20, 40, .42); backdrop-filter: blur(2px)
               <button class="btn primary lg" id="chiStart" type="button"><svg class="i sm"><use href="#i-send"/></svg><span id="chiStartLbl">بدء الاستعلام</span></button>
               <button class="btn" id="chiPause" type="button" hidden>إيقاف مؤقت</button>
               <button class="btn" id="chiResume" type="button" hidden>استئناف</button>
+              <button class="btn lg" id="chiManual" type="button"><svg class="i sm"><use href="#i-globe"/></svg><span>الاستعلام اليدوي المساعد</span></button>
               <span class="chi-run-sp"></span>
               <button class="btn" id="chiAudit" type="button"><svg class="i sm"><use href="#i-report"/></svg><span>سجل العمليات</span></button>
               <button class="btn" id="chiLockBtn" type="button"><svg class="i sm"><use href="#i-lock"/></svg><span>قفل القاعدة</span></button>
@@ -517,6 +532,7 @@ dialog::backdrop { background: rgba(10, 20, 40, .42); backdrop-filter: blur(2px)
               <div class="muted" id="chiProgTxt"></div>
             </div>
             <div id="chiRunMsg" class="status" role="status" aria-live="polite"></div>
+            <p class="chi-manual-help muted"><svg class="i sm"><use href="#i-info"/></svg> الاستعلام اليدوي المساعد: تفتح المنصة صفحة المجلس الرسمية وتنسخ رقم كل مراجع، وتستعلم أنت بنفسك وتُدخل رمز التحقق، ثم تكتب النتيجة فتُحفظ مع وقت الاستعلام واسمك. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.</p>
           </div>
 
           <div class="sec-h"><h2>لوحة التحقق</h2><p>محسوبة من النتائج المحفوظة في القاعدة المشفّرة</p></div>
@@ -1795,6 +1811,8 @@ window.I18N_EN = {
     'أدخل مفتاح Groq من صفحة «المساعد الذكي» ← إعدادات الاتصال أولاً.': 'Enter a Groq key first in AI assistant → Connection settings.',
     'يُرسل عناوين الأعمدة فقط — لا تُرسل أي أسماء أو أرقام': 'Sends column headers only — no names or numbers are sent',
     'يُرسل الأعداد الإجمالية فقط — لا أسماء ولا أرقام هوية': 'Sends totals only — no names or ID numbers',
+    'الاستعلام اليدوي المساعد: تفتح المنصة صفحة المجلس الرسمية وتنسخ رقم كل مراجع، وتستعلم أنت بنفسك وتُدخل رمز التحقق، ثم تكتب النتيجة فتُحفظ مع وقت الاستعلام واسمك. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.': 'Assisted manual verification: the platform opens the official CHI page and copies each visitor\'s number; you run the lookup yourself and enter the CAPTCHA, then type the result and it is saved with the query time and your name. The platform does not submit the request for you and does not bypass the CAPTCHA.',
+    'استعلم من صفحة المجلس الرسمية (الرقم منسوخ في الحافظة)، ثم اكتب ما ظهر لك. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.': 'Look the number up on the official CHI page (it is copied to your clipboard), then type what you saw. The platform does not submit the request for you and does not bypass the CAPTCHA.',
   },
   runs: {
     'منصة تحليل بيانات المراجعين': 'Visitor Data Analytics Platform', 'تجمع الجوف الصحي': 'Al-Jouf Health Cluster',
@@ -2015,6 +2033,20 @@ window.I18N_EN = {
     'رقم غير صالح': 'Invalid number',
     'رد غير صالح': 'Invalid response',
     'تصدير': 'Export',
+    'الاستعلام اليدوي المساعد': 'Assisted manual verification',
+    'استعلام يدوي': 'Manual lookup',
+    'استعلام يدوي من صفحة المجلس': 'Manual lookup on the CHI page',
+    'تعديل يدوي': 'Edit manually',
+    'اسم الموظف': 'Employee name',
+    'اسم الموظف المُستعلِم': 'Name of the employee doing the lookup',
+    'نتيجة التأمين': 'Insurance result',
+    'كما تظهر': 'as shown',
+    'نسخ الرقم وفتح صفحة المجلس': 'Copy the number and open the CHI page',
+    'حفظ النتيجة': 'Save result',
+    'حفظ والتالي': 'Save and next',
+    'اكتب اسم الموظف المُستعلِم.': 'Enter the name of the employee doing the lookup.',
+    'اكتمل الاستعلام اليدوي للقائمة.': 'Manual verification of the list is complete.',
+    'لا توجد أرقام تنتظر الاستعلام اليدوي ضمن التصفية الحالية.': 'No numbers are waiting for manual verification in the current filter.',
   },
 };
 
@@ -2855,6 +2887,20 @@ window.I18N_EN = {
     return { found: res.found, status: res.status || null, fields, extra, source: String(res.source || ''), checkedAt: res.checkedAt || null, outcome };
   }
 
+  /**
+   * Build a result from an employee's manual lookup on the official CHI page (human-in-the-loop:
+   * the employee solves the CAPTCHA, consents and reads the result themselves, then records it here).
+   * Values still come from the official page — this only stores what the employee read, with their name.
+   */
+  function manualResult({ outcome, fields = {}, extra = [], operator = '' }) {
+    if (!['active', 'expired', 'not_found'].includes(outcome)) throw new Error('invalid-outcome');
+    const found = outcome !== 'not_found';
+    const clean = {};
+    if (found) for (const f of RESULT_FIELDS) { const v = fields[f.key]; if (v !== undefined && v !== null && String(v).trim() !== '') clean[f.key] = String(v).trim(); }
+    const ex = Array.isArray(extra) ? extra.filter((x) => x && x.label && String(x.value || '').trim() !== '').map((x) => ({ label: String(x.label), value: String(x.value).trim() })) : [];
+    return { found, status: found ? outcome : null, fields: clean, extra: ex, source: 'إدخال يدوي من الموظف (صفحة المجلس الرسمية)', operator: String(operator || '').trim(), manual: true, outcome };
+  }
+
   /** Outcome of a stored record, for filters, KPIs and export. */
   function outcomeOf(rec) {
     if (!rec) return 'pending';
@@ -2877,10 +2923,11 @@ window.I18N_EN = {
 
   /** Rows for the Excel export (header row first). */
   function exportRows(records) {
-    const head = ['اسم المراجع', 'رقم الهوية / الإقامة', 'شركة التأمين', 'رقم الوثيقة', 'حالة التأمين', 'تاريخ البداية', 'تاريخ الانتهاء', 'نتيجة الاستعلام', 'تاريخ التحقق'];
+    const head = ['اسم المراجع', 'رقم الهوية / الإقامة', 'شركة التأمين', 'رقم الوثيقة', 'حالة التأمين', 'تاريخ البداية', 'تاريخ الانتهاء', 'نتيجة الاستعلام', 'تاريخ التحقق', 'مصدر البيانات', 'أدخله'];
     const body = records.map((r) => {
       const f = (r.result && r.result.fields) || {};
-      return [r.name || '', r.id, f.insurer || '', f.policyNumber || '', f.status || '', f.startDate || '', f.endDate || '', OUTCOMES[outcomeOf(r)], r.checkedAt || ''];
+      const src = r.result ? (r.result.manual ? 'إدخال يدوي من الموظف' : 'مجلس الضمان الصحي (ربط رسمي)') : '';
+      return [r.name || '', r.id, f.insurer || '', f.policyNumber || '', f.status || '', f.startDate || '', f.endDate || '', OUTCOMES[outcomeOf(r)], r.checkedAt || '', src, (r.result && r.result.operator) || ''];
     });
     return [head, ...body];
   }
@@ -2988,7 +3035,7 @@ window.I18N_EN = {
     return new VerifyError(msg, { code, retryable: false, status });
   }
 
-  return { normalizeId, validateId, checksumOk, maskId, buildRoster, RESULT_FIELDS, OUTCOMES, normalizeResult, outcomeOf, stats, exportRows, VerifyQueue, VerifyError, errorFromResponse };
+  return { normalizeId, validateId, checksumOk, maskId, buildRoster, RESULT_FIELDS, OUTCOMES, normalizeResult, manualResult, outcomeOf, stats, exportRows, VerifyQueue, VerifyError, errorFromResponse };
 });
 
 </script>
@@ -3197,6 +3244,9 @@ window.I18N_EN = {
   const ERR = { network: 'تعذّر الاتصال', UPSTREAM_ERROR: 'خطأ من مصدر المجلس', UPSTREAM_REJECTED: 'رفض المصدر الطلب', rate_limited: 'تجاوز حد الطلبات', INVALID_ID: 'رقم غير صالح', 'invalid-result': 'رد غير صالح' };
   const errLabel = (c) => ERR[c] || c;
   const SS_KEY = 'nsp-chi-access'; // platform access key: this tab only (sessionStorage), never localStorage
+  const OP_KEY = 'nsp-chi-operator';
+  // Official CHI public lookup page — opened for the employee to run the lookup themselves (solve the CAPTCHA, consent, read the result).
+  const CHI_URL = 'https://www.chi.gov.sa/ServicesDirectory/Pages/Eservices-CheckInsurance.aspx?servicename=checkinsurance';
 
   const st = {
     server: null,            // /api/chi/status answer, or {configured:false, offline:true}
@@ -3204,6 +3254,7 @@ window.I18N_EN = {
     roster: null, book: null, fileName: '', overrides: {},
     queue: null, run: null,  // run = {total, done, failed, startedAt}
     filter: 'all', q: '', page: 0, showIds: false,
+    walk: null,              // assisted manual walk-through: {list, ix}
   };
   const byId = () => new Map(st.records.map((r) => [r.id, r]));
 
@@ -3580,7 +3631,9 @@ window.I18N_EN = {
           el('td', {}, v(f.startDate)), el('td', {}, v(f.endDate)), el('td', {}, v(f.class)),
           el('td', {}, badge(o), r.state === 'running' ? ' …' : '', o === 'failed' && r.lastError ? el('small', { class: 'muted' }, ' ', errLabel(r.lastError)) : ''),
           el('td', { class: 'num' }, keep(el('bdi', {}, fmtDT(r.checkedAt || r.lastTriedAt)))),
-          el('td', {}, el('button', { class: 'btn small', type: 'button', onclick: () => showRecord(r) }, 'التفاصيل')));
+          el('td', { class: 'chi-rowact' },
+            el('button', { class: 'btn small', type: 'button', title: 'استعلام يدوي من صفحة المجلس', onclick: () => manualVerify(r) }, o === 'pending' || o === 'failed' ? 'استعلام يدوي' : 'تعديل يدوي'),
+            el('button', { class: 'btn small', type: 'button', onclick: () => showRecord(r) }, 'التفاصيل')));
       })));
     $('#chiTable').replaceChildren(
       rows.length ? el('div', { class: 'tscroll' }, tbl) : el('p', { class: 'muted chi-empty' }, st.records.length ? 'لا توجد سجلات مطابقة للتصفية.' : 'لا توجد بيانات بعد — ارفع ملف المراجعين أعلاه.'),
@@ -3610,12 +3663,75 @@ window.I18N_EN = {
     $('#dlg').showModal();
   }
 
+  /* ============================== assisted manual verification ==============================
+     The employee runs the lookup on the official CHI page (solving the CAPTCHA and consenting there),
+     then records what they read. The platform never submits that page or bypasses its verification. */
+  const opName = () => { try { return sessionStorage.getItem(OP_KEY) || ''; } catch (e) { return ''; } };
+  const setOp = (v) => { try { if (v) sessionStorage.setItem(OP_KEY, v); else sessionStorage.removeItem(OP_KEY); } catch (e) { /* storage unavailable */ } };
+
+  async function manualVerify(r, openPage = true) {
+    try { await navigator.clipboard.writeText(r.id); } catch (e) { /* clipboard may be blocked */ }
+    if (openPage) window.open(CHI_URL, 'chi_official', 'noopener');
+    openManualForm(r);
+  }
+
+  function startManualWalk() {
+    const list = filtered().filter((r) => ['pending', 'failed'].includes(C.outcomeOf(r)));
+    if (!list.length) { setRunMsg('لا توجد أرقام تنتظر الاستعلام اليدوي ضمن التصفية الحالية.', false); return; }
+    st.walk = { list, ix: 0 };
+    manualVerify(list[0]);
+  }
+
+  function openManualForm(r) {
+    const f = (r.result && r.result.fields) || {};
+    const cur = r.result ? C.outcomeOf(r) : 'active';
+    const op = el('input', { type: 'text', id: 'mOp', value: (r.result && r.result.operator) || opName(), placeholder: 'اسم الموظف المُستعلِم', required: true, autocomplete: 'off' });
+    const outcome = el('select', { id: 'mOutcome' }, [['active', 'تأمين ساري'], ['expired', 'تأمين منتهي'], ['not_found', 'لا يوجد تأمين']].map(([v, l]) => el('option', { value: v, selected: v === cur || undefined }, l)));
+    const field = (key, label) => el('label', { class: 'chi-mfield' }, el('span', {}, label), el('input', { type: 'text', 'data-k': key, value: f[key] || '', autocomplete: 'off' }));
+    const grid = el('div', { class: 'chi-mgrid' }, [['insurer', 'شركة التأمين'], ['policyNumber', 'رقم الوثيقة'], ['status', 'حالة التأمين (كما تظهر)'], ['startDate', 'تاريخ البداية'], ['endDate', 'تاريخ الانتهاء'], ['class', 'الفئة'], ['network', 'الشبكة الطبية'], ['coverage', 'بيانات التغطية']].map(([k, l]) => field(k, l)));
+    const syncGrid = () => { grid.hidden = outcome.value === 'not_found'; };
+    outcome.addEventListener('change', syncGrid); syncGrid();
+    const msg = el('div', { class: 'status', role: 'status', 'aria-live': 'polite' });
+    const idx = st.walk ? st.walk.ix : -1;
+    const save = async (closeAfter) => {
+      const operator = op.value.trim();
+      if (!operator) { msg.className = 'status err'; msg.textContent = 'اكتب اسم الموظف المُستعلِم.'; op.focus(); return false; }
+      const fields = {};
+      grid.querySelectorAll('input[data-k]').forEach((i) => { if (i.value.trim()) fields[i.getAttribute('data-k')] = i.value.trim(); });
+      const res = C.manualResult({ outcome: outcome.value, fields, operator });
+      Object.assign(r, { result: res, state: 'done', checkedAt: new Date().toISOString(), lastError: null, attempts: (r.attempts || 0) + 1 });
+      await S.put(r);
+      setOp(operator);
+      await S.audit('manual.verify', { idMasked: C.maskId(r.id), outcome: C.outcomeOf(r) });
+      renderAll();
+      if (closeAfter) $('#dlg').close();
+      return true;
+    };
+    const next = async () => {
+      if (!(await save(false))) return;
+      if (st.walk && st.walk.ix < st.walk.list.length - 1) { st.walk.ix++; const nx = st.walk.list[st.walk.ix]; $('#dlg').close(); manualVerify(nx); }
+      else { st.walk = null; $('#dlg').close(); setRunMsg('اكتمل الاستعلام اليدوي للقائمة.', false); }
+    };
+    const actions = el('div', { class: 'chi-mact' },
+      el('button', { class: 'btn', type: 'button', onclick: () => manualVerify(r) }, icon('i-globe'), el('span', {}, 'نسخ الرقم وفتح صفحة المجلس')),
+      el('span', { class: 'chi-run-sp' }),
+      st.walk ? el('button', { class: 'btn primary', type: 'button', onclick: next }, el('span', {}, `حفظ والتالي (${fmtN(idx + 1)}/${fmtN(st.walk.list.length)})`)) : '',
+      el('button', { class: st.walk ? 'btn' : 'btn primary', type: 'button', onclick: () => save(true) }, el('span', {}, 'حفظ النتيجة')));
+    $('#dlgTitle').replaceChildren(keep(el('bdi', {}, r.name || '—')), ' — ', keep(el('bdi', {}, st.showIds ? r.id : C.maskId(r.id))));
+    $('#dlgBody').replaceChildren(
+      el('p', { class: 'muted' }, 'استعلم من صفحة المجلس الرسمية (الرقم منسوخ في الحافظة)، ثم اكتب ما ظهر لك. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.'),
+      el('div', { class: 'chi-mrow' }, el('label', { class: 'chi-mfield' }, el('span', {}, 'اسم الموظف'), op), el('label', { class: 'chi-mfield' }, el('span', {}, 'نتيجة التأمين'), outcome)),
+      grid, msg, actions);
+    $('#dlg').showModal();
+    setTimeout(() => (op.value ? outcome.focus() : op.focus()), 0);
+  }
+
   async function exportXlsx() {
     const rows = filtered();
     if (!rows.length) return;
     const aoa = C.exportRows(rows);
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = [28, 16, 24, 18, 14, 14, 14, 16, 20].map((w) => ({ wch: w }));
+    ws['!cols'] = [28, 16, 24, 18, 14, 14, 14, 16, 20, 22, 18].map((w) => ({ wch: w }));
     ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: aoa[0].length - 1 } }) };
     for (let c = 0; c < aoa[0].length; c++) {
       const cell = ws[XLSX.utils.encode_cell({ r: 0, c })];
@@ -3639,7 +3755,7 @@ window.I18N_EN = {
 
   async function showAudit() {
     const rows = await S.auditLog(300);
-    const L = { 'store.create': 'إنشاء القاعدة', 'store.unlock': 'فتح القاعدة', 'store.unlock_failed': 'محاولة فتح فاشلة', 'file.load': 'رفع ملف', 'roster.save': 'حفظ قائمة', 'run.start': 'بدء استعلام', 'run.end': 'انتهاء استعلام', 'run.stopped': 'توقف الاستعلام', verify: 'استعلام', export: 'تصدير Excel', 'record.view': 'عرض سجل', 'records.clear': 'حذف السجلات' };
+    const L = { 'store.create': 'إنشاء القاعدة', 'store.unlock': 'فتح القاعدة', 'store.unlock_failed': 'محاولة فتح فاشلة', 'file.load': 'رفع ملف', 'roster.save': 'حفظ قائمة', 'run.start': 'بدء استعلام', 'run.end': 'انتهاء استعلام', 'run.stopped': 'توقف الاستعلام', verify: 'استعلام', 'manual.verify': 'استعلام يدوي', export: 'تصدير Excel', 'record.view': 'عرض سجل', 'records.clear': 'حذف السجلات' };
     $('#dlgTitle').textContent = 'سجل عمليات الاستعلام';
     $('#dlgBody').replaceChildren(el('p', { class: 'muted' }, 'يحفظ السجل آخر أربعة أرقام فقط من رقم الهوية، ولا يحفظ الأسماء أو بيانات التأمين.'),
       el('div', { class: 'tscroll' }, el('table', { class: 'dt' },
@@ -3682,6 +3798,7 @@ window.I18N_EN = {
     $('#chiResume').addEventListener('click', resumeRun);
     $('#chiExport').addEventListener('click', exportXlsx);
     $('#chiAudit').addEventListener('click', showAudit);
+    $('#chiManual').addEventListener('click', startManualWalk);
     $('#chiAiSum').addEventListener('click', aiSummary);
     $('#chiLockBtn').addEventListener('click', () => S.lock());
     $('#chiShowIds').addEventListener('change', (e) => { st.showIds = e.target.checked; renderTable(); if (st.roster) renderRoster(); });

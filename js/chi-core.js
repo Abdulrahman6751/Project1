@@ -145,6 +145,20 @@
     return { found: res.found, status: res.status || null, fields, extra, source: String(res.source || ''), checkedAt: res.checkedAt || null, outcome };
   }
 
+  /**
+   * Build a result from an employee's manual lookup on the official CHI page (human-in-the-loop:
+   * the employee solves the CAPTCHA, consents and reads the result themselves, then records it here).
+   * Values still come from the official page — this only stores what the employee read, with their name.
+   */
+  function manualResult({ outcome, fields = {}, extra = [], operator = '' }) {
+    if (!['active', 'expired', 'not_found'].includes(outcome)) throw new Error('invalid-outcome');
+    const found = outcome !== 'not_found';
+    const clean = {};
+    if (found) for (const f of RESULT_FIELDS) { const v = fields[f.key]; if (v !== undefined && v !== null && String(v).trim() !== '') clean[f.key] = String(v).trim(); }
+    const ex = Array.isArray(extra) ? extra.filter((x) => x && x.label && String(x.value || '').trim() !== '').map((x) => ({ label: String(x.label), value: String(x.value).trim() })) : [];
+    return { found, status: found ? outcome : null, fields: clean, extra: ex, source: 'إدخال يدوي من الموظف (صفحة المجلس الرسمية)', operator: String(operator || '').trim(), manual: true, outcome };
+  }
+
   /** Outcome of a stored record, for filters, KPIs and export. */
   function outcomeOf(rec) {
     if (!rec) return 'pending';
@@ -167,10 +181,11 @@
 
   /** Rows for the Excel export (header row first). */
   function exportRows(records) {
-    const head = ['اسم المراجع', 'رقم الهوية / الإقامة', 'شركة التأمين', 'رقم الوثيقة', 'حالة التأمين', 'تاريخ البداية', 'تاريخ الانتهاء', 'نتيجة الاستعلام', 'تاريخ التحقق'];
+    const head = ['اسم المراجع', 'رقم الهوية / الإقامة', 'شركة التأمين', 'رقم الوثيقة', 'حالة التأمين', 'تاريخ البداية', 'تاريخ الانتهاء', 'نتيجة الاستعلام', 'تاريخ التحقق', 'مصدر البيانات', 'أدخله'];
     const body = records.map((r) => {
       const f = (r.result && r.result.fields) || {};
-      return [r.name || '', r.id, f.insurer || '', f.policyNumber || '', f.status || '', f.startDate || '', f.endDate || '', OUTCOMES[outcomeOf(r)], r.checkedAt || ''];
+      const src = r.result ? (r.result.manual ? 'إدخال يدوي من الموظف' : 'مجلس الضمان الصحي (ربط رسمي)') : '';
+      return [r.name || '', r.id, f.insurer || '', f.policyNumber || '', f.status || '', f.startDate || '', f.endDate || '', OUTCOMES[outcomeOf(r)], r.checkedAt || '', src, (r.result && r.result.operator) || ''];
     });
     return [head, ...body];
   }
@@ -278,5 +293,5 @@
     return new VerifyError(msg, { code, retryable: false, status });
   }
 
-  return { normalizeId, validateId, checksumOk, maskId, buildRoster, RESULT_FIELDS, OUTCOMES, normalizeResult, outcomeOf, stats, exportRows, VerifyQueue, VerifyError, errorFromResponse };
+  return { normalizeId, validateId, checksumOk, maskId, buildRoster, RESULT_FIELDS, OUTCOMES, normalizeResult, manualResult, outcomeOf, stats, exportRows, VerifyQueue, VerifyError, errorFromResponse };
 });

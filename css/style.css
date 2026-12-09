@@ -356,3 +356,17 @@ dialog::backdrop { background: rgba(10, 20, 40, .42); backdrop-filter: blur(2px)
 .pill.chi-o-not_found { background: var(--line-2); color: var(--ink-2); }
 .pill.chi-o-failed { background: var(--bad-bg); color: var(--bad); }
 .pill.chi-o-pending { background: var(--brand-50); color: var(--brand-600); }
+
+/* assisted manual verification */
+.chi-manual-help { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0 0; font-size: 13px; }
+.chi-manual-help .i { color: var(--brand-600); flex: none; margin-top: 2px; }
+.chi-rowact { display: flex; gap: 6px; white-space: nowrap; }
+.chi-mrow { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+.chi-mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.chi-mgrid[hidden] { display: none; }
+.chi-mfield { display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
+.chi-mfield span { color: var(--ink-3); font-size: 12px; }
+.chi-mfield input, .chi-mrow select { font: inherit; font-size: 14px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); }
+.chi-mrow .chi-mfield { flex: 1; min-width: 220px; }
+.chi-mfield input:focus, .chi-mrow select:focus { border-color: var(--brand-500); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-500) 20%, transparent); }
+.chi-mact { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }

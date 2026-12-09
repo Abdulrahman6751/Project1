@@ -120,7 +120,7 @@ check(!serverLogs.some((l) => ids.some((id) => l.includes(id))), 'server logs ne
 await page.click('#chiFilters [data-f=failed]');
 check((await page.locator('#chiTable tbody tr').count()) === 1, 'filter "failed" shows 1 row');
 await page.click('#chiFilters [data-f=active]');
-await page.click('#chiTable tbody tr:first-child button');
+await page.click('#chiTable tbody tr:first-child .chi-rowact button:last-child'); // "التفاصيل"
 await page.waitForSelector('dialog[open]');
 check((await page.textContent('#dlgBody')).includes('TEST-EXTRA'), 'details dialog shows extra fields from the response');
 await page.screenshot({ path: out + '/4-dialog.png' });
@@ -133,16 +133,38 @@ await page.click('#chiStart');
 await page.waitForFunction(() => document.querySelector('#chiRunMsg').textContent.includes('اكتمل'), null, { timeout: 60000 });
 check(verifyCalls - before === 3, 'second run only retries the failed ID');
 
+// assisted manual verification on the failed record (no backend call, no page navigation in the test)
+await page.evaluate(() => { window.open = () => null; });
+const callsBeforeManual = verifyCalls;
+await page.click('#chiFilters [data-f=failed]');
+await page.click('#chiTable tbody tr:first-child .chi-rowact button:first-child'); // "استعلام يدوي"
+await page.waitForSelector('dialog[open] #mOp');
+await page.fill('#mOp', 'الموظف أحمد');
+await page.selectOption('#mOutcome', 'active');
+await page.fill('dialog[open] input[data-k=insurer]', 'شركة التأمين التعاونية');
+await page.fill('dialog[open] input[data-k=policyNumber]', 'POL-MANUAL-1');
+await page.click('dialog[open] .chi-mact button.primary');
+await page.waitForSelector('dialog[open]', { state: 'hidden' });
+check(verifyCalls === callsBeforeManual, 'manual verification sends no backend request');
+const sM = await page.evaluate(() => window.ChiCore.stats(window.ChiUI.state.records));
+check(sM.failed === 0 && sM.succeeded === 12, 'manual entry turned the failed record into a successful one');
+const manualRec = await page.evaluate(() => window.ChiUI.state.records.find((r) => r.result && r.result.manual));
+check(manualRec && manualRec.result.operator === 'الموظف أحمد' && manualRec.result.fields.insurer === 'شركة التأمين التعاونية', 'manual result stored with operator and insurer from the employee');
+await page.screenshot({ path: out + '/7-manual.png' });
+await page.click('#chiFilters [data-f=all]'); // export follows the active filter
+
 // export
 const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#chiExport')]);
 await dl.saveAs(out + '/export.xlsx');
 const ex = XLSX.readFile(out + '/export.xlsx');
 const rows = XLSX.utils.sheet_to_json(ex.Sheets['نتائج التحقق'], { header: 1 });
-check(rows[0].join('|') === 'اسم المراجع|رقم الهوية / الإقامة|شركة التأمين|رقم الوثيقة|حالة التأمين|تاريخ البداية|تاريخ الانتهاء|نتيجة الاستعلام|تاريخ التحقق', 'export header columns');
+check(rows[0].join('|') === 'اسم المراجع|رقم الهوية / الإقامة|شركة التأمين|رقم الوثيقة|حالة التأمين|تاريخ البداية|تاريخ الانتهاء|نتيجة الاستعلام|تاريخ التحقق|مصدر البيانات|أدخله', 'export header columns');
 check(rows.length === 13 && rows.slice(1).every((r) => ids.includes(String(r[1]))), 'export has 12 rows with full IDs');
 const nf = rows.find((r) => r[7] === 'لا يوجد تأمين');
 check(nf && !nf[2] && !nf[3], 'not-found rows have empty insurer/policy (nothing invented)');
-check(rows.filter((r) => r[7] === 'فشل الاستعلام').length === 1, 'failed row exported as فشل الاستعلام');
+check(rows.filter((r) => r[7] === 'فشل الاستعلام').length === 0, 'the failed row is now the manual entry');
+const manRow = rows.find((r) => r[10] === 'الموظف أحمد');
+check(manRow && manRow[9] === 'إدخال يدوي من الموظف' && manRow[2] === 'شركة التأمين التعاونية', 'export marks the manual row source and operator');
 
 // audit log
 await page.click('#chiAudit');
