@@ -14,6 +14,10 @@
     return n;
   };
   const fmtN = (n) => Number(n || 0).toLocaleString('ar-SA-u-nu-latn');
+  const t = (s) => (window.I18N ? window.I18N.t(s) : s); // translate UI text drawn outside the DOM (charts, alerts)
+  const ui = () => window.UIShell; // navigation / theme shell (js/shell.js)
+  const icon = (id, cls = '') => { const NS = 'http://www.w3.org/2000/svg'; const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', ('i ' + cls).trim()); const u = document.createElementNS(NS, 'use'); u.setAttribute('href', '#' + id); svg.append(u); return svg; };
+  const keep = (node) => { node.setAttribute('data-keep', ''); return node; }; // file data: never translated
 
   const state = { book: null, fileName: '', res: null, natOverrides: {}, mappingOverrides: {}, charts: {}, tab: 'patients' };
 
@@ -24,8 +28,12 @@
   drop.addEventListener('drop', (e) => { const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
   fileInput.addEventListener('change', () => { if (fileInput.files[0]) loadFile(fileInput.files[0]); });
   $('#optId').addEventListener('change', () => { if (state.book) run(); });
-  $('#btnNew').addEventListener('click', () => { $('#results').hidden = true; fileInput.value = ''; statusEl.textContent = ''; window.scrollTo({ top: 0, behavior: 'smooth' }); });
+  const newFile = () => { $('#results').hidden = true; fileInput.value = ''; statusEl.textContent = ''; if (ui()) ui().go('upload'); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  $('#btnNew').addEventListener('click', newFile);
+  $('#btnNew2').addEventListener('click', newFile);
   $('#btnReport').addEventListener('click', downloadReport);
+  $('#btnReport2').addEventListener('click', downloadReport);
+  document.addEventListener('ui:redraw', () => { if (state.res) renderCharts(); }); // theme or language changed
   $('#dlgClose').addEventListener('click', () => $('#dlg').close());
 
   function setStatus(msg, err) { statusEl.textContent = msg; statusEl.classList.toggle('err', !!err); }
@@ -44,7 +52,8 @@
           resetAi();
           run();
           setStatus(`تم تحليل «${file.name}» بنجاح.`);
-          $('#results').scrollIntoView({ behavior: 'smooth' });
+          if (ui()) ui().go('dash');
+          window.scrollTo({ top: 0 });
         } catch (err) {
           console.error(err);
           setStatus('تعذر تحليل الملف: ' + (err && err.message ? err.message : err), true);
@@ -58,20 +67,32 @@
     state.res = E.analyze(state.book, { natOverrides: state.natOverrides, mappingOverrides: state.mappingOverrides, useIdFallback: $('#optId').checked });
     $('#results').hidden = false;
     renderRecon(); renderWarnings(); renderKpis(); renderCharts(); renderTabs();
+    document.dispatchEvent(new CustomEvent('ui:analysis', { detail: { fileName: state.fileName, stats: state.res.stats } }));
   }
 
   /* ------------------------------ summary ----------------------------- */
   function renderRecon() {
     const s = state.res.stats;
+    const part = (n, cls) => el('span', { class: cls, style: `flex:${n} 1 0`, title: fmtN(n) });
     const box = $('#recon'); box.replaceChildren(
-      el('span', {}, 'الملف: ', el('b', {}, state.fileName)),
-      el('span', {}, 'أوراق العمل: ', el('b', {}, fmtN(s.sheets))),
-      el('span', {}, 'السجلات التي تمت مراجعتها: ', el('b', {}, fmtN(s.totalRows))),
-      el('span', {}, 'سعودي (مستبعد): ', el('b', {}, fmtN(s.saudiRows))),
-      el('span', {}, 'غير سعودي (مستخرج): ', el('b', {}, fmtN(s.nonSaudiRows))),
-      el('span', {}, 'جنسية غير محددة: ', el('b', {}, fmtN(s.unknownNatRows))),
-      el('span', { class: s.reconciled ? 'ok' : 'bad' }, s.reconciled ? '✔ المجموع مطابق لعدد السجلات' : '✖ المجموع غير مطابق'),
-      el('span', { class: 'muted' }, `(تم تخطي ${fmtN(s.emptyRows)} صف فارغ و${fmtN(s.repeatedHeaderRows)} صف عناوين مكرر)`),
+      el('div', { class: 'hero-main' },
+        el('span', { class: 'hero-badge' }, icon('i-check', 'sm'), el('span', {}, 'الملف: '), keep(el('bdi', {}, state.fileName))),
+        el('h2', { class: 'hero-title' }, `${fmtN(s.patients)} مريضاً غير سعودي في ${fmtN(s.visits)} زيارة`),
+        el('p', { class: 'hero-sub' }, `تمت مراجعة كل السجلات في جميع أوراق العمل (${fmtN(s.sheets)}) دون استثناء. كل رقم في هذه اللوحة قابل للتتبع حتى الصف الأصلي في ملف Excel.`),
+        el('div', { class: 'hero-actions' },
+          el('button', { class: 'btn on-dark', type: 'button', onclick: () => ui() && ui().go('data') }, icon('i-users', 'sm'), 'عرض قاعدة المرضى'),
+          el('button', { class: 'btn ghost-dark', type: 'button', onclick: downloadReport }, icon('i-download', 'sm'), 'تحميل تقرير Excel الكامل'))),
+      el('div', { class: 'recon-box' },
+        el('div', { class: 'recon-top' }, el('span', { class: 'big' }, fmtN(s.totalRows)), el('span', { class: 'lbl' }, 'السجلات التي تمت مراجعتها'),
+          el('span', { class: 'recon-pill ' + (s.reconciled ? 'ok' : 'bad') }, s.reconciled ? '✔ المجموع مطابق لعدد السجلات' : '✖ المجموع غير مطابق')),
+        el('div', { class: 'ribbon', 'aria-hidden': 'true' }, part(s.nonSaudiRows, 'c-non'), part(s.saudiRows, 'c-sa'), part(s.unknownNatRows, 'c-un')),
+        el('div', { class: 'leg' },
+          el('div', {}, el('i', { class: 'c-non' }), 'غير سعودي (مستخرج): ', el('b', {}, fmtN(s.nonSaudiRows))),
+          el('div', {}, el('i', { class: 'c-sa' }), 'سعودي (مستبعد): ', el('b', {}, fmtN(s.saudiRows))),
+          el('div', {}, el('i', { class: 'c-un' }), 'جنسية غير محددة: ', el('b', {}, fmtN(s.unknownNatRows)))),
+        el('div', { class: 'recon-foot' },
+          el('span', {}, 'أوراق العمل: ', fmtN(s.sheets)),
+          el('span', {}, `(تم تخطي ${fmtN(s.emptyRows)} صف فارغ و ${fmtN(s.repeatedHeaderRows)} صف عناوين مكرر)`))),
     );
   }
 
@@ -81,24 +102,24 @@
     const items = [...res.warnings];
     if (res.stats.unknownNatRows) items.push(`${fmtN(res.stats.unknownNatRows)} سجل بجنسية فارغة أو غامضة لم يُدرج ضمن النتائج — راجعها في تبويب «جنسية غير محددة» أو صنّف قيمها في «مراجعة قيم الجنسية».`);
     res.sheetReports.filter((r) => r.note).forEach((r) => items.push(`الورقة «${r.name}»: ${r.note}`));
-    if (items.length) w.append(el('div', { class: 'warn' }, el('strong', {}, 'تنبيهات للتدقيق:'), el('ul', {}, items.map((t) => el('li', {}, t)))));
+    if (items.length) w.append(el('div', { class: 'warn' }, el('strong', {}, icon('i-alert', 'sm'), 'تنبيهات للتدقيق:'), el('ul', {}, items.map((t) => el('li', {}, t)))));
   }
 
-  function kpi(label, value, detail, small) {
-    return el('div', { class: 'kpi' }, el('div', { class: 'v' + (small ? ' sm' : '') }, value), el('div', { class: 'l' }, label), detail ? el('div', { class: 'd' }, detail) : null);
+  function kpi(label, value, detail, small, ic) {
+    return el('div', { class: 'kpi' }, ic ? el('span', { class: 'kpi-ic' + (ic === 'i-alert' ? ' alert' : '') }, icon(ic)) : null, small ? keep(el('div', { class: 'v sm' }, value)) : el('div', { class: 'v' }, value), el('div', { class: 'l' }, label), detail ? el('div', { class: 'd' }, detail) : null);
   }
   function renderKpis() {
     const s = state.res.stats;
     const pct = (a) => (s.patients ? Math.round((a / s.patients) * 100) + '%' : '');
     $('#kpis').replaceChildren(
-      kpi('إجمالي المرضى غير السعوديين', fmtN(s.patients), 'بدون تكرار (حسب رقم الملف الطبي)'),
-      kpi('إجمالي الزيارات', fmtN(s.visits)),
-      kpi('عدد الجنسيات', fmtN(s.nationalityCount)),
-      kpi('مرضى لديهم تأمين', fmtN(s.insuredPatients), pct(s.insuredPatients)),
-      kpi('مرضى بدون تأمين', fmtN(s.uninsuredPatients), `${pct(s.uninsuredPatients)} — نقدي ${fmtN(s.cashPatients)}، بلا بيانات ${fmtN(s.missingInsPatients)}`),
-      kpi('أكثر شركة تأمين استقبالاً', s.topInsurer ? s.topInsurer.name : '—', s.topInsurer ? `${fmtN(s.topInsurer.patients)} مريض / ${fmtN(s.topInsurer.visits)} زيارة` : '', true),
-      kpi('أكثر قسم استقبالاً', s.topDept ? s.topDept.name : '—', s.topDept ? `${fmtN(s.topDept.patients)} مريض / ${fmtN(s.topDept.visits)} زيارة` : '', true),
-      kpi('مرضى ببيانات ناقصة', fmtN(s.incompletePatients), `منهم ${fmtN(s.incompleteInsPatients)} ببيانات تأمين ناقصة`),
+      kpi('إجمالي المرضى غير السعوديين', fmtN(s.patients), 'بدون تكرار (حسب رقم الملف الطبي)', false, 'i-users'),
+      kpi('إجمالي الزيارات', fmtN(s.visits), null, false, 'i-cal'),
+      kpi('عدد الجنسيات', fmtN(s.nationalityCount), null, false, 'i-globe'),
+      kpi('مرضى لديهم تأمين', fmtN(s.insuredPatients), pct(s.insuredPatients), false, 'i-shield'),
+      kpi('مرضى بدون تأمين', fmtN(s.uninsuredPatients), `${pct(s.uninsuredPatients)} — نقدي ${fmtN(s.cashPatients)}، بلا بيانات ${fmtN(s.missingInsPatients)}`, false, 'i-id'),
+      kpi('أكثر شركة تأمين استقبالاً', s.topInsurer ? s.topInsurer.name : '—', s.topInsurer ? `${fmtN(s.topInsurer.patients)} مريض / ${fmtN(s.topInsurer.visits)} زيارة` : '', true, 'i-layers'),
+      kpi('أكثر قسم استقبالاً', s.topDept ? s.topDept.name : '—', s.topDept ? `${fmtN(s.topDept.patients)} مريض / ${fmtN(s.topDept.visits)} زيارة` : '', true, 'i-hosp'),
+      kpi('مرضى ببيانات ناقصة', fmtN(s.incompletePatients), `منهم ${fmtN(s.incompleteInsPatients)} ببيانات تأمين ناقصة`, false, 'i-alert'),
     );
   }
 
@@ -109,19 +130,22 @@
     let data = items.slice(0, TOP);
     if (items.length > TOP) {
       const rest = items.slice(TOP);
-      data = [...data, { label: `أخرى (${rest.length})`, value: rest.reduce((a, b) => a + b.value, 0), other: true }];
+      data = [...data, { label: `${t('أخرى')} (${rest.length})`, value: rest.reduce((a, b) => a + b.value, 0), other: true }];
     }
     const ctx = document.getElementById(id);
+    const css = getComputedStyle(document.documentElement);
+    const cv = (n) => css.getPropertyValue(n).trim();
+    const rtl = document.documentElement.dir !== 'ltr';
     ctx.parentElement.style.height = Math.max(160, data.length * 26 + 40) + 'px';
     state.charts[id] = new Chart(ctx, {
       type: 'bar',
-      data: { labels: data.map((d) => d.label), datasets: [{ data: data.map((d) => d.value), backgroundColor: '#257de0', hoverBackgroundColor: '#1f5fad', borderRadius: 4, borderSkipped: 'start', barThickness: 16 }] },
+      data: { labels: data.map((d) => d.label), datasets: [{ data: data.map((d) => d.value), backgroundColor: cv('--chart-bar'), hoverBackgroundColor: cv('--chart-bar-hover'), borderRadius: 4, borderSkipped: 'start', barThickness: 16 }] },
       options: {
         indexAxis: 'y', maintainAspectRatio: false, animation: false,
-        plugins: { legend: { display: false }, tooltip: { rtl: true, callbacks: { label: (c) => ` ${fmtN(c.parsed.x)} مريض` } } },
+        plugins: { legend: { display: false }, tooltip: { rtl, callbacks: { label: (c) => ` ${fmtN(c.parsed.x)} ${t('مريض')}` } } },
         scales: {
-          x: { beginAtZero: true, ticks: { precision: 0, color: '#5f6670' }, grid: { color: '#eef0f3' }, reverse: true },
-          y: { position: 'right', ticks: { color: '#191919', font: { size: 12 } }, grid: { display: false } },
+          x: { beginAtZero: true, ticks: { precision: 0, color: cv('--ink-3'), font: { family: cv('--font') } }, grid: { color: cv('--chart-grid') }, border: { display: false }, reverse: rtl },
+          y: { position: rtl ? 'right' : 'left', ticks: { color: cv('--ink'), font: { size: 12, family: cv('--font') } }, grid: { display: false }, border: { display: false } },
         },
         onClick: (e, els) => { if (els.length && onClick && !data[els[0].index].other) onClick(data[els[0].index]); },
         onHover: (e, els) => { e.native.target.style.cursor = els.length && onClick ? 'pointer' : 'default'; },
@@ -137,7 +161,8 @@
   }
   function jumpTo(tab, filters) {
     state.tab = tab; state.pendingFilters = filters; renderTabs();
-    $('#tabs').scrollIntoView({ behavior: 'smooth' });
+    if (ui()) ui().go('data');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   /* ------------------------------ table ------------------------------- */
@@ -169,13 +194,13 @@
       const counts = new Map();
       cfg.rows.forEach((r) => filterVals(flt, r).forEach((v) => counts.set(v || '(فارغ)', (counts.get(v || '(فارغ)') || 0) + 1)));
       const opts = [...counts.entries()].sort((a, b) => b[1] - a[1]);
-      const sel = el('select', { 'aria-label': flt.label }, el('option', { value: '' }, `${flt.label}: الكل`), opts.map(([v, n]) => el('option', { value: v }, `${v} (${fmtN(n)})`)));
-      if (st.f[flt.label]) { if (!counts.has(st.f[flt.label])) sel.append(el('option', { value: st.f[flt.label] }, st.f[flt.label])); sel.value = st.f[flt.label]; }
+      const sel = el('select', { 'aria-label': flt.label }, el('option', { value: '' }, `${flt.label}: الكل`), opts.map(([v, n]) => keep(el('option', { value: v }, `${v} (${fmtN(n)})`))));
+      if (st.f[flt.label]) { if (!counts.has(st.f[flt.label])) sel.append(keep(el('option', { value: st.f[flt.label] }, st.f[flt.label]))); sel.value = st.f[flt.label]; }
       sel.addEventListener('change', () => { st.f[flt.label] = sel.value; st.page = 0; draw(); });
       return sel;
     });
     const info = el('span', { class: 'info' });
-    const btnExp = el('button', { class: 'btn small', onclick: () => exportView() }, '⬇ تصدير العرض الحالي إلى Excel');
+    const btnExp = el('button', { class: 'btn small', onclick: () => exportView() }, icon('i-download', 'sm'), 'تصدير العرض الحالي إلى Excel');
     const tbar = el('div', { class: 'tbar' }, search, selects, btnExp, info);
     const thead = el('thead'), tbody = el('tbody');
     const table = el('table', { class: 'dt' }, thead, tbody);
@@ -216,8 +241,8 @@
         if (cfg.onRowClick) { tr.addEventListener('click', () => cfg.onRowClick(r)); tr.title = 'اضغط لعرض كل التفاصيل والزيارات'; }
         tr.append(el('td', { class: 'num' }, st.page * st.size + i + 1));
         for (const c of cfg.columns) {
-          const t = displayVal(c.get(r));
-          tr.append(t === '' ? el('td', { class: 'empty-cell' }, '—') : el('td', { class: c.num ? 'num' : '' }, t));
+          const tv = displayVal(c.get(r));
+          tr.append(tv === '' ? el('td', { class: 'empty-cell' }, '—') : keep(el('td', { class: c.num ? 'num' : '' }, tv)));
         }
         return tr;
       }));
@@ -320,12 +345,12 @@
   function renderNatReview(box, r) {
     const sel = {};
     const rows = r.natReview.map((n) => {
-      const s = el('select', { 'aria-label': 'تصنيف ' + n.sample },
+      const s = el('select', { 'aria-label': 'تصنيف: ' + n.sample },
         el('option', { value: 'saudi' }, 'سعودي'), el('option', { value: 'nonsaudi' }, 'غير سعودي'), el('option', { value: 'unknown' }, 'غير محدد'));
       s.value = n.effective; sel[n.norm] = { s, auto: n.auto };
       return el('tr', {},
-        el('td', {}, n.sample), el('td', {}, n.spellings.join(' | ')), el('td', { class: 'num' }, fmtN(n.count)),
-        el('td', {}, el('span', { class: 'pill ' + n.auto }, E.catLabel(n.auto))), el('td', {}, s), el('td', {}, n.canon || '—'), el('td', { class: 'muted' }, n.reason));
+        keep(el('td', {}, n.sample)), keep(el('td', {}, n.spellings.join(' | '))), el('td', { class: 'num' }, fmtN(n.count)),
+        el('td', {}, el('span', { class: 'pill ' + n.auto }, E.catLabel(n.auto))), el('td', {}, s), keep(el('td', {}, n.canon || '—')), el('td', { class: 'muted' }, n.reason));
     });
     const apply = () => {
       const ov = {};
@@ -345,11 +370,11 @@
     const allHeaders = [...new Set(state.book.sheets.flatMap((s) => s.headers))];
     const sels = {};
     const fieldRows = E.FIELDS.map((f) => {
-      const s = el('select', { 'aria-label': f.label }, el('option', { value: '' }, '(تلقائي)'), el('option', { value: '__none__' }, '(تجاهل — لا يوجد)'), allHeaders.map((h) => el('option', { value: h }, h)));
+      const s = el('select', { 'aria-label': f.label }, el('option', { value: '' }, '(تلقائي)'), el('option', { value: '__none__' }, '(تجاهل — لا يوجد)'), allHeaders.map((h) => keep(el('option', { value: h }, h))));
       s.value = state.mappingOverrides[f.key] || '';
       sels[f.key] = s;
       const detected = r.sheetReports.map((sr) => sr.mapping[f.key] ? `${sr.name}: ${sr.mapping[f.key]}` : null).filter(Boolean).join(' ، ');
-      return el('tr', {}, el('td', {}, el('strong', {}, f.label)), el('td', {}, detected || el('span', { class: 'empty-cell' }, 'لم يُكتشف')), el('td', {}, s));
+      return el('tr', {}, el('td', {}, el('strong', {}, f.label)), detected ? keep(el('td', {}, detected)) : el('td', {}, el('span', { class: 'empty-cell' }, 'لم يُكتشف')), el('td', {}, s));
     });
     const apply = () => { const ov = {}; for (const k in sels) if (sels[k].value) ov[k] = sels[k].value; state.mappingOverrides = ov; state.tab = 'mapping'; run(); };
     box.replaceChildren(
@@ -359,7 +384,7 @@
       el('h3', {}, 'أوراق العمل'),
       el('div', { class: 'tscroll' }, el('table', { class: 'dt' },
         el('thead', {}, el('tr', {}, ['الورقة', 'صف العناوين', 'السجلات', 'سعودي', 'غير سعودي', 'غير محدد', 'صفوف فارغة', 'ملاحظة'].map((h) => el('th', {}, h)))),
-        el('tbody', {}, r.sheetReports.map((sr) => el('tr', {}, el('td', {}, sr.name + (sr.hidden ? ' (مخفية)' : '')), el('td', { class: 'num' }, sr.headerRow ?? '—'), el('td', { class: 'num' }, fmtN(sr.dataRows)), el('td', { class: 'num' }, fmtN(sr.saudi)), el('td', { class: 'num' }, fmtN(sr.nonSaudi)), el('td', { class: 'num' }, fmtN(sr.unknown)), el('td', { class: 'num' }, fmtN(sr.empty)), el('td', {}, sr.note || '')))))),
+        el('tbody', {}, r.sheetReports.map((sr) => el('tr', {}, el('td', {}, keep(el('bdi', {}, sr.name)), sr.hidden ? ' (مخفية)' : ''), el('td', { class: 'num' }, sr.headerRow ?? '—'), el('td', { class: 'num' }, fmtN(sr.dataRows)), el('td', { class: 'num' }, fmtN(sr.saudi)), el('td', { class: 'num' }, fmtN(sr.nonSaudi)), el('td', { class: 'num' }, fmtN(sr.unknown)), el('td', { class: 'num' }, fmtN(sr.empty)), el('td', {}, sr.note || '')))))),
     );
   }
 
@@ -367,10 +392,10 @@
   function showPatient(p) {
     if (!p) return;
     const r = state.res;
-    $('#dlgTitle').textContent = `${p.name || '(بدون اسم)'} — ${p.mrn || p.idNumber || ''} — ${fmtN(p.visitCount)} زيارة`;
+    $('#dlgTitle').replaceChildren(p.name ? keep(el('bdi', {}, p.name)) : '(بدون اسم)', ' — ', keep(el('bdi', {}, p.mrn || p.idNumber || '')), ` — ${fmtN(p.visitCount)} زيارة`);
     const kv = E.patientColumnSpec(r, E.patientQualityCols()).map((c) => {
       const v = displayVal(c.get(p));
-      return el('div', {}, el('span', {}, c.label), v === '' ? el('em', { class: 'empty-cell' }, 'فارغ') : v);
+      return el('div', {}, el('span', {}, c.label), v === '' ? el('em', { class: 'empty-cell' }, 'فارغ') : keep(el('bdi', {}, v)));
     });
     const vbox = el('div');
     $('#dlgBody').replaceChildren(el('div', { class: 'kv' }, kv), el('h3', {}, 'جميع الزيارات'), vbox);
@@ -444,7 +469,7 @@
   }
 
   function addMsg(kind, text, extra) {
-    const m = el('div', { class: 'msg ' + (kind === 'user' ? 'user' : kind === 'err' ? 'bot err' : 'bot') }, text);
+    const m = el('div', { class: 'msg ' + (kind === 'user' ? 'user' : kind === 'err' ? 'bot err' : 'bot') }, kind === 'err' ? text : keep(el('span', {}, text)));
     if (extra) m.append(extra);
     $('#aiLog').append(m);
     m.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -472,8 +497,9 @@
     if (!state.res) return;
     addMsg('user', question);
     const send = $('#aiSend'); send.disabled = true;
-    const wait = addMsg('bot', '… جارٍ التفكير');
+    const wait = addMsg('err', '… جارٍ التفكير'); wait.className = 'msg bot';
     const messages = [{ role: 'system', content: E.aiSystemPrompt(state.res) }, ...ai.history.slice(-8), { role: 'user', content: question }];
+    if (document.documentElement.lang === 'en') messages.splice(1, 0, { role: 'system', content: 'The user interface is in English: write the "answer" field in English. Keep nationality, insurer and department names exactly as they appear in the data.' });
     const body = { model: aiModel.value, messages, temperature: 0.1, response_format: { type: 'json_object' } };
     try {
       let data;
@@ -495,13 +521,15 @@
   /* ------------------------------ report ------------------------------ */
   function baseName() { return state.fileName.replace(/\.[^.]+$/, ''); }
   function downloadReport() {
-    const btn = $('#btnReport'); btn.disabled = true; btn.textContent = 'جارٍ إنشاء التقرير ...';
+    const btns = [$('#btnReport'), $('#btnReport2')];
+    const label = (b) => b.querySelector('span') || b;
+    btns.forEach((b) => { b.disabled = true; label(b).textContent = 'جارٍ إنشاء التقرير ...'; });
     setTimeout(() => {
       try {
         const wb = E.buildReport(XLSX, state.res, { fileName: state.fileName, date: E.fmtDate(new Date()) });
         XLSX.writeFile(wb, `تقرير المرضى غير السعوديين - ${baseName()}.xlsx`, { cellDates: true, compression: true });
-      } catch (e) { console.error(e); alert('تعذر إنشاء التقرير: ' + e.message); }
-      btn.disabled = false; btn.textContent = '⬇ تحميل تقرير Excel الكامل';
+      } catch (e) { console.error(e); alert(t('تعذر إنشاء التقرير') + ': ' + e.message); }
+      btns.forEach((b) => { b.disabled = false; label(b).textContent = 'تحميل تقرير Excel الكامل'; });
     }, 30);
   }
 })();

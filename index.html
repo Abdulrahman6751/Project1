@@ -1,87 +1,222 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>محلل المرضى غير السعوديين</title>
+<title>منصة تحليل بيانات المراجعين — تجمع الجوف الصحي</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
+<script>try { var t = localStorage.getItem('nsp-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 </head>
 <body>
-<header class="top">
-  <div class="wrap">
-    <h1>محلل المرضى غير السعوديين</h1>
-    <p class="sub">ارفع ملف Excel لمراجعي المستشفى، وسيستخرج جميع المرضى غير السعوديين من كل الأوراق والأقسام مع بياناتهم كاملة.</p>
-    <p class="privacy">🔒 التحليل يتم بالكامل داخل متصفحك على جهازك — لا يُرسل أي ملف أو بيانات مرضى إلى أي خادم.</p>
-  </div>
-</header>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+<symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 3.5a4 4 0 0 1 0 8M22 21v-1a6 6 0 0 0-4-5.6"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+<symbol id="i-hosp" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 21v-4h6v4M12 7v5M9.5 9.5h5"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 9v5M12 17h.01"/></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/></symbol>
+<symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></symbol>
+<symbol id="i-report" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 17v-3M12 17v-6M16 17v-2"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+<symbol id="i-cols" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></symbol>
+<symbol id="i-xls" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h8M12 13v4"/></symbol>
+<symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2-5 4 10 2-5h6"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></symbol>
+<symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5z"/><path d="M2 13l10 5 10-5"/></symbol>
+<symbol id="i-id" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16a3 3 0 0 1 6 0M14 10h4M14 14h3"/></symbol>
+<symbol id="i-merge" viewBox="0 0 24 24"><path d="M6 3v6a6 6 0 0 0 6 6h6M15 12l3 3-3 3M6 21v-3"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
 
-<main class="wrap">
-  <section class="card upload" id="upload">
-    <label class="drop" id="drop" for="file">
-      <input type="file" id="file" accept=".xlsx,.xlsm,.xls,.xlsb,.csv,.ods">
-      <span class="drop-icon" aria-hidden="true">📄</span>
-      <strong>اسحب ملف Excel هنا أو اضغط للاختيار</strong>
-      <span class="muted">يدعم xlsx و xls و xlsb و csv و ods — جميع أوراق العمل تُقرأ</span>
-    </label>
-    <label class="opt"><input type="checkbox" id="optId"> استنتاج الجنسية من رقم الهوية عند غياب الجنسية فقط (1 = سعودي، 2 = مقيم) — <span class="muted">معطّل افتراضياً حتى لا نستنتج بيانات غير مكتوبة</span></label>
-    <div id="status" class="status" role="status" aria-live="polite"></div>
-  </section>
-
-  <section id="results" hidden>
-    <div class="card recon" id="recon"></div>
-    <div class="actions">
-      <button class="btn primary" id="btnReport">⬇ تحميل تقرير Excel الكامل</button>
-      <button class="btn" id="btnNew">تحليل ملف آخر</button>
+<div class="app">
+  <!-- ============================== sidebar ============================== -->
+  <aside class="side" aria-label="القائمة الرئيسية">
+    <div class="brand">
+      <div class="brand-org" data-keep>
+        <span class="emblem" role="img" aria-label="شعار تجمع الجوف الصحي"></span>
+        <div class="brand-text"><div class="brand-ar">تجمع الجوف الصحي</div><div class="brand-en">Al-Jouf Health Cluster</div></div>
+      </div>
+      <div class="brand-title">منصة تحليل بيانات المراجعين</div>
     </div>
-    <div id="warnings"></div>
+    <nav class="nav" id="nav">
+      <div class="nav-group">الرئيسية</div>
+      <button type="button" data-view="dash" disabled><svg class="i"><use href="#i-home"/></svg><span>لوحة التحكم</span></button>
+      <button type="button" data-view="upload" class="on"><svg class="i"><use href="#i-upload"/></svg><span>تحليل ملف جديد</span></button>
+      <div class="nav-group">النتائج</div>
+      <button type="button" data-view="data" disabled><svg class="i"><use href="#i-users"/></svg><span>قاعدة البيانات التفصيلية</span><span class="badge" id="navPatients" hidden></span></button>
+      <button type="button" data-view="ai" disabled><svg class="i"><use href="#i-spark"/></svg><span>المساعد الذكي</span></button>
+      <button type="button" data-view="report" disabled><svg class="i"><use href="#i-report"/></svg><span>التقارير والتصدير</span></button>
+    </nav>
+    <div class="side-card">
+      <div class="side-card-h"><svg class="i sm"><use href="#i-lock"/></svg><b>معالجة محلية 100%</b></div>
+      <p>التحليل يتم بالكامل داخل متصفحك على جهازك — لا يُرسل أي ملف أو بيانات مرضى إلى أي خادم.</p>
+    </div>
+  </aside>
 
-    <h2>المساعد الذكي</h2>
-    <section class="card ai" id="ai">
-      <details class="ai-set" id="aiSettings">
-        <summary>إعدادات الاتصال (Groq) — <span id="aiKeyState">لم يُدخل مفتاح</span></summary>
-        <div class="ai-row">
-          <label>مفتاح Groq API <input type="password" id="aiKey" autocomplete="off" spellcheck="false" placeholder="gsk_..."></label>
-          <label>النموذج <select id="aiModel"><option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile</option></select></label>
-          <button class="btn small" id="aiModels" type="button">تحديث قائمة النماذج</button>
+  <!-- ============================== main ============================== -->
+  <div class="main">
+    <header class="topbar">
+      <div class="crumbs"><span>الرئيسية /</span> <b id="viewTitle">تحليل ملف جديد</b></div>
+      <div class="file-chip" id="fileChip" hidden>
+        <span class="ic"><svg class="i sm"><use href="#i-xls"/></svg></span>
+        <div><b id="fileName" data-keep></b><small id="fileMeta"></small></div>
+      </div>
+      <div class="tb-actions">
+        <button class="iconbtn lang-btn" id="langBtn" type="button" data-keep aria-label="Switch to English" title="English / العربية"><svg class="i sm"><use href="#i-globe"/></svg><span class="lang-lbl">EN</span></button>
+        <button class="iconbtn" id="themeBtn" type="button" aria-label="الوضع الداكن" title="الوضع الفاتح / الداكن"><svg class="i sm"><use href="#i-moon"/></svg></button>
+        <button class="btn primary" id="btnReport" type="button" hidden><svg class="i sm"><use href="#i-download"/></svg><span>تحميل تقرير Excel الكامل</span></button>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- ------------------------------ upload ------------------------------ -->
+      <section class="view on" id="v-upload">
+        <div class="page-h">
+          <h1>تحليل ملف جديد</h1>
+          <p>ارفع ملف Excel لمراجعي المستشفى، وسيستخرج جميع المرضى غير السعوديين من كل الأوراق والأقسام مع بياناتهم كاملة.</p>
         </div>
-        <label class="opt"><input type="checkbox" id="aiRemember"> حفظ المفتاح في هذا المتصفح فقط (لا يُحفظ داخل الملف ولا يُشارك)</label>
-        <p class="muted">لا تضع المفتاح داخل ملف الأداة نفسه إذا كنت ستشاركه مع الآخرين.</p>
-      </details>
-      <p class="ai-privacy">🔒 يُرسل إلى Groq فقط: الإحصائيات المجمعة وأسماء الجنسيات والشركات والأقسام وعناوين الأعمدة. <strong>لا تُرسل أسماء المرضى ولا أرقام الملفات ولا الهويات ولا الجوالات.</strong> الأعداد الدقيقة للأسئلة المركبة تُحسب محلياً على جهازك. <a href="#" id="aiShow">عرض ما سيُرسل بالضبط</a></p>
-      <pre class="ai-preview" id="aiPreview" hidden></pre>
-      <div class="ai-log" id="aiLog" aria-live="polite"></div>
-      <div class="ai-chips" id="aiChips"></div>
-      <form class="ai-form" id="aiForm">
-        <input type="text" id="aiInput" placeholder="اسأل عن البيانات… مثال: كم مريض مصري لدى بوبا في قسم الطوارئ؟" autocomplete="off">
-        <button class="btn primary" type="submit" id="aiSend">إرسال</button>
-      </form>
-    </section>
+        <div class="upload-grid">
+          <section class="card upload" id="upload">
+            <label class="drop" id="drop" for="file">
+              <input type="file" id="file" accept=".xlsx,.xlsm,.xls,.xlsb,.csv,.ods">
+              <span class="drop-icon" aria-hidden="true"><svg class="i"><use href="#i-upload"/></svg></span>
+              <strong>اسحب ملف Excel هنا أو اضغط للاختيار</strong>
+              <span class="muted">يدعم xlsx و xls و xlsb و csv و ods — جميع أوراق العمل تُقرأ</span>
+              <span class="btn primary drop-btn"><svg class="i sm"><use href="#i-xls"/></svg>اختيار ملف من الجهاز</span>
+            </label>
+            <div id="status" class="status" role="status" aria-live="polite"></div>
+          </section>
+          <aside class="card opts">
+            <h3>خيارات التحليل</h3>
+            <div class="opt-row locked"><svg class="i sm"><use href="#i-check"/></svg><div><b>تجميع المريض برقم الملف الطبي</b><small>رقم الملف ثم رقم الهوية — لا دمج بسبب تشابه الأسماء</small></div></div>
+            <div class="opt-row locked"><svg class="i sm"><use href="#i-check"/></svg><div><b>عدم تخمين البيانات الناقصة</b><small>الخانات الفارغة تبقى فارغة وتُوضَّح</small></div></div>
+            <label class="opt-row switch-row"><input type="checkbox" id="optId" class="switch"><div><b>استنتاج الجنسية من رقم الهوية</b><small>عند غياب الجنسية فقط (1 = سعودي، 2 = مقيم) — معطّل افتراضياً حتى لا نستنتج بيانات غير مكتوبة</small></div></label>
+          </aside>
+        </div>
+      </section>
 
-    <h2>لوحة الإحصائيات</h2>
-    <div class="kpis" id="kpis"></div>
-    <div class="charts">
-      <figure class="card chart"><figcaption>عدد المرضى حسب الجنسية</figcaption><div class="cv"><canvas id="chNat"></canvas></div></figure>
-      <figure class="card chart"><figcaption>عدد المرضى حسب شركة التأمين</figcaption><div class="cv"><canvas id="chIns"></canvas></div></figure>
-      <figure class="card chart"><figcaption>عدد المرضى حسب القسم الطبي</figcaption><div class="cv"><canvas id="chDept"></canvas></div></figure>
-      <figure class="card chart"><figcaption>عدد المرضى حسب الفئة العامة للقسم</figcaption><div class="cv"><canvas id="chCat"></canvas></div></figure>
-    </div>
+      <section id="results" hidden>
+        <!-- ------------------------------ dashboard ------------------------------ -->
+        <section class="view" id="v-dash">
+          <div class="card hero recon" id="recon"></div>
+          <div class="actions" hidden>
+            <button class="btn" id="btnNew" type="button">تحليل ملف آخر</button>
+          </div>
+          <div id="warnings"></div>
+          <div class="sec-h"><h2>لوحة الإحصائيات</h2><p>اضغط على أي عمود في الرسوم لفتح قائمة المرضى مُصفّاة به</p></div>
+          <div class="kpis" id="kpis"></div>
+          <div class="charts">
+            <figure class="card chart"><figcaption><svg class="i"><use href="#i-globe"/></svg>عدد المرضى حسب الجنسية</figcaption><div class="cv"><canvas id="chNat"></canvas></div></figure>
+            <figure class="card chart"><figcaption><svg class="i"><use href="#i-shield"/></svg>عدد المرضى حسب شركة التأمين</figcaption><div class="cv"><canvas id="chIns"></canvas></div></figure>
+            <figure class="card chart"><figcaption><svg class="i"><use href="#i-hosp"/></svg>عدد المرضى حسب القسم الطبي</figcaption><div class="cv"><canvas id="chDept"></canvas></div></figure>
+            <figure class="card chart"><figcaption><svg class="i"><use href="#i-layers"/></svg>عدد المرضى حسب الفئة العامة للقسم</figcaption><div class="cv"><canvas id="chCat"></canvas></div></figure>
+          </div>
+        </section>
 
-    <h2>قاعدة البيانات التفصيلية</h2>
-    <nav class="tabs" id="tabs" role="tablist"></nav>
-    <div class="card" id="tabBody"></div>
-  </section>
-</main>
+        <!-- ------------------------------ database ------------------------------ -->
+        <section class="view" id="v-data">
+          <div class="page-h"><h1>قاعدة البيانات التفصيلية</h1><p>كل مريض في صف مستقل مع جميع أعمدته الأصلية — اضغط على أي صف لعرض الملف الكامل</p></div>
+          <nav class="tabs" id="tabs" role="tablist"></nav>
+          <div class="card" id="tabBody"></div>
+        </section>
+
+        <!-- ------------------------------ AI ------------------------------ -->
+        <section class="view" id="v-ai">
+          <div class="page-h"><h1>المساعد الذكي</h1><p>اسأل بلغتك — الأعداد الدقيقة تُحسب محلياً من الملف، والنموذج لا يرى أي بيانات شخصية</p></div>
+          <section class="ai" id="ai">
+            <div class="card ai-chat">
+              <div class="ai-log" id="aiLog" aria-live="polite"></div>
+              <div class="ai-empty"><span class="ai-empty-ic"><svg class="i"><use href="#i-spark"/></svg></span><b>اسأل عن البيانات</b><span class="muted">اختر سؤالاً جاهزاً أو اكتب سؤالك</span></div>
+              <div class="ai-chips" id="aiChips"></div>
+              <form class="ai-form" id="aiForm">
+                <input type="text" id="aiInput" placeholder="اسأل عن البيانات… مثال: كم مريض مصري لدى بوبا في قسم الطوارئ؟" autocomplete="off">
+                <button class="btn primary" type="submit" id="aiSend"><svg class="i sm"><use href="#i-send"/></svg><span>إرسال</span></button>
+              </form>
+            </div>
+            <div class="ai-side">
+              <details class="card ai-set" id="aiSettings">
+                <summary><svg class="i sm"><use href="#i-cols"/></svg>إعدادات الاتصال (Groq) — <span id="aiKeyState">لم يُدخل مفتاح</span></summary>
+                <div class="ai-row">
+                  <label>مفتاح Groq API <input type="password" id="aiKey" autocomplete="off" spellcheck="false" placeholder="gsk_..."></label>
+                  <label>النموذج <select id="aiModel"><option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile</option></select></label>
+                  <button class="btn small" id="aiModels" type="button">تحديث قائمة النماذج</button>
+                </div>
+                <label class="opt"><input type="checkbox" id="aiRemember"> حفظ المفتاح في هذا المتصفح فقط (لا يُحفظ داخل الملف ولا يُشارك)</label>
+                <p class="muted">لا تضع المفتاح داخل ملف الأداة نفسه إذا كنت ستشاركه مع الآخرين.</p>
+              </details>
+              <div class="card ai-privacy">
+                <h3><svg class="i sm"><use href="#i-shield"/></svg>ما الذي يُرسل للنموذج؟</h3>
+                <p>يُرسل إلى Groq فقط: الإحصائيات المجمعة وأسماء الجنسيات والشركات والأقسام وعناوين الأعمدة. <strong>لا تُرسل أسماء المرضى ولا أرقام الملفات ولا الهويات ولا الجوالات.</strong> الأعداد الدقيقة للأسئلة المركبة تُحسب محلياً على جهازك.</p>
+                <a href="#" id="aiShow" class="btn small"><svg class="i sm"><use href="#i-eye"/></svg>عرض ما سيُرسل بالضبط</a>
+                <pre class="ai-preview" id="aiPreview" hidden data-keep></pre>
+              </div>
+            </div>
+          </section>
+        </section>
+
+        <!-- ------------------------------ report ------------------------------ -->
+        <section class="view" id="v-report">
+          <div class="page-h"><h1>التقارير والتصدير</h1><p>ملف Excel واحد منسّق من اليمين لليسار، بعوامل تصفية جاهزة في كل ورقة</p></div>
+          <div class="report-grid">
+            <div class="card">
+              <h3>محتوى التقرير</h3>
+              <ol class="rep-list">
+                <li><b>المرضى غير السعوديين</b><small>كل مريض في صف مستقل مع جميع أعمدته الأصلية</small></li>
+                <li><b>حسب شركة التأمين</b><small>ملخص وتفاصيل كل شركة</small></li>
+                <li><b>حسب القسم</b><small>ملخص وتفاصيل كل قسم</small></li>
+                <li><b>تفاصيل الزيارات</b><small>كل زيارة مع الورقة ورقم الصف</small></li>
+                <li><b>بدون تأمين</b><small>نقدي أو خانة فارغة مع القيمة الأصلية</small></li>
+                <li><b>بيانات ناقصة</b><small>الحقول الفارغة والتعارضات</small></li>
+                <li><b>الإحصائيات</b><small>المطابقة والمؤشرات</small></li>
+                <li><b>حسب الجنسية</b><small>مرضى وزيارات لكل جنسية</small></li>
+                <li><b>جنسية غير محددة</b><small>سجلات للمراجعة اليدوية</small></li>
+                <li><b>مراجعة قيم الجنسية</b><small>كل القيم وتصنيفها</small></li>
+                <li><b>خريطة الأعمدة</b><small>العمود المكتشف لكل حقل</small></li>
+              </ol>
+            </div>
+            <div class="card rep-side">
+              <span class="rep-ic"><svg class="i"><use href="#i-xls"/></svg></span>
+              <h3>تقرير المرضى غير السعوديين</h3>
+              <p class="muted">يُنشأ على جهازك خلال ثوانٍ — الأداة لا تخترع بيانات: الخانات الفارغة تبقى فارغة وتُوضَّح، وكل صف يحمل اسم الورقة ورقم الصف في الملف الأصلي للمطابقة.</p>
+              <button class="btn primary lg" id="btnReport2" type="button"><svg class="i sm"><use href="#i-download"/></svg><span>تحميل تقرير Excel الكامل</span></button>
+              <button class="btn" id="btnNew2" type="button"><svg class="i sm"><use href="#i-upload"/></svg><span>تحليل ملف آخر</span></button>
+            </div>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="foot-brand" data-keep><span class="emblem sm" role="img" aria-label="شعار تجمع الجوف الصحي"></span><div><b>تجمع الجوف الصحي</b><span>Al-Jouf Health Cluster</span></div></div>
+      <div class="foot-rights">© 2026 جميع الحقوق محفوظة<span class="foot-sep"></span><span class="dev" dir="ltr" data-keep>Developed by <bdi class="credit">rnalshamrani</bdi></span></div>
+    </footer>
+  </div>
+</div>
 
 <dialog id="dlg">
-  <div class="dlg-head"><h3 id="dlgTitle"></h3><button class="btn" id="dlgClose" aria-label="إغلاق">✕</button></div>
+  <div class="dlg-head"><h3 id="dlgTitle"></h3><button class="iconbtn" id="dlgClose" type="button" aria-label="إغلاق"><svg class="i sm"><use href="#i-x"/></svg></button></div>
   <div id="dlgBody"></div>
 </dialog>
-
-<footer class="wrap muted foot">الأداة لا تخترع بيانات: الخانات الفارغة تبقى فارغة وتُوضَّح، وكل صف في التقرير يحمل اسم الورقة ورقم الصف في الملف الأصلي للمطابقة.</footer>
 
 <script src="vendor/xlsx.bundle.js"></script>
 <script src="vendor/chart.umd.min.js"></script>
 <script src="js/engine.js"></script>
+<script src="js/i18n.en.js"></script>
+<script src="js/i18n.js"></script>
 <script src="js/app.js"></script>
+<script src="js/shell.js"></script>
 </body>
 </html>

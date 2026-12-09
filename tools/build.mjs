@@ -5,7 +5,13 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 let html = readFileSync(join(root, 'index.html'), 'utf8');
-html = html.replace(/<link rel="stylesheet" href="([^"]+)">/g, (_, p) => `<style>\n${readFileSync(join(root, p), 'utf8')}\n</style>`);
+// CSS: inline the stylesheet, and its url(../assets/…) images as data URIs so the single file needs nothing else
+const inlineUrls = (css, cssPath) => css.replace(/url\("?(\.\.\/assets\/[^")]+)"?\)/g, (_, rel) => {
+  const file = join(root, dirname(cssPath), rel);
+  const mime = rel.endsWith('.svg') ? 'image/svg+xml' : 'image/png';
+  return `url("data:${mime};base64,${readFileSync(file).toString('base64')}")`;
+});
+html = html.replace(/<link rel="stylesheet" href="([^"]+)">/g, (_, p) => `<style>\n${inlineUrls(readFileSync(join(root, p), 'utf8'), p)}\n</style>`);
 html = html.replace(/<script src="([^"]+)"><\/script>/g, (_, p) => `<script>\n${readFileSync(join(root, p), 'utf8').replace(/<\/script/gi, '<\\/script')}\n</script>`);
 mkdirSync(join(root, 'dist'), { recursive: true });
 const out = join(root, 'dist', 'non-saudi-patients-analyzer.html');

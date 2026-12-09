@@ -19,6 +19,7 @@ await page.route('https://api.groq.com/**', async (route) => {
 await page.goto('file://' + html);
 await page.setInputFiles('#file', xlsx);
 await page.waitForSelector('#results:not([hidden])');
+await page.click('#nav [data-view=ai]');
 await page.click('#aiSettings summary');
 await page.fill('#aiKey', 'gsk_TEST_NOT_REAL');
 await page.click('#aiModels');
