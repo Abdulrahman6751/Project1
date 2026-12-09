@@ -1,0 +1,172 @@
+// Browser end-to-end check of «التحقق من التأمين الصحي» (not part of `npm test`).
+//   node tests/chi.check.mjs <outdir>
+// Serves dist/index.html with the real /api/chi handlers. Phase 1 runs with no provider (the production state
+// until official credentials exist). Phase 2 injects a TEST-ONLY stub provider into the handler to exercise the
+// queue, storage and export; its answers are fixtures of this script and are never part of the application.
+import { createServer } from 'node:http';
+import { readFileSync, mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const XLSX = require('xlsx-js-style');
+const C = require('../js/chi-core.js');
+const { makeStatusHandler, makeVerifyHandler } = require('../api/_lib/chi-handlers.js');
+const { getProvider } = require('../api/_lib/chi-provider.js');
+
+const out = process.argv[2] || '/tmp/chi-check';
+mkdirSync(out, { recursive: true });
+const html = readFileSync(new URL('../dist/index.html', import.meta.url));
+
+const makeId = (first, body) => { const b = String(first) + String(body).padStart(8, '0'); for (let d = 0; d <= 9; d++) if (C.checksumOk(b + d)) return b + d; };
+const ids = Array.from({ length: 12 }, (_, i) => makeId(i % 3 ? 2 : 1, 1000 + i));
+const flaky = ids[3], down = ids[7];
+
+// ---- test fixture provider (phase 2 only) ----
+const tries = {};
+const stub = { name: 'test-stub', limits: { concurrency: 2, minIntervalMs: 20 }, async verify(id) {
+  tries[id] = (tries[id] || 0) + 1;
+  await new Promise((r) => setTimeout(r, 30));
+  if (id === flaky && tries[id] === 1) throw Object.assign(new Error('blip'), { httpStatus: 503 });
+  if (id === down) throw Object.assign(new Error('down'), { httpStatus: 500 });
+  const k = Number(id.slice(-2)) % 3;
+  if (k === 0) return { found: false, source: 'test-stub' };
+  return { found: true, status: k === 1 ? 'active' : 'expired', source: 'test-stub',
+    fields: { memberName: 'TEST ' + id.slice(-4), idNumber: id, insurer: 'TEST-INSURER-' + k, policyNumber: 'TP-' + id.slice(-4), status: k === 1 ? 'TEST-ACTIVE' : 'TEST-EXPIRED', startDate: '2026-01-01', endDate: '2026-12-31', class: 'B' },
+    extra: [{ label: 'TEST-EXTRA', value: 'x' }] };
+} };
+
+let mode = 'off';
+const env = { PLATFORM_ACCESS_KEY: 'test-access' };
+const prov = () => (mode === 'on' ? stub : getProvider({}));
+const status = makeStatusHandler({ getProvider: prov, env });
+const verify = makeVerifyHandler({ getProvider: prov, env });
+let verifyCalls = 0;
+const server = createServer(async (req, res) => {
+  if (req.url.startsWith('/api/chi/status')) return status(req, res);
+  if (req.url.startsWith('/api/chi/verify')) { verifyCalls++; return verify(req, res); }
+  res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(html);
+});
+const origLog = console.log; const serverLogs = [];
+console.log = (...a) => { if (typeof a[0] === 'string' && a[0].startsWith('{"t"')) serverLogs.push(a[0]); else origLog(...a); };
+await new Promise((r) => server.listen(0, r));
+const url = `http://127.0.0.1:${server.address().port}/`;
+
+// roster file: columns out of order, a duplicate, an invalid and an empty ID, two sheets
+const wb = XLSX.utils.book_new();
+XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['م', 'رقم الهوية/الإقامة', 'الجنسية', 'اسم المراجع'], ...ids.slice(0, 8).map((id, i) => [i + 1, id, 'x', 'مراجع ' + (i + 1)]), [9, ids[0], 'x', 'مراجع 1'], [10, '99', 'x', 'رقم خاطئ'], [11, '', 'x', 'بلا رقم']]), 'العيادات');
+XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Iqama', 'Name'], ...ids.slice(8).map((id, i) => [id, 'Visitor ' + i])]), 'ER');
+const xlsxPath = out + '/roster.xlsx';
+XLSX.writeFile(wb, xlsxPath);
+
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 }, acceptDownloads: true });
+const page = await ctx.newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push(String(e)));
+page.on('console', (m) => { if (m.type() === 'error' && !/status of 50[23]|status of 401/.test(m.text())) errors.push(m.text()); });
+const check = (cond, msg) => { if (!cond) { errors.push('FAIL: ' + msg); origLog('FAIL', msg); } else origLog('ok  ', msg); };
+
+/* ---------------- phase 1: no official connection ---------------- */
+await page.goto(url);
+await page.click('#nav [data-view=chi]');
+await page.waitForSelector('#chiConn.off');
+check((await page.textContent('#chiConn')).includes('غير متاح'), 'clear "not available until connection" message');
+check(await page.isVisible('#chiLock') && !(await page.isVisible('#chiBody')), 'data hidden until the encrypted store is opened');
+await page.fill('#chiPass', 'pass-1234'); await page.fill('#chiPass2', 'pass-1234');
+await page.click('#chiLock button[type=submit]');
+await page.waitForSelector('#chiBody:not([hidden])');
+await page.setInputFiles('#chiFile', xlsxPath);
+await page.waitForSelector('#chiAdd');
+const rosterTxt = await page.textContent('#chiRoster');
+check(rosterTxt.includes('12 رقماً فريداً'), 'roster: 12 unique valid IDs detected across 2 sheets');
+check(rosterTxt.includes('صفاً مكرراً') && rosterTxt.includes('بدون رقم هوية') && rosterTxt.includes('برقم غير صالح'), 'roster: duplicates / missing / invalid reported');
+check(!rosterTxt.includes(ids[5]), 'preview masks IDs by default');
+await page.screenshot({ path: out + '/1-roster.png', fullPage: true });
+await page.click('#chiAdd');
+await page.waitForFunction(() => document.querySelector('#chiStatus').textContent.includes('حُفظ'));
+check(await page.isDisabled('#chiStart'), 'start disabled while not configured');
+check((await page.textContent('#chiKpis')).includes('12'), 'dashboard counts 12 visitors');
+await page.screenshot({ path: out + '/2-not-configured.png', fullPage: true });
+check(verifyCalls === 0, 'no verification request sent while not configured');
+
+// stored data is encrypted: no ID or name in IndexedDB in clear text
+const raw = await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('nsp-chi'); r.onsuccess = () => { const tx = r.result.transaction(['records', 'audit']); const a = tx.objectStore('records').getAll(); const b = tx.objectStore('audit').getAll(); tx.oncomplete = () => res(JSON.stringify([a.result, b.result])); }; }));
+check(!ids.some((id) => raw.includes(id)) && !raw.includes('مراجع'), 'IndexedDB holds no clear-text ID or name');
+
+/* ---------------- phase 2: reload (resume), configured connection ---------------- */
+mode = 'on';
+await page.reload();
+await page.click('#nav [data-view=chi]');
+check(!(await page.isVisible('#chiBody')), 'locked again after reload');
+await page.fill('#chiPass', 'wrong-pass'); await page.click('#chiLock button[type=submit]');
+await page.waitForFunction(() => document.querySelector('#chiLock .status').textContent.includes('غير صحيحة'));
+check(true, 'wrong passphrase refused');
+await page.fill('#chiPass', 'pass-1234'); await page.click('#chiLock button[type=submit]');
+await page.waitForSelector('#chiBody:not([hidden])');
+await page.waitForSelector('#chiConn.ok');
+check((await page.textContent('#chiKpis')).includes('12'), 'records persisted across reload');
+await page.fill('#chiAccess', 'test-access');
+await page.click('#chiStart');
+await page.waitForFunction(() => document.querySelector('#chiRunMsg').textContent.includes('اكتمل'), null, { timeout: 60000 });
+await page.screenshot({ path: out + '/3-done.png', fullPage: true });
+const s = await page.evaluate(() => window.ChiCore.stats(window.ChiUI.state.records));
+origLog('stats', JSON.stringify(s));
+check(s.total === 12 && s.succeeded === 11 && s.failed === 1, '11 succeeded, 1 failed after retries');
+check(tries[flaky] === 2 && tries[down] === 3, 'transient error retried once; persistent error tried 3 times');
+check(Object.keys(tries).length === 12, 'each ID queried once (duplicate row not re-queried)');
+check(!serverLogs.some((l) => ids.some((id) => l.includes(id))), 'server logs never contain a full ID');
+
+// filters
+await page.click('#chiFilters [data-f=failed]');
+check((await page.locator('#chiTable tbody tr').count()) === 1, 'filter "failed" shows 1 row');
+await page.click('#chiFilters [data-f=active]');
+await page.click('#chiTable tbody tr:first-child button');
+await page.waitForSelector('dialog[open]');
+check((await page.textContent('#dlgBody')).includes('TEST-EXTRA'), 'details dialog shows extra fields from the response');
+await page.screenshot({ path: out + '/4-dialog.png' });
+await page.click('#dlgClose');
+await page.click('#chiFilters [data-f=all]'); // export follows the active filter
+
+// second run: nothing left except the failed one (resume behaviour), no duplicate queries for done IDs
+const before = verifyCalls;
+await page.click('#chiStart');
+await page.waitForFunction(() => document.querySelector('#chiRunMsg').textContent.includes('اكتمل'), null, { timeout: 60000 });
+check(verifyCalls - before === 3, 'second run only retries the failed ID');
+
+// export
+const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#chiExport')]);
+await dl.saveAs(out + '/export.xlsx');
+const ex = XLSX.readFile(out + '/export.xlsx');
+const rows = XLSX.utils.sheet_to_json(ex.Sheets['نتائج التحقق'], { header: 1 });
+check(rows[0].join('|') === 'اسم المراجع|رقم الهوية / الإقامة|شركة التأمين|رقم الوثيقة|حالة التأمين|تاريخ البداية|تاريخ الانتهاء|نتيجة الاستعلام|تاريخ التحقق', 'export header columns');
+check(rows.length === 13 && rows.slice(1).every((r) => ids.includes(String(r[1]))), 'export has 12 rows with full IDs');
+const nf = rows.find((r) => r[7] === 'لا يوجد تأمين');
+check(nf && !nf[2] && !nf[3], 'not-found rows have empty insurer/policy (nothing invented)');
+check(rows.filter((r) => r[7] === 'فشل الاستعلام').length === 1, 'failed row exported as فشل الاستعلام');
+
+// audit log
+await page.click('#chiAudit');
+await page.waitForSelector('dialog[open]');
+const audit = await page.textContent('#dlgBody');
+check(audit.includes('استعلام') && audit.includes('تصدير Excel') && !ids.some((id) => audit.includes(id)), 'audit log records queries/export with masked IDs only');
+await page.screenshot({ path: out + '/5-audit.png' });
+await page.click('#dlgClose');
+
+// English + dark
+await page.click('#langBtn'); await page.click('#themeBtn');
+await page.screenshot({ path: out + '/6-en-dark.png', fullPage: true });
+await page.click('#langBtn'); await page.click('#themeBtn');
+
+// lock hides data
+await page.click('#chiLockBtn');
+check(!(await page.isVisible('#chiBody')) && (await page.locator('#chiTable tr').count()) === 0, 'locking clears data from the page');
+
+// original analyzer still works
+await page.click('#nav [data-view=upload]');
+await page.setInputFiles('#file', new URL('../samples/sample_hospital_visits.xlsx', import.meta.url).pathname);
+await page.waitForSelector('#results:not([hidden])');
+check(await page.isVisible('#v-dash'), 'existing analyzer unaffected');
+
+origLog('errors:', errors.length ? errors : 'none');
+await browser.close(); server.close();
+process.exit(errors.length ? 1 : 0);

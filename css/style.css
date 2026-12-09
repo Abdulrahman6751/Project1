@@ -310,3 +310,49 @@ dialog::backdrop { background: rgba(10, 20, 40, .42); backdrop-filter: blur(2px)
   .tbar input[type=search] { min-width: 0; width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ============================== CHI insurance verification ============================== */
+.chi-conn { display: flex; gap: 14px; align-items: flex-start; padding: 14px 18px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); margin-bottom: 18px; }
+.chi-conn:empty { display: none; }
+.chi-conn b { display: block; }
+.chi-conn p { margin: 2px 0 0; color: var(--ink-2); font-size: 14px; }
+.chi-conn-ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none; }
+.chi-conn.ok { border-color: color-mix(in srgb, var(--ok) 35%, var(--line)); background: var(--ok-bg); }
+.chi-conn.ok .chi-conn-ic { background: var(--surface); color: var(--ok); }
+.chi-conn.off { border-color: var(--warn-line); background: var(--warn-bg); }
+.chi-conn.off .chi-conn-ic { background: var(--surface); color: var(--warn); }
+.chi-lock { max-width: 760px; }
+.chi-lock[hidden] { display: none; }
+.chi-lock .warn { margin-bottom: 14px; }
+.chi-lock-h { display: flex; gap: 14px; align-items: flex-start; }
+.chi-lock-h h3 { margin: 0 0 4px; }
+.chi-lock-h .kpi-ic { margin: 0; flex: none; }
+.chi-lock-form { margin-top: 16px; }
+.chi-lock-fields { display: flex; flex-wrap: wrap; gap: 10px; }
+.chi-lock-fields input, .chi-field input, .chi-field select { font: inherit; font-size: 14px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); min-width: 220px; }
+.chi-lock-fields input:focus, .chi-field input:focus, .chi-field select:focus, .chi-num:focus { border-color: var(--brand-500); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-500) 20%, transparent); }
+.chi-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.chi-field select { min-width: 0; width: 90px; }
+.chi-num { font: inherit; width: 64px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+#v-chi .upload-grid, .chi-roster, .chi-run { margin-bottom: 18px; }
+.chi-roster:empty { display: none; }
+.chi-roster > * + * { margin-top: 14px; }
+.chi-roster-h { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.chi-roster-h h3 { margin: 0; }
+.chi-roster-h p { margin: 2px 0 0; }
+.chi-roster-act { display: flex; flex-wrap: wrap; gap: 8px; }
+.chi-prev { max-height: 360px; }
+.chi-run-btns { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.chi-run-sp { flex: 1; }
+.chi-progress { margin-top: 16px; }
+.chi-bar { height: 10px; border-radius: 99px; background: var(--line-2); overflow: hidden; margin-bottom: 8px; }
+.chi-bar span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--logo-sky), var(--brand-600)); border-radius: inherit; transition: width .3s var(--ease); }
+.chi-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--ink-2); cursor: pointer; }
+.chi-ai-out { white-space: pre-wrap; font: inherit; font-size: 14px; background: var(--brand-50); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; margin: 0 0 12px; }
+.chi-empty { padding: 30px; text-align: center; border: 1px dashed var(--line); border-radius: 12px; }
+#v-chi .kpi.bad .v { color: var(--bad); }
+.pill.chi-o-active { background: var(--ok-bg); color: var(--ok); }
+.pill.chi-o-expired { background: var(--warn-bg); color: var(--warn); }
+.pill.chi-o-not_found { background: var(--line-2); color: var(--ink-2); }
+.pill.chi-o-failed { background: var(--bad-bg); color: var(--bad); }
+.pill.chi-o-pending { background: var(--brand-50); color: var(--brand-600); }

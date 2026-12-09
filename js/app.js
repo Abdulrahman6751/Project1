@@ -455,6 +455,9 @@
     return data;
   }
 
+  // shared with the insurance-verification page (headers and aggregates only — never IDs)
+  window.NspAi = { groq, model: () => aiModel.value, hasKey: () => !!aiKey.value.trim() };
+
   async function loadModels() {
     try {
       const data = await groq('/models');

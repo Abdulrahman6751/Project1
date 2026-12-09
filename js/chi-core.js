@@ -1,0 +1,282 @@
+/* CHI Insurance Verification — core logic (browser + Node).
+   Pure functions and the request queue; no network or storage here.
+   Insurance data only ever comes from the official source through the backend (/api/chi/*);
+   this module never creates, guesses or fills in insurance values. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.ChiCore = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  /* ------------------------------ ID numbers ------------------------------ */
+  const DIGIT_MAP = { '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4', '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9',
+    '۰': '0', '۱': '1', '۲': '2', '۳': '3', '۴': '4', '۵': '5', '۶': '6', '۷': '7', '۸': '8', '۹': '9' };
+
+  /** Cell value → digits only (Arabic/Persian digits converted, spaces/dashes removed). '' when nothing usable. */
+  function normalizeId(v) {
+    if (v === null || v === undefined) return '';
+    if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? String(Math.round(v)) : '';
+    const s = String(v).replace(/[٠-٩۰-۹]/g, (c) => DIGIT_MAP[c]).replace(/[\s ‏‎\-–_.]/g, '');
+    return /^\d+$/.test(s) ? s : '';
+  }
+
+  /** Saudi national ID / iqama check-digit (Luhn variant used for 10-digit Saudi IDs). */
+  function checksumOk(id) {
+    let sum = 0;
+    for (let i = 0; i < 10; i++) {
+      const d = id.charCodeAt(i) - 48;
+      if (i % 2 === 0) { const x = d * 2; sum += Math.floor(x / 10) + (x % 10); } else sum += d;
+    }
+    return sum % 10 === 0;
+  }
+
+  /**
+   * Format check only — it does not say whether the person exists or is insured.
+   * kind: 'citizen' (starts with 1) | 'resident' (starts with 2) | null.
+   * ok=false means the number cannot be a Saudi ID/iqama and is not sent for verification.
+   */
+  function validateId(id) {
+    if (!id) return { ok: false, kind: null, reason: 'missing', checksum: false };
+    if (id.length !== 10) return { ok: false, kind: null, reason: 'length', checksum: false };
+    const kind = id[0] === '1' ? 'citizen' : id[0] === '2' ? 'resident' : null;
+    if (!kind) return { ok: false, kind: null, reason: 'prefix', checksum: false };
+    return { ok: true, kind, reason: null, checksum: checksumOk(id) };
+  }
+
+  /** For logs and audit trails: never the full number. */
+  function maskId(id) {
+    const s = String(id || '');
+    return s.length <= 4 ? '****' : '*'.repeat(s.length - 4) + s.slice(-4);
+  }
+
+  /* ------------------------------ roster from a workbook ------------------------------ */
+  const cleanName = (v) => (v === null || v === undefined ? '' : String(v).replace(/\s+/g, ' ').trim());
+
+  /**
+   * Build the list of people to verify from a workbook already read by PatientEngine.readWorkbook.
+   * E = PatientEngine (for header detection). overrides: {[sheetName]: {name: colIndex|-1, id: colIndex|-1}}.
+   * Returns { people, rows, sheets, counts }.
+   * people: one entry per distinct valid ID, with every file row that carried it (no row is dropped).
+   */
+  function buildRoster(book, E, overrides = {}) {
+    const sheets = [], rows = [];
+    for (const s of book.sheets) {
+      const auto = s.headers.length ? E.detectMapping(s.headers) : {};
+      const ov = overrides[s.name] || {};
+      const nameCol = ov.name !== undefined ? ov.name : auto.name ?? -1;
+      const idCol = ov.id !== undefined ? ov.id : auto.idNumber ?? -1;
+      const rep = { name: s.name, hidden: s.hidden, headerRow: s.headerRow, headers: s.headers, nameCol, idCol, rows: 0, note: s.note || '' };
+      if (idCol < 0) { rep.note = rep.note || 'no-id-column'; sheets.push(rep); continue; }
+      for (const g of s.rows) {
+        if (!g.texts.some((t) => t !== '')) continue;
+        const name = nameCol >= 0 ? cleanName(g.texts[nameCol]) : '';
+        const raw = g.texts[idCol] ?? '';
+        const id = normalizeId(g.vals[idCol] ?? raw);
+        const v = validateId(id);
+        rows.push({ sheet: s.name, row: g.r, name, idRaw: raw, id, valid: v.ok, kind: v.kind, reason: v.reason, checksum: v.checksum });
+        rep.rows++;
+      }
+      sheets.push(rep);
+    }
+    const byId = new Map();
+    for (const r of rows) {
+      if (!r.valid) continue;
+      let p = byId.get(r.id);
+      if (!p) { p = { id: r.id, kind: r.kind, checksum: r.checksum, name: r.name, names: [], sources: [] }; byId.set(r.id, p); }
+      if (r.name && !p.names.includes(r.name)) p.names.push(r.name);
+      if (!p.name && r.name) p.name = r.name;
+      p.sources.push({ sheet: r.sheet, row: r.row });
+    }
+    const people = [...byId.values()];
+    const invalid = rows.filter((r) => !r.valid);
+    return {
+      people, rows, sheets,
+      counts: {
+        rows: rows.length, unique: people.length,
+        duplicateRows: rows.filter((r) => r.valid).length - people.length,
+        missingId: invalid.filter((r) => r.reason === 'missing').length,
+        invalidId: invalid.filter((r) => r.reason !== 'missing').length,
+        nameConflicts: people.filter((p) => p.names.length > 1).length,
+        checksumWarnings: people.filter((p) => !p.checksum).length,
+      },
+    };
+  }
+
+  /* ------------------------------ results ------------------------------ */
+  /** Canonical result fields (labels shown in the UI and the export). Values come only from the official response. */
+  const RESULT_FIELDS = [
+    { key: 'memberName', label: 'اسم المؤمن له' },
+    { key: 'idNumber', label: 'رقم الهوية / الإقامة' },
+    { key: 'insurer', label: 'شركة التأمين' },
+    { key: 'policyNumber', label: 'رقم الوثيقة' },
+    { key: 'status', label: 'حالة التأمين' },
+    { key: 'startDate', label: 'تاريخ بداية التأمين' },
+    { key: 'endDate', label: 'تاريخ انتهاء التأمين' },
+    { key: 'class', label: 'فئة التأمين' },
+    { key: 'coverage', label: 'بيانات التغطية' },
+    { key: 'network', label: 'الشبكة الطبية' },
+  ];
+  const OUTCOMES = {
+    active: 'تأمين ساري',
+    expired: 'تأمين منتهي',
+    not_found: 'لا يوجد تأمين',
+    failed: 'فشل الاستعلام',
+    pending: 'لم يُستعلم بعد',
+  };
+
+  /**
+   * Validate and normalise the backend's answer for one ID. The backend contract is:
+   *   { found: boolean, status?: 'active'|'expired'|'inactive'|'unknown', fields?: {canonical keys}, extra?: [{label, value}], source, checkedAt }
+   * Anything else is rejected rather than interpreted.
+   */
+  function normalizeResult(res) {
+    if (!res || typeof res !== 'object' || typeof res.found !== 'boolean') throw new Error('invalid-result');
+    const fields = {};
+    for (const f of RESULT_FIELDS) {
+      const v = res.fields && res.fields[f.key];
+      if (v !== undefined && v !== null && String(v).trim() !== '') fields[f.key] = String(v).trim();
+    }
+    const extra = Array.isArray(res.extra) ? res.extra.filter((x) => x && x.label && x.value !== undefined && x.value !== null && String(x.value).trim() !== '').map((x) => ({ label: String(x.label), value: String(x.value) })) : [];
+    let outcome;
+    if (!res.found) outcome = 'not_found';
+    else if (res.status === 'active') outcome = 'active';
+    else if (res.status === 'expired' || res.status === 'inactive') outcome = 'expired';
+    else outcome = 'active_unknown_status';
+    return { found: res.found, status: res.status || null, fields, extra, source: String(res.source || ''), checkedAt: res.checkedAt || null, outcome };
+  }
+
+  /** Outcome of a stored record, for filters, KPIs and export. */
+  function outcomeOf(rec) {
+    if (!rec) return 'pending';
+    if (rec.result) return rec.result.outcome === 'active_unknown_status' ? 'active' : rec.result.outcome;
+    if (rec.state === 'failed') return 'failed';
+    return 'pending';
+  }
+
+  function stats(records) {
+    const s = { total: records.length, active: 0, expired: 0, not_found: 0, failed: 0, pending: 0, succeeded: 0 };
+    for (const r of records) {
+      const o = outcomeOf(r);
+      s[o] = (s[o] || 0) + 1;
+      if (r.result) s.succeeded++;
+    }
+    s.done = s.succeeded + s.failed;
+    s.completion = s.total ? Math.round((s.succeeded / s.total) * 1000) / 10 : 0;
+    return s;
+  }
+
+  /** Rows for the Excel export (header row first). */
+  function exportRows(records) {
+    const head = ['اسم المراجع', 'رقم الهوية / الإقامة', 'شركة التأمين', 'رقم الوثيقة', 'حالة التأمين', 'تاريخ البداية', 'تاريخ الانتهاء', 'نتيجة الاستعلام', 'تاريخ التحقق'];
+    const body = records.map((r) => {
+      const f = (r.result && r.result.fields) || {};
+      return [r.name || '', r.id, f.insurer || '', f.policyNumber || '', f.status || '', f.startDate || '', f.endDate || '', OUTCOMES[outcomeOf(r)], r.checkedAt || ''];
+    });
+    return [head, ...body];
+  }
+
+  /* ------------------------------ request queue ------------------------------ */
+  /** Error carrying how the queue should react. */
+  class VerifyError extends Error {
+    constructor(message, { code = 'error', retryable = false, fatal = false, retryAfterMs = 0, status = 0 } = {}) {
+      super(message); this.code = code; this.retryable = retryable; this.fatal = fatal; this.retryAfterMs = retryAfterMs; this.status = status;
+    }
+  }
+
+  /**
+   * Ordered processing with a concurrency cap, a minimum gap between request starts, retries with
+   * exponential back-off (honouring Retry-After), pause/resume, and a fatal stop (e.g. not configured / unauthorised).
+   * worker(item, {attempt}) → Promise<result>. Items are {key, ...}; a key is processed once per queue.
+   * Hooks: onStart(item, attempt), onDone(item, result), onFail(item, err, willRetry), onIdle(summary), onFatal(err).
+   */
+  class VerifyQueue {
+    constructor(opts) {
+      this.worker = opts.worker;
+      this.concurrency = Math.max(1, opts.concurrency || 2);
+      this.minIntervalMs = Math.max(0, opts.minIntervalMs ?? 500);
+      this.maxAttempts = Math.max(1, opts.maxAttempts || 3);
+      this.baseDelayMs = opts.baseDelayMs ?? 2000;
+      this.maxDelayMs = opts.maxDelayMs ?? 30000;
+      this.hooks = opts.hooks || {};
+      this.sleep = opts.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
+      this.now = opts.now || (() => Date.now());
+      this.random = opts.random || Math.random;
+      this.waiting = []; this.seen = new Set(); this.running = 0; this.lastStart = -Infinity;
+      this.paused = true; this.stopped = false; this.fatalError = null; this._idle = null;
+    }
+    add(items) {
+      for (const it of items) { if (this.seen.has(it.key)) continue; this.seen.add(it.key); this.waiting.push({ item: it, attempt: 0, notBefore: 0 }); }
+      this._pump();
+    }
+    start() { this.paused = false; this.stopped = false; this.fatalError = null; this._pump(); return this.whenIdle(); }
+    pause() { this.paused = true; }
+    stop() { this.stopped = true; this.paused = true; this.waiting = []; }
+    get pending() { return this.waiting.length + this.running; }
+    whenIdle() {
+      if (!this.pending) return Promise.resolve();
+      if (!this._idle) { let res; const p = new Promise((r) => { res = r; }); this._idle = { p, res }; }
+      return this._idle.p;
+    }
+    _settleIdle() { if (!this.pending && this._idle) { const r = this._idle.res; this._idle = null; if (this.hooks.onIdle) this.hooks.onIdle(); r(); } }
+    _pump() {
+      if (this.paused || this.stopped) return;
+      while (this.running < this.concurrency && this.waiting.length) {
+        const now = this.now();
+        const idx = this.waiting.findIndex((w) => w.notBefore <= now);
+        if (idx < 0) { const next = Math.min(...this.waiting.map((w) => w.notBefore)); this._wake(next - now); return; }
+        const gap = this.lastStart + this.minIntervalMs - now;
+        if (gap > 0) { this._wake(gap); return; }
+        const job = this.waiting.splice(idx, 1)[0];
+        this.lastStart = now;
+        this._run(job);
+      }
+      this._settleIdle();
+    }
+    _wake(ms) {
+      if (this._timer) return;
+      this._timer = true;
+      this.sleep(Math.max(0, ms)).then(() => { this._timer = false; this._pump(); });
+    }
+    async _run(job) {
+      this.running++;
+      job.attempt++;
+      if (this.hooks.onStart) this.hooks.onStart(job.item, job.attempt);
+      try {
+        const res = await this.worker(job.item, { attempt: job.attempt });
+        if (this.hooks.onDone) await this.hooks.onDone(job.item, res);
+      } catch (err) {
+        const e = err instanceof VerifyError ? err : new VerifyError(err && err.message ? err.message : String(err), { code: 'network', retryable: true });
+        if (e.fatal) {
+          this.fatalError = e; this.paused = true;
+          this.waiting.unshift({ item: job.item, attempt: job.attempt - 1, notBefore: 0 }); // not consumed: resumable later
+          if (this.hooks.onFatal) this.hooks.onFatal(e);
+        } else {
+          const willRetry = e.retryable && job.attempt < this.maxAttempts && !this.stopped;
+          if (willRetry) {
+            const backoff = Math.min(this.maxDelayMs, this.baseDelayMs * 2 ** (job.attempt - 1));
+            const delay = Math.max(e.retryAfterMs || 0, backoff * (0.8 + this.random() * 0.4));
+            this.waiting.push({ item: job.item, attempt: job.attempt, notBefore: this.now() + delay });
+          }
+          if (this.hooks.onFail) await this.hooks.onFail(job.item, e, willRetry);
+        }
+      } finally {
+        this.running--;
+        if (this.fatalError && !this.running && this._idle) { const r = this._idle.res; this._idle = null; r(); }
+        this._pump();
+      }
+    }
+  }
+
+  /** HTTP response of the backend → VerifyError policy (used by the browser worker). */
+  function errorFromResponse(status, body, retryAfterHeader) {
+    const code = (body && body.code) || 'http_' + status;
+    const msg = (body && body.message) || 'HTTP ' + status;
+    if (status === 503 && code === 'CHI_NOT_CONFIGURED') return new VerifyError(msg, { code, fatal: true, status });
+    if (status === 401 || status === 403) return new VerifyError(msg, { code: code || 'unauthorized', fatal: true, status });
+    if (status === 429) return new VerifyError(msg, { code: 'rate_limited', retryable: true, status, retryAfterMs: (Number(retryAfterHeader) || 5) * 1000 });
+    if (status >= 500 || status === 408) return new VerifyError(msg, { code, retryable: true, status });
+    return new VerifyError(msg, { code, retryable: false, status });
+  }
+
+  return { normalizeId, validateId, checksumOk, maskId, buildRoster, RESULT_FIELDS, OUTCOMES, normalizeResult, outcomeOf, stats, exportRows, VerifyQueue, VerifyError, errorFromResponse };
+});

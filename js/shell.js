@@ -3,27 +3,29 @@
 (function () {
   'use strict';
   const $ = (s, r = document) => r.querySelector(s);
-  const TITLES = { dash: 'لوحة التحكم', upload: 'تحليل ملف جديد', data: 'قاعدة البيانات التفصيلية', ai: 'المساعد الذكي', report: 'التقارير والتصدير' };
+  const TITLES = { dash: 'لوحة التحكم', upload: 'تحليل ملف جديد', data: 'قاعدة البيانات التفصيلية', ai: 'المساعد الذكي', report: 'التقارير والتصدير', chi: 'التحقق من التأمين الصحي' };
+  const FREE = ['upload', 'chi']; // views that do not need an analysed file
   const results = $('#results');
   const navBtns = [...document.querySelectorAll('#nav [data-view]')];
   const fmtN = (n) => Number(n || 0).toLocaleString('ar-SA-u-nu-latn');
 
   function go(view) {
-    if (view !== 'upload' && results.hidden) view = 'upload';
+    if (!FREE.includes(view) && results.hidden) view = 'upload';
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === 'v-' + view));
     navBtns.forEach((b) => { b.classList.toggle('on', b.dataset.view === view); b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'); });
     $('#viewTitle').textContent = TITLES[view];
   }
+  const current = () => (document.querySelector('.view.on') || { id: 'v-upload' }).id.slice(2);
   navBtns.forEach((b) => b.addEventListener('click', () => { go(b.dataset.view); window.scrollTo({ top: 0 }); }));
 
   // results shown / hidden by app.js → enable result views and the report button
   new MutationObserver(() => {
     const has = !results.hidden;
-    navBtns.forEach((b) => { if (b.dataset.view !== 'upload') b.disabled = !has; });
+    navBtns.forEach((b) => { if (!FREE.includes(b.dataset.view)) b.disabled = !has; });
     $('#btnReport').hidden = !has;
     $('#fileChip').hidden = !has;
     $('#navPatients').hidden = !has;
-    if (!has) go('upload');
+    if (!has && !FREE.includes(current())) go('upload');
   }).observe(results, { attributes: true, attributeFilter: ['hidden'] });
 
   document.addEventListener('ui:analysis', (e) => {

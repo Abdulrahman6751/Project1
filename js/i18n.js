@@ -61,7 +61,9 @@
       } else if (m.type === 'attributes') {
         const o = origAttr.get(m.target);
         const cur = m.target.getAttribute(m.attributeName);
-        if (o && cur !== null && cur !== (lang === 'en' ? tr(o[m.attributeName] || '') : o[m.attributeName])) { o[m.attributeName] = cur; trAttrs(m.target); }
+        if (cur === null) continue;
+        if (!o) trAttrs(m.target); // attribute added to an element that had none
+        else if (cur !== (lang === 'en' ? tr(o[m.attributeName] || '') : o[m.attributeName])) { o[m.attributeName] = cur; trAttrs(m.target); }
       } else m.addedNodes.forEach(trTree);
     }
   }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });

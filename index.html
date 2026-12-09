@@ -59,10 +59,12 @@
       <button type="button" data-view="data" disabled><svg class="i"><use href="#i-users"/></svg><span>قاعدة البيانات التفصيلية</span><span class="badge" id="navPatients" hidden></span></button>
       <button type="button" data-view="ai" disabled><svg class="i"><use href="#i-spark"/></svg><span>المساعد الذكي</span></button>
       <button type="button" data-view="report" disabled><svg class="i"><use href="#i-report"/></svg><span>التقارير والتصدير</span></button>
+      <div class="nav-group">التأمين الصحي</div>
+      <button type="button" data-view="chi"><svg class="i"><use href="#i-shield"/></svg><span>التحقق من التأمين الصحي</span></button>
     </nav>
     <div class="side-card">
       <div class="side-card-h"><svg class="i sm"><use href="#i-lock"/></svg><b>معالجة محلية 100%</b></div>
-      <p>التحليل يتم بالكامل داخل متصفحك على جهازك — لا يُرسل أي ملف أو بيانات مرضى إلى أي خادم.</p>
+      <p>التحليل يتم بالكامل داخل متصفحك على جهازك — لا يُرسل أي ملف أو بيانات مرضى إلى أي خادم. التحقق من التأمين وحده يرسل رقم الهوية إلى ربط المجلس الرسمي.</p>
     </div>
   </aside>
 
@@ -105,6 +107,80 @@
             <div class="opt-row locked"><svg class="i sm"><use href="#i-check"/></svg><div><b>عدم تخمين البيانات الناقصة</b><small>الخانات الفارغة تبقى فارغة وتُوضَّح</small></div></div>
             <label class="opt-row switch-row"><input type="checkbox" id="optId" class="switch"><div><b>استنتاج الجنسية من رقم الهوية</b><small>عند غياب الجنسية فقط (1 = سعودي، 2 = مقيم) — معطّل افتراضياً حتى لا نستنتج بيانات غير مكتوبة</small></div></label>
           </aside>
+        </div>
+      </section>
+
+      <!-- ------------------------------ CHI insurance verification ------------------------------ -->
+      <section class="view" id="v-chi">
+        <div class="page-h">
+          <h1>التحقق من التأمين الصحي</h1>
+          <p>ارفع ملف المراجعين (الاسم ورقم الهوية / الإقامة)، وسيُستعلم عن كل رقم من خدمة مجلس الضمان الصحي عبر الربط الرسمي للمنصة، وتُحفظ النتائج مشفّرة مع تاريخ الاستعلام.</p>
+        </div>
+        <div class="chi-conn" id="chiConn" role="status" aria-live="polite"></div>
+        <section class="card chi-lock" id="chiLock"></section>
+
+        <div id="chiBody" hidden>
+          <div class="upload-grid">
+            <section class="card upload">
+              <label class="drop" id="chiDrop" for="chiFile">
+                <input type="file" id="chiFile" accept=".xlsx,.xlsm,.xls,.xlsb,.csv,.ods">
+                <span class="drop-icon" aria-hidden="true"><svg class="i"><use href="#i-id"/></svg></span>
+                <strong>ارفع ملف المراجعين للتحقق من تأمينهم</strong>
+                <span class="muted">xlsx أو csv — تُكتشف أعمدة الاسم ورقم الهوية / الإقامة تلقائياً مهما كان ترتيبها</span>
+                <span class="btn primary drop-btn"><svg class="i sm"><use href="#i-xls"/></svg>اختيار ملف من الجهاز</span>
+              </label>
+              <div id="chiStatus" class="status" role="status" aria-live="polite"></div>
+            </section>
+            <aside class="card opts">
+              <h3>إعدادات الاستعلام</h3>
+              <div class="opt-row locked"><svg class="i sm"><use href="#i-check"/></svg><div><b>البيانات من مصدر المجلس فقط</b><small>لا تُقدَّر ولا تُولَّد أي بيانات تأمين — ما لا يرد من المصدر يبقى فارغاً</small></div></div>
+              <div class="opt-row locked"><svg class="i sm"><use href="#i-check"/></svg><div><b>استعلام واحد لكل رقم</b><small>الأرقام المكررة تُدمج وتُربط النتيجة بكل صفوفها</small></div></div>
+              <div class="opt-row" id="chiAccessRow" hidden><svg class="i sm"><use href="#i-lock"/></svg><div class="chi-field"><b>مفتاح الوصول للمنصة</b><input type="password" id="chiAccess" autocomplete="off" placeholder="يُحفظ في هذه الجلسة فقط"></div></div>
+              <div class="opt-row"><svg class="i sm"><use href="#i-layers"/></svg><div class="chi-field"><b>الطلبات المتزامنة</b><select id="chiConc"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="5">5</option></select><small>لا يتجاوز الحد المسموح من الربط الرسمي</small></div></div>
+              <label class="opt-row switch-row"><input type="checkbox" id="chiRefresh" class="switch"><div><b>تحديث النتائج الأقدم من <input type="number" id="chiCacheH" value="24" min="1" max="720" class="chi-num"> ساعة</b><small>بدونه لا يُعاد الاستعلام عن رقم له نتيجة محفوظة</small></div></label>
+            </aside>
+          </div>
+
+          <section class="card chi-roster" id="chiRoster"></section>
+
+          <div class="chi-run card">
+            <div class="chi-run-btns">
+              <button class="btn primary lg" id="chiStart" type="button"><svg class="i sm"><use href="#i-send"/></svg><span id="chiStartLbl">بدء الاستعلام</span></button>
+              <button class="btn" id="chiPause" type="button" hidden>إيقاف مؤقت</button>
+              <button class="btn" id="chiResume" type="button" hidden>استئناف</button>
+              <span class="chi-run-sp"></span>
+              <button class="btn" id="chiAudit" type="button"><svg class="i sm"><use href="#i-report"/></svg><span>سجل العمليات</span></button>
+              <button class="btn" id="chiLockBtn" type="button"><svg class="i sm"><use href="#i-lock"/></svg><span>قفل القاعدة</span></button>
+            </div>
+            <div class="chi-progress" id="chiProgress" hidden>
+              <div class="chi-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="تقدّم الاستعلام"><span id="chiBar"></span></div>
+              <div class="muted" id="chiProgTxt"></div>
+            </div>
+            <div id="chiRunMsg" class="status" role="status" aria-live="polite"></div>
+          </div>
+
+          <div class="sec-h"><h2>لوحة التحقق</h2><p>محسوبة من النتائج المحفوظة في القاعدة المشفّرة</p></div>
+          <div class="kpis" id="chiKpis"></div>
+
+          <div class="sec-h"><h2>نتائج التحقق</h2></div>
+          <nav class="tabs" id="chiFilters" role="tablist">
+            <button type="button" role="tab" data-f="all" aria-selected="true">الكل<span class="count"></span></button>
+            <button type="button" role="tab" data-f="active" aria-selected="false">تأمين ساري<span class="count"></span></button>
+            <button type="button" role="tab" data-f="expired" aria-selected="false">تأمين منتهي<span class="count"></span></button>
+            <button type="button" role="tab" data-f="not_found" aria-selected="false">لا يوجد تأمين<span class="count"></span></button>
+            <button type="button" role="tab" data-f="failed" aria-selected="false">فشل الاستعلام<span class="count"></span></button>
+            <button type="button" role="tab" data-f="pending" aria-selected="false">لم يُستعلم بعد<span class="count"></span></button>
+          </nav>
+          <div class="tbar">
+            <input type="search" id="chiSearch" placeholder="بحث بالاسم أو الرقم أو الشركة أو الوثيقة">
+            <label class="chi-chk"><input type="checkbox" id="chiShowIds"> إظهار الأرقام كاملة</label>
+            <button class="btn small" id="chiExport" type="button"><svg class="i sm"><use href="#i-download"/></svg><span>تصدير Excel</span></button>
+            <button class="btn small" id="chiAiSum" type="button" title="يُرسل الأعداد الإجمالية فقط — لا أسماء ولا أرقام هوية"><svg class="i sm"><use href="#i-spark"/></svg><span>ملخص إحصائي بالذكاء الاصطناعي</span></button>
+            <button class="btn small" id="chiClear" type="button"><svg class="i sm"><use href="#i-x"/></svg><span>حذف السجلات</span></button>
+            <span class="info" id="chiInfo"></span>
+          </div>
+          <pre class="chi-ai-out" id="chiAiOut" hidden data-keep></pre>
+          <div id="chiTable"></div>
         </div>
       </section>
 
@@ -218,5 +294,8 @@
 <script src="js/i18n.js"></script>
 <script src="js/app.js"></script>
 <script src="js/shell.js"></script>
+<script src="js/chi-core.js"></script>
+<script src="js/chi-store.js"></script>
+<script src="js/chi-ui.js"></script>
 </body>
 </html>

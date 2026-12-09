@@ -321,6 +321,52 @@ dialog::backdrop { background: rgba(10, 20, 40, .42); backdrop-filter: blur(2px)
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
+/* ============================== CHI insurance verification ============================== */
+.chi-conn { display: flex; gap: 14px; align-items: flex-start; padding: 14px 18px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); margin-bottom: 18px; }
+.chi-conn:empty { display: none; }
+.chi-conn b { display: block; }
+.chi-conn p { margin: 2px 0 0; color: var(--ink-2); font-size: 14px; }
+.chi-conn-ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none; }
+.chi-conn.ok { border-color: color-mix(in srgb, var(--ok) 35%, var(--line)); background: var(--ok-bg); }
+.chi-conn.ok .chi-conn-ic { background: var(--surface); color: var(--ok); }
+.chi-conn.off { border-color: var(--warn-line); background: var(--warn-bg); }
+.chi-conn.off .chi-conn-ic { background: var(--surface); color: var(--warn); }
+.chi-lock { max-width: 760px; }
+.chi-lock[hidden] { display: none; }
+.chi-lock .warn { margin-bottom: 14px; }
+.chi-lock-h { display: flex; gap: 14px; align-items: flex-start; }
+.chi-lock-h h3 { margin: 0 0 4px; }
+.chi-lock-h .kpi-ic { margin: 0; flex: none; }
+.chi-lock-form { margin-top: 16px; }
+.chi-lock-fields { display: flex; flex-wrap: wrap; gap: 10px; }
+.chi-lock-fields input, .chi-field input, .chi-field select { font: inherit; font-size: 14px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); min-width: 220px; }
+.chi-lock-fields input:focus, .chi-field input:focus, .chi-field select:focus, .chi-num:focus { border-color: var(--brand-500); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-500) 20%, transparent); }
+.chi-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.chi-field select { min-width: 0; width: 90px; }
+.chi-num { font: inherit; width: 64px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+#v-chi .upload-grid, .chi-roster, .chi-run { margin-bottom: 18px; }
+.chi-roster:empty { display: none; }
+.chi-roster > * + * { margin-top: 14px; }
+.chi-roster-h { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.chi-roster-h h3 { margin: 0; }
+.chi-roster-h p { margin: 2px 0 0; }
+.chi-roster-act { display: flex; flex-wrap: wrap; gap: 8px; }
+.chi-prev { max-height: 360px; }
+.chi-run-btns { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.chi-run-sp { flex: 1; }
+.chi-progress { margin-top: 16px; }
+.chi-bar { height: 10px; border-radius: 99px; background: var(--line-2); overflow: hidden; margin-bottom: 8px; }
+.chi-bar span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--logo-sky), var(--brand-600)); border-radius: inherit; transition: width .3s var(--ease); }
+.chi-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--ink-2); cursor: pointer; }
+.chi-ai-out { white-space: pre-wrap; font: inherit; font-size: 14px; background: var(--brand-50); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; margin: 0 0 12px; }
+.chi-empty { padding: 30px; text-align: center; border: 1px dashed var(--line); border-radius: 12px; }
+#v-chi .kpi.bad .v { color: var(--bad); }
+.pill.chi-o-active { background: var(--ok-bg); color: var(--ok); }
+.pill.chi-o-expired { background: var(--warn-bg); color: var(--warn); }
+.pill.chi-o-not_found { background: var(--line-2); color: var(--ink-2); }
+.pill.chi-o-failed { background: var(--bad-bg); color: var(--bad); }
+.pill.chi-o-pending { background: var(--brand-50); color: var(--brand-600); }
+
 </style>
 <script>try { var t = localStorage.getItem('nsp-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 </head>
@@ -373,10 +419,12 @@ dialog::backdrop { background: rgba(10, 20, 40, .42); backdrop-filter: blur(2px)
       <button type="button" data-view="data" disabled><svg class="i"><use href="#i-users"/></svg><span>قاعدة البيانات التفصيلية</span><span class="badge" id="navPatients" hidden></span></button>
       <button type="button" data-view="ai" disabled><svg class="i"><use href="#i-spark"/></svg><span>المساعد الذكي</span></button>
       <button type="button" data-view="report" disabled><svg class="i"><use href="#i-report"/></svg><span>التقارير والتصدير</span></button>
+      <div class="nav-group">التأمين الصحي</div>
+      <button type="button" data-view="chi"><svg class="i"><use href="#i-shield"/></svg><span>التحقق من التأمين الصحي</span></button>
     </nav>
     <div class="side-card">
       <div class="side-card-h"><svg class="i sm"><use href="#i-lock"/></svg><b>معالجة محلية 100%</b></div>
-      <p>التحليل يتم بالكامل داخل متصفحك على جهازك — لا يُرسل أي ملف أو بيانات مرضى إلى أي خادم.</p>
+      <p>التحليل يتم بالكامل داخل متصفحك على جهازك — لا يُرسل أي ملف أو بيانات مرضى إلى أي خادم. التحقق من التأمين وحده يرسل رقم الهوية إلى ربط المجلس الرسمي.</p>
     </div>
   </aside>
 
@@ -419,6 +467,80 @@ dialog::backdrop { background: rgba(10, 20, 40, .42); backdrop-filter: blur(2px)
             <div class="opt-row locked"><svg class="i sm"><use href="#i-check"/></svg><div><b>عدم تخمين البيانات الناقصة</b><small>الخانات الفارغة تبقى فارغة وتُوضَّح</small></div></div>
             <label class="opt-row switch-row"><input type="checkbox" id="optId" class="switch"><div><b>استنتاج الجنسية من رقم الهوية</b><small>عند غياب الجنسية فقط (1 = سعودي، 2 = مقيم) — معطّل افتراضياً حتى لا نستنتج بيانات غير مكتوبة</small></div></label>
           </aside>
+        </div>
+      </section>
+
+      <!-- ------------------------------ CHI insurance verification ------------------------------ -->
+      <section class="view" id="v-chi">
+        <div class="page-h">
+          <h1>التحقق من التأمين الصحي</h1>
+          <p>ارفع ملف المراجعين (الاسم ورقم الهوية / الإقامة)، وسيُستعلم عن كل رقم من خدمة مجلس الضمان الصحي عبر الربط الرسمي للمنصة، وتُحفظ النتائج مشفّرة مع تاريخ الاستعلام.</p>
+        </div>
+        <div class="chi-conn" id="chiConn" role="status" aria-live="polite"></div>
+        <section class="card chi-lock" id="chiLock"></section>
+
+        <div id="chiBody" hidden>
+          <div class="upload-grid">
+            <section class="card upload">
+              <label class="drop" id="chiDrop" for="chiFile">
+                <input type="file" id="chiFile" accept=".xlsx,.xlsm,.xls,.xlsb,.csv,.ods">
+                <span class="drop-icon" aria-hidden="true"><svg class="i"><use href="#i-id"/></svg></span>
+                <strong>ارفع ملف المراجعين للتحقق من تأمينهم</strong>
+                <span class="muted">xlsx أو csv — تُكتشف أعمدة الاسم ورقم الهوية / الإقامة تلقائياً مهما كان ترتيبها</span>
+                <span class="btn primary drop-btn"><svg class="i sm"><use href="#i-xls"/></svg>اختيار ملف من الجهاز</span>
+              </label>
+              <div id="chiStatus" class="status" role="status" aria-live="polite"></div>
+            </section>
+            <aside class="card opts">
+              <h3>إعدادات الاستعلام</h3>
+              <div class="opt-row locked"><svg class="i sm"><use href="#i-check"/></svg><div><b>البيانات من مصدر المجلس فقط</b><small>لا تُقدَّر ولا تُولَّد أي بيانات تأمين — ما لا يرد من المصدر يبقى فارغاً</small></div></div>
+              <div class="opt-row locked"><svg class="i sm"><use href="#i-check"/></svg><div><b>استعلام واحد لكل رقم</b><small>الأرقام المكررة تُدمج وتُربط النتيجة بكل صفوفها</small></div></div>
+              <div class="opt-row" id="chiAccessRow" hidden><svg class="i sm"><use href="#i-lock"/></svg><div class="chi-field"><b>مفتاح الوصول للمنصة</b><input type="password" id="chiAccess" autocomplete="off" placeholder="يُحفظ في هذه الجلسة فقط"></div></div>
+              <div class="opt-row"><svg class="i sm"><use href="#i-layers"/></svg><div class="chi-field"><b>الطلبات المتزامنة</b><select id="chiConc"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="5">5</option></select><small>لا يتجاوز الحد المسموح من الربط الرسمي</small></div></div>
+              <label class="opt-row switch-row"><input type="checkbox" id="chiRefresh" class="switch"><div><b>تحديث النتائج الأقدم من <input type="number" id="chiCacheH" value="24" min="1" max="720" class="chi-num"> ساعة</b><small>بدونه لا يُعاد الاستعلام عن رقم له نتيجة محفوظة</small></div></label>
+            </aside>
+          </div>
+
+          <section class="card chi-roster" id="chiRoster"></section>
+
+          <div class="chi-run card">
+            <div class="chi-run-btns">
+              <button class="btn primary lg" id="chiStart" type="button"><svg class="i sm"><use href="#i-send"/></svg><span id="chiStartLbl">بدء الاستعلام</span></button>
+              <button class="btn" id="chiPause" type="button" hidden>إيقاف مؤقت</button>
+              <button class="btn" id="chiResume" type="button" hidden>استئناف</button>
+              <span class="chi-run-sp"></span>
+              <button class="btn" id="chiAudit" type="button"><svg class="i sm"><use href="#i-report"/></svg><span>سجل العمليات</span></button>
+              <button class="btn" id="chiLockBtn" type="button"><svg class="i sm"><use href="#i-lock"/></svg><span>قفل القاعدة</span></button>
+            </div>
+            <div class="chi-progress" id="chiProgress" hidden>
+              <div class="chi-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="تقدّم الاستعلام"><span id="chiBar"></span></div>
+              <div class="muted" id="chiProgTxt"></div>
+            </div>
+            <div id="chiRunMsg" class="status" role="status" aria-live="polite"></div>
+          </div>
+
+          <div class="sec-h"><h2>لوحة التحقق</h2><p>محسوبة من النتائج المحفوظة في القاعدة المشفّرة</p></div>
+          <div class="kpis" id="chiKpis"></div>
+
+          <div class="sec-h"><h2>نتائج التحقق</h2></div>
+          <nav class="tabs" id="chiFilters" role="tablist">
+            <button type="button" role="tab" data-f="all" aria-selected="true">الكل<span class="count"></span></button>
+            <button type="button" role="tab" data-f="active" aria-selected="false">تأمين ساري<span class="count"></span></button>
+            <button type="button" role="tab" data-f="expired" aria-selected="false">تأمين منتهي<span class="count"></span></button>
+            <button type="button" role="tab" data-f="not_found" aria-selected="false">لا يوجد تأمين<span class="count"></span></button>
+            <button type="button" role="tab" data-f="failed" aria-selected="false">فشل الاستعلام<span class="count"></span></button>
+            <button type="button" role="tab" data-f="pending" aria-selected="false">لم يُستعلم بعد<span class="count"></span></button>
+          </nav>
+          <div class="tbar">
+            <input type="search" id="chiSearch" placeholder="بحث بالاسم أو الرقم أو الشركة أو الوثيقة">
+            <label class="chi-chk"><input type="checkbox" id="chiShowIds"> إظهار الأرقام كاملة</label>
+            <button class="btn small" id="chiExport" type="button"><svg class="i sm"><use href="#i-download"/></svg><span>تصدير Excel</span></button>
+            <button class="btn small" id="chiAiSum" type="button" title="يُرسل الأعداد الإجمالية فقط — لا أسماء ولا أرقام هوية"><svg class="i sm"><use href="#i-spark"/></svg><span>ملخص إحصائي بالذكاء الاصطناعي</span></button>
+            <button class="btn small" id="chiClear" type="button"><svg class="i sm"><use href="#i-x"/></svg><span>حذف السجلات</span></button>
+            <span class="info" id="chiInfo"></span>
+          </div>
+          <pre class="chi-ai-out" id="chiAiOut" hidden data-keep></pre>
+          <div id="chiTable"></div>
         </div>
       </section>
 
@@ -1655,6 +1777,24 @@ window.I18N_EN = {
     '‹ السابق': '‹ Previous',
     'التالي ›': 'Next ›',
     'م': '#',
+    // insurance verification
+    'التحليل يتم بالكامل داخل متصفحك على جهازك — لا يُرسل أي ملف أو بيانات مرضى إلى أي خادم. التحقق من التأمين وحده يرسل رقم الهوية إلى ربط المجلس الرسمي.': 'Analysis runs entirely in your browser on your device — no file or patient data is sent to a server. Only insurance verification sends the ID number to the official CHI connection.',
+    'ارفع ملف المراجعين (الاسم ورقم الهوية / الإقامة)، وسيُستعلم عن كل رقم من خدمة مجلس الضمان الصحي عبر الربط الرسمي للمنصة، وتُحفظ النتائج مشفّرة مع تاريخ الاستعلام.': 'Upload the visitors file (name and national ID / iqama). Each number is checked with the Council of Health Insurance (CHI) service through the platform\'s official connection, and results are stored encrypted with the query date.',
+    'الاستعلام من مجلس الضمان الصحي غير متاح حالياً: لم تُفعَّل بيانات الربط الرسمية على الخادم بعد. يمكنك رفع الملف وتجهيز القائمة وحفظها مشفّرة الآن، وسيبدأ الاستعلام عند تفعيل الاتصال.': 'CHI verification is not available yet: the official connection credentials have not been enabled on the server. You can upload the file, prepare the list and save it encrypted now; verification starts once the connection is enabled.',
+    'هذه النسخة تعمل بدون خادم (ملف محلي أو بدون اتصال). الاستعلام يتم فقط عبر خادم المنصة بعد تفعيل الربط الرسمي. يمكنك رفع الملف وتجهيز القائمة وحفظها مشفّرة الآن.': 'This copy is running without a server (local file or offline). Verification only runs through the platform server once the official connection is enabled. You can upload the file, prepare the list and save it encrypted now.',
+    'تُحفظ أسماء المراجعين وأرقام هوياتهم ونتائج التحقق على هذا الجهاز مشفّرة (AES-256). كلمة المرور لا تُحفظ في أي مكان ولا يمكن استعادتها.': 'Visitor names, ID numbers and verification results are stored on this device encrypted (AES-256). The password is not stored anywhere and cannot be recovered.',
+    'أدخل كلمة المرور لعرض بيانات المراجعين ونتائج التحقق. لا تُعرض أي بيانات قبل فتح القاعدة، وتُقفل تلقائياً بعد 15 دقيقة دون استخدام.': 'Enter the password to view visitor data and verification results. Nothing is shown until the database is unlocked, and it locks itself after 15 minutes of inactivity.',
+    'xlsx أو csv — تُكتشف أعمدة الاسم ورقم الهوية / الإقامة تلقائياً مهما كان ترتيبها': 'xlsx or csv — the name and ID / iqama columns are detected automatically in any order',
+    'لا تُقدَّر ولا تُولَّد أي بيانات تأمين — ما لا يرد من المصدر يبقى فارغاً': 'No insurance data is estimated or generated — anything the source does not return stays empty',
+    'لا توجد بيانات بعد — ارفع ملف المراجعين أعلاه.': 'No data yet — upload the visitors file above.',
+    'يحفظ السجل آخر أربعة أرقام فقط من رقم الهوية، ولا يحفظ الأسماء أو بيانات التأمين.': 'The log keeps only the last four digits of the ID, and no names or insurance data.',
+    'حذف جميع المراجعين ونتائج التحقق من القاعدة على هذا الجهاز؟ لا يمكن التراجع.': 'Delete all visitors and verification results from the database on this device? This cannot be undone.',
+    'أُوقف الاستعلام مؤقتاً — الطلبات الجارية تكتمل ثم يتوقف.': 'Verification paused — requests in progress finish, then it stops.',
+    'انقطع الاتصال — سيُستأنف الاستعلام تلقائياً عند عودته.': 'Connection lost — verification resumes automatically when it is back.',
+    'كلمة المرور يجب ألا تقل عن 8 أحرف.': 'The password must be at least 8 characters.',
+    'أدخل مفتاح Groq من صفحة «المساعد الذكي» ← إعدادات الاتصال أولاً.': 'Enter a Groq key first in AI assistant → Connection settings.',
+    'يُرسل عناوين الأعمدة فقط — لا تُرسل أي أسماء أو أرقام': 'Sends column headers only — no names or numbers are sent',
+    'يُرسل الأعداد الإجمالية فقط — لا أسماء ولا أرقام هوية': 'Sends totals only — no names or ID numbers',
   },
   runs: {
     'منصة تحليل بيانات المراجعين': 'Visitor Data Analytics Platform', 'تجمع الجوف الصحي': 'Al-Jouf Health Cluster',
@@ -1720,6 +1860,161 @@ window.I18N_EN = {
     'العمود المكتشف لكل حقل': 'Detected column per field', 'تقرير المرضى غير السعوديين': 'Non-Saudi patients report', 'تحليل ملف آخر': 'Analyse another file',
     'جارٍ إنشاء التقرير': 'Building report', 'تعذر إنشاء التقرير': 'Could not build the report',
     'جارٍ قراءة': 'Reading', 'تم تحليل': 'Analysed', 'بنجاح': 'successfully', 'تعذرت قراءة الملف': 'Could not read the file', 'تعذر تحليل الملف': 'Could not analyse the file',
+    // insurance verification
+    'التأمين الصحي': 'Health insurance',
+    'التحقق من التأمين الصحي': 'Health insurance verification',
+    'الاستعلام غير متاح حتى تفعيل الربط الرسمي': 'Verification unavailable until the official connection is enabled',
+    'الاستعلام غير متاح': 'Verification unavailable',
+    'خادم المنصة غير متصل': 'platform server not connected',
+    'الربط مع مجلس الضمان الصحي مفعّل': 'CHI connection enabled',
+    'مزوّد الربط': 'Connection provider',
+    'حد الطلبات المتزامنة': 'concurrent request limit',
+    'وفاصل': 'interval',
+    'ملّي ثانية بين الطلبات': 'ms between requests',
+    'إنشاء قاعدة بيانات مشفّرة للتحقق': 'Create an encrypted verification database',
+    'إنشاء قاعدة مشفّرة': 'Create encrypted database',
+    'القاعدة المشفّرة مقفلة': 'The encrypted database is locked',
+    'فتح القاعدة': 'Unlock database',
+    'كلمة مرور القاعدة المشفّرة': 'Encrypted database password',
+    'أعد كتابة كلمة المرور': 'Repeat the password',
+    'كلمة المرور غير صحيحة': 'Wrong password',
+    'كلمتا المرور غير متطابقتين': 'The passwords do not match',
+    'تعذّر فتح القاعدة': 'Could not open the database',
+    'أُقفلت القاعدة تلقائياً لعدم الاستخدام': 'The database locked itself after inactivity',
+    'يُحفظ في هذه الجلسة فقط': 'Kept for this session only',
+    'تقدّم الاستعلام': 'Verification progress',
+    'بحث بالاسم أو الرقم أو الشركة أو الوثيقة': 'Search by name, number, insurer or policy',
+    'ارفع ملف المراجعين للتحقق من تأمينهم': 'Upload the visitors file to verify their insurance',
+    'إعدادات الاستعلام': 'Verification settings',
+    'البيانات من مصدر المجلس فقط': 'Data from the CHI source only',
+    'استعلام واحد لكل رقم': 'One query per number',
+    'الأرقام المكررة تُدمج وتُربط النتيجة بكل صفوفها': 'Duplicate numbers are merged and the result is linked to all their rows',
+    'مفتاح الوصول للمنصة': 'Platform access key',
+    'الطلبات المتزامنة': 'Concurrent requests',
+    'لا يتجاوز الحد المسموح من الربط الرسمي': 'Never above the official connection limit',
+    'تحديث النتائج الأقدم من': 'Refresh results older than',
+    'ساعة': 'hours',
+    'بدونه لا يُعاد الاستعلام عن رقم له نتيجة محفوظة': 'Otherwise a number with a saved result is not queried again',
+    'بدء الاستعلام': 'Start verification',
+    'متابعة الاستعلام': 'Continue verification',
+    'متبقٍ': 'remaining',
+    'إيقاف مؤقت': 'Pause',
+    'استئناف': 'Resume',
+    'سجل العمليات': 'Activity log',
+    'قفل القاعدة': 'Lock database',
+    'لوحة التحقق': 'Verification dashboard',
+    'محسوبة من النتائج المحفوظة في القاعدة المشفّرة': 'Computed from the results saved in the encrypted database',
+    'إجمالي المراجعين': 'Total visitors',
+    'أرقام هوية فريدة في القاعدة': 'Unique ID numbers in the database',
+    'لديهم تأمين ساري': 'Active insurance',
+    'تأمين منتهي': 'Expired insurance',
+    'لا يوجد تأمين': 'No insurance',
+    'تأمين ساري': 'Active insurance',
+    'استعلامات ناجحة': 'Successful queries',
+    'استعلامات فاشلة': 'Failed queries',
+    'نسبة الإنجاز': 'Completion',
+    'لم يُستعلم عنها بعد': 'not queried yet',
+    'لم يُستعلم بعد': 'Not queried yet',
+    'فشل الاستعلام': 'Query failed',
+    'نتائج التحقق': 'Verification results',
+    'إظهار الأرقام كاملة': 'Show full numbers',
+    'تصدير Excel': 'Export Excel',
+    'ملخص إحصائي بالذكاء الاصطناعي': 'AI statistical summary',
+    'حذف السجلات': 'Delete records',
+    'معاينة المراجعين': 'Visitors preview',
+    'صفاً': 'rows',
+    'رقماً فريداً صالحاً للاستعلام': 'unique valid numbers to query',
+    'اقتراح الأعمدة بالذكاء الاصطناعي': 'Suggest columns with AI',
+    'حفظ القائمة في القاعدة': 'Save list to database',
+    'عمود الاسم': 'Name column',
+    'عمود رقم الهوية / الإقامة': 'ID / iqama column',
+    'عمود رقم الهوية': 'ID column',
+    'الصفوف': 'Rows',
+    'ملاحظات على البيانات': 'Data notes',
+    'صفاً مكرراً لنفس رقم الهوية': 'duplicate rows for the same ID',
+    'يُستعلم عن كل رقم مرة واحدة وتُربط النتيجة بجميع صفوفه': 'each number is queried once and the result linked to all its rows',
+    'صفاً بدون رقم هوية': 'rows without an ID number',
+    'لا يُستعلم عنها': 'not queried',
+    'صفاً برقم غير صالح': 'rows with an invalid number',
+    'ليس': 'not',
+    'أرقام يبدأ بـ': 'digits starting with',
+    'أو': 'or',
+    'رقماً مسجلاً بأكثر من اسم': 'numbers recorded under more than one name',
+    'تُعرض الأسماء كلها للمراجعة': 'all names are shown for review',
+    'رقماً لا يطابق خانة التحقق': 'numbers fail the check digit',
+    'سيُرسل كما هو وقد يعود': 'sent as is and may return',
+    'غير موجود': 'not found',
+    'لم يُعثر على عمود رقم الهوية في': 'No ID column found in',
+    'اختر العمود يدوياً من الجدول': 'choose the column manually in the table',
+    'الاسم': 'Name',
+    'هوية وطنية': 'National ID',
+    'إقامة': 'Iqama',
+    'غير موجود —': 'not present —',
+    'حُفظ': 'Saved',
+    'مراجعاً في القاعدة المشفّرة': 'visitors to the encrypted database',
+    'جديد': 'new',
+    'موجود مسبقاً': 'already present',
+    'تُعرض أول': 'Showing the first',
+    'عمود': 'Column',
+    'طُبّق اقتراح الذكاء الاصطناعي على': 'AI suggestion applied to',
+    'ورقة': 'sheets',
+    'راجع الأعمدة قبل الحفظ': 'review the columns before saving',
+    'جاري قراءة الملف': 'Reading the file',
+    'جاري تحليل عناوين الأعمدة': 'Analysing column headers',
+    'تعذّرت قراءة الملف': 'Could not read the file',
+    'رقم الوثيقة': 'Policy no.',
+    'تاريخ البداية': 'Start date',
+    'تاريخ الانتهاء': 'End date',
+    'الفئة': 'Class',
+    'نتيجة الاستعلام': 'Query result',
+    'تاريخ التحقق': 'Verified at',
+    'التفاصيل': 'Details',
+    'سجل عمليات الاستعلام': 'Verification activity log',
+    'الوقت': 'Time',
+    'العملية': 'Action',
+    'الرقم': 'Number',
+    'النتيجة': 'Result',
+    'العدد': 'Count',
+    'إنشاء القاعدة': 'Database created',
+    'محاولة فتح فاشلة': 'Failed unlock attempt',
+    'رفع ملف': 'File loaded',
+    'حفظ قائمة': 'List saved',
+    'بدء استعلام': 'Run started',
+    'انتهاء استعلام': 'Run finished',
+    'توقف الاستعلام': 'Verification stopped',
+    'استعلام': 'Query',
+    'عرض سجل': 'Record viewed',
+    'لا توجد سجلات مطابقة للتصفية': 'No records match the filter',
+    'اسم المؤمن له': 'Insured name',
+    'رقم الهوية / الإقامة': 'ID / iqama number',
+    'تاريخ بداية التأمين': 'Insurance start date',
+    'تاريخ انتهاء التأمين': 'Insurance end date',
+    'بيانات التغطية': 'Coverage',
+    'الشبكة الطبية': 'Medical network',
+    'غير متوفر في الرد': 'Not in the response',
+    'مصدر الرد': 'Response source',
+    'الصفوف المرتبطة في الملفات': 'Linked rows in the files',
+    'رقم الصف': 'Row no.',
+    'ناجح': 'succeeded',
+    'فاشل': 'failed',
+    'المتبقي تقريباً': 'about',
+    'دقيقة': 'min left',
+    'اكتمل': 'Done',
+    'استعلاماً ناجحاً': 'successful queries',
+    'فاشلاً': 'failed',
+    'عدد المحاولات': 'attempts',
+    'لم يُستعلم عن هذا الرقم بعد': 'This number has not been queried yet',
+    'أدخل مفتاح الوصول للمنصة أولاً': 'Enter the platform access key first',
+    'لا توجد أرقام تحتاج إلى استعلام': 'No numbers need querying',
+    'الربط الرسمي غير مفعّل على الخادم': 'the official connection is not enabled on the server',
+    'مفتاح الوصول للمنصة غير صحيح': 'the platform access key is wrong',
+    'تعذّر الاتصال': 'Connection failed',
+    'خطأ من مصدر المجلس': 'CHI source error',
+    'رفض المصدر الطلب': 'Rejected by the source',
+    'تجاوز حد الطلبات': 'Rate limit reached',
+    'رقم غير صالح': 'Invalid number',
+    'رد غير صالح': 'Invalid response',
+    'تصدير': 'Export',
   },
 };
 
@@ -1788,7 +2083,9 @@ window.I18N_EN = {
       } else if (m.type === 'attributes') {
         const o = origAttr.get(m.target);
         const cur = m.target.getAttribute(m.attributeName);
-        if (o && cur !== null && cur !== (lang === 'en' ? tr(o[m.attributeName] || '') : o[m.attributeName])) { o[m.attributeName] = cur; trAttrs(m.target); }
+        if (cur === null) continue;
+        if (!o) trAttrs(m.target); // attribute added to an element that had none
+        else if (cur !== (lang === 'en' ? tr(o[m.attributeName] || '') : o[m.attributeName])) { o[m.attributeName] = cur; trAttrs(m.target); }
       } else m.addedNodes.forEach(trTree);
     }
   }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
@@ -2273,6 +2570,9 @@ window.I18N_EN = {
     return data;
   }
 
+  // shared with the insurance-verification page (headers and aggregates only — never IDs)
+  window.NspAi = { groq, model: () => aiModel.value, hasKey: () => !!aiKey.value.trim() };
+
   async function loadModels() {
     try {
       const data = await groq('/models');
@@ -2359,27 +2659,29 @@ window.I18N_EN = {
 (function () {
   'use strict';
   const $ = (s, r = document) => r.querySelector(s);
-  const TITLES = { dash: 'لوحة التحكم', upload: 'تحليل ملف جديد', data: 'قاعدة البيانات التفصيلية', ai: 'المساعد الذكي', report: 'التقارير والتصدير' };
+  const TITLES = { dash: 'لوحة التحكم', upload: 'تحليل ملف جديد', data: 'قاعدة البيانات التفصيلية', ai: 'المساعد الذكي', report: 'التقارير والتصدير', chi: 'التحقق من التأمين الصحي' };
+  const FREE = ['upload', 'chi']; // views that do not need an analysed file
   const results = $('#results');
   const navBtns = [...document.querySelectorAll('#nav [data-view]')];
   const fmtN = (n) => Number(n || 0).toLocaleString('ar-SA-u-nu-latn');
 
   function go(view) {
-    if (view !== 'upload' && results.hidden) view = 'upload';
+    if (!FREE.includes(view) && results.hidden) view = 'upload';
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === 'v-' + view));
     navBtns.forEach((b) => { b.classList.toggle('on', b.dataset.view === view); b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'); });
     $('#viewTitle').textContent = TITLES[view];
   }
+  const current = () => (document.querySelector('.view.on') || { id: 'v-upload' }).id.slice(2);
   navBtns.forEach((b) => b.addEventListener('click', () => { go(b.dataset.view); window.scrollTo({ top: 0 }); }));
 
   // results shown / hidden by app.js → enable result views and the report button
   new MutationObserver(() => {
     const has = !results.hidden;
-    navBtns.forEach((b) => { if (b.dataset.view !== 'upload') b.disabled = !has; });
+    navBtns.forEach((b) => { if (!FREE.includes(b.dataset.view)) b.disabled = !has; });
     $('#btnReport').hidden = !has;
     $('#fileChip').hidden = !has;
     $('#navPatients').hidden = !has;
-    if (!has) go('upload');
+    if (!has && !FREE.includes(current())) go('upload');
   }).observe(results, { attributes: true, attributeFilter: ['hidden'] });
 
   document.addEventListener('ui:analysis', (e) => {
@@ -2402,6 +2704,1011 @@ window.I18N_EN = {
   themeBtn.addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true));
 
   window.UIShell = { go };
+})();
+
+</script>
+<script>
+/* CHI Insurance Verification — core logic (browser + Node).
+   Pure functions and the request queue; no network or storage here.
+   Insurance data only ever comes from the official source through the backend (/api/chi/*);
+   this module never creates, guesses or fills in insurance values. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.ChiCore = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  /* ------------------------------ ID numbers ------------------------------ */
+  const DIGIT_MAP = { '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4', '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9',
+    '۰': '0', '۱': '1', '۲': '2', '۳': '3', '۴': '4', '۵': '5', '۶': '6', '۷': '7', '۸': '8', '۹': '9' };
+
+  /** Cell value → digits only (Arabic/Persian digits converted, spaces/dashes removed). '' when nothing usable. */
+  function normalizeId(v) {
+    if (v === null || v === undefined) return '';
+    if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? String(Math.round(v)) : '';
+    const s = String(v).replace(/[٠-٩۰-۹]/g, (c) => DIGIT_MAP[c]).replace(/[\s ‏‎\-–_.]/g, '');
+    return /^\d+$/.test(s) ? s : '';
+  }
+
+  /** Saudi national ID / iqama check-digit (Luhn variant used for 10-digit Saudi IDs). */
+  function checksumOk(id) {
+    let sum = 0;
+    for (let i = 0; i < 10; i++) {
+      const d = id.charCodeAt(i) - 48;
+      if (i % 2 === 0) { const x = d * 2; sum += Math.floor(x / 10) + (x % 10); } else sum += d;
+    }
+    return sum % 10 === 0;
+  }
+
+  /**
+   * Format check only — it does not say whether the person exists or is insured.
+   * kind: 'citizen' (starts with 1) | 'resident' (starts with 2) | null.
+   * ok=false means the number cannot be a Saudi ID/iqama and is not sent for verification.
+   */
+  function validateId(id) {
+    if (!id) return { ok: false, kind: null, reason: 'missing', checksum: false };
+    if (id.length !== 10) return { ok: false, kind: null, reason: 'length', checksum: false };
+    const kind = id[0] === '1' ? 'citizen' : id[0] === '2' ? 'resident' : null;
+    if (!kind) return { ok: false, kind: null, reason: 'prefix', checksum: false };
+    return { ok: true, kind, reason: null, checksum: checksumOk(id) };
+  }
+
+  /** For logs and audit trails: never the full number. */
+  function maskId(id) {
+    const s = String(id || '');
+    return s.length <= 4 ? '****' : '*'.repeat(s.length - 4) + s.slice(-4);
+  }
+
+  /* ------------------------------ roster from a workbook ------------------------------ */
+  const cleanName = (v) => (v === null || v === undefined ? '' : String(v).replace(/\s+/g, ' ').trim());
+
+  /**
+   * Build the list of people to verify from a workbook already read by PatientEngine.readWorkbook.
+   * E = PatientEngine (for header detection). overrides: {[sheetName]: {name: colIndex|-1, id: colIndex|-1}}.
+   * Returns { people, rows, sheets, counts }.
+   * people: one entry per distinct valid ID, with every file row that carried it (no row is dropped).
+   */
+  function buildRoster(book, E, overrides = {}) {
+    const sheets = [], rows = [];
+    for (const s of book.sheets) {
+      const auto = s.headers.length ? E.detectMapping(s.headers) : {};
+      const ov = overrides[s.name] || {};
+      const nameCol = ov.name !== undefined ? ov.name : auto.name ?? -1;
+      const idCol = ov.id !== undefined ? ov.id : auto.idNumber ?? -1;
+      const rep = { name: s.name, hidden: s.hidden, headerRow: s.headerRow, headers: s.headers, nameCol, idCol, rows: 0, note: s.note || '' };
+      if (idCol < 0) { rep.note = rep.note || 'no-id-column'; sheets.push(rep); continue; }
+      for (const g of s.rows) {
+        if (!g.texts.some((t) => t !== '')) continue;
+        const name = nameCol >= 0 ? cleanName(g.texts[nameCol]) : '';
+        const raw = g.texts[idCol] ?? '';
+        const id = normalizeId(g.vals[idCol] ?? raw);
+        const v = validateId(id);
+        rows.push({ sheet: s.name, row: g.r, name, idRaw: raw, id, valid: v.ok, kind: v.kind, reason: v.reason, checksum: v.checksum });
+        rep.rows++;
+      }
+      sheets.push(rep);
+    }
+    const byId = new Map();
+    for (const r of rows) {
+      if (!r.valid) continue;
+      let p = byId.get(r.id);
+      if (!p) { p = { id: r.id, kind: r.kind, checksum: r.checksum, name: r.name, names: [], sources: [] }; byId.set(r.id, p); }
+      if (r.name && !p.names.includes(r.name)) p.names.push(r.name);
+      if (!p.name && r.name) p.name = r.name;
+      p.sources.push({ sheet: r.sheet, row: r.row });
+    }
+    const people = [...byId.values()];
+    const invalid = rows.filter((r) => !r.valid);
+    return {
+      people, rows, sheets,
+      counts: {
+        rows: rows.length, unique: people.length,
+        duplicateRows: rows.filter((r) => r.valid).length - people.length,
+        missingId: invalid.filter((r) => r.reason === 'missing').length,
+        invalidId: invalid.filter((r) => r.reason !== 'missing').length,
+        nameConflicts: people.filter((p) => p.names.length > 1).length,
+        checksumWarnings: people.filter((p) => !p.checksum).length,
+      },
+    };
+  }
+
+  /* ------------------------------ results ------------------------------ */
+  /** Canonical result fields (labels shown in the UI and the export). Values come only from the official response. */
+  const RESULT_FIELDS = [
+    { key: 'memberName', label: 'اسم المؤمن له' },
+    { key: 'idNumber', label: 'رقم الهوية / الإقامة' },
+    { key: 'insurer', label: 'شركة التأمين' },
+    { key: 'policyNumber', label: 'رقم الوثيقة' },
+    { key: 'status', label: 'حالة التأمين' },
+    { key: 'startDate', label: 'تاريخ بداية التأمين' },
+    { key: 'endDate', label: 'تاريخ انتهاء التأمين' },
+    { key: 'class', label: 'فئة التأمين' },
+    { key: 'coverage', label: 'بيانات التغطية' },
+    { key: 'network', label: 'الشبكة الطبية' },
+  ];
+  const OUTCOMES = {
+    active: 'تأمين ساري',
+    expired: 'تأمين منتهي',
+    not_found: 'لا يوجد تأمين',
+    failed: 'فشل الاستعلام',
+    pending: 'لم يُستعلم بعد',
+  };
+
+  /**
+   * Validate and normalise the backend's answer for one ID. The backend contract is:
+   *   { found: boolean, status?: 'active'|'expired'|'inactive'|'unknown', fields?: {canonical keys}, extra?: [{label, value}], source, checkedAt }
+   * Anything else is rejected rather than interpreted.
+   */
+  function normalizeResult(res) {
+    if (!res || typeof res !== 'object' || typeof res.found !== 'boolean') throw new Error('invalid-result');
+    const fields = {};
+    for (const f of RESULT_FIELDS) {
+      const v = res.fields && res.fields[f.key];
+      if (v !== undefined && v !== null && String(v).trim() !== '') fields[f.key] = String(v).trim();
+    }
+    const extra = Array.isArray(res.extra) ? res.extra.filter((x) => x && x.label && x.value !== undefined && x.value !== null && String(x.value).trim() !== '').map((x) => ({ label: String(x.label), value: String(x.value) })) : [];
+    let outcome;
+    if (!res.found) outcome = 'not_found';
+    else if (res.status === 'active') outcome = 'active';
+    else if (res.status === 'expired' || res.status === 'inactive') outcome = 'expired';
+    else outcome = 'active_unknown_status';
+    return { found: res.found, status: res.status || null, fields, extra, source: String(res.source || ''), checkedAt: res.checkedAt || null, outcome };
+  }
+
+  /** Outcome of a stored record, for filters, KPIs and export. */
+  function outcomeOf(rec) {
+    if (!rec) return 'pending';
+    if (rec.result) return rec.result.outcome === 'active_unknown_status' ? 'active' : rec.result.outcome;
+    if (rec.state === 'failed') return 'failed';
+    return 'pending';
+  }
+
+  function stats(records) {
+    const s = { total: records.length, active: 0, expired: 0, not_found: 0, failed: 0, pending: 0, succeeded: 0 };
+    for (const r of records) {
+      const o = outcomeOf(r);
+      s[o] = (s[o] || 0) + 1;
+      if (r.result) s.succeeded++;
+    }
+    s.done = s.succeeded + s.failed;
+    s.completion = s.total ? Math.round((s.succeeded / s.total) * 1000) / 10 : 0;
+    return s;
+  }
+
+  /** Rows for the Excel export (header row first). */
+  function exportRows(records) {
+    const head = ['اسم المراجع', 'رقم الهوية / الإقامة', 'شركة التأمين', 'رقم الوثيقة', 'حالة التأمين', 'تاريخ البداية', 'تاريخ الانتهاء', 'نتيجة الاستعلام', 'تاريخ التحقق'];
+    const body = records.map((r) => {
+      const f = (r.result && r.result.fields) || {};
+      return [r.name || '', r.id, f.insurer || '', f.policyNumber || '', f.status || '', f.startDate || '', f.endDate || '', OUTCOMES[outcomeOf(r)], r.checkedAt || ''];
+    });
+    return [head, ...body];
+  }
+
+  /* ------------------------------ request queue ------------------------------ */
+  /** Error carrying how the queue should react. */
+  class VerifyError extends Error {
+    constructor(message, { code = 'error', retryable = false, fatal = false, retryAfterMs = 0, status = 0 } = {}) {
+      super(message); this.code = code; this.retryable = retryable; this.fatal = fatal; this.retryAfterMs = retryAfterMs; this.status = status;
+    }
+  }
+
+  /**
+   * Ordered processing with a concurrency cap, a minimum gap between request starts, retries with
+   * exponential back-off (honouring Retry-After), pause/resume, and a fatal stop (e.g. not configured / unauthorised).
+   * worker(item, {attempt}) → Promise<result>. Items are {key, ...}; a key is processed once per queue.
+   * Hooks: onStart(item, attempt), onDone(item, result), onFail(item, err, willRetry), onIdle(summary), onFatal(err).
+   */
+  class VerifyQueue {
+    constructor(opts) {
+      this.worker = opts.worker;
+      this.concurrency = Math.max(1, opts.concurrency || 2);
+      this.minIntervalMs = Math.max(0, opts.minIntervalMs ?? 500);
+      this.maxAttempts = Math.max(1, opts.maxAttempts || 3);
+      this.baseDelayMs = opts.baseDelayMs ?? 2000;
+      this.maxDelayMs = opts.maxDelayMs ?? 30000;
+      this.hooks = opts.hooks || {};
+      this.sleep = opts.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
+      this.now = opts.now || (() => Date.now());
+      this.random = opts.random || Math.random;
+      this.waiting = []; this.seen = new Set(); this.running = 0; this.lastStart = -Infinity;
+      this.paused = true; this.stopped = false; this.fatalError = null; this._idle = null;
+    }
+    add(items) {
+      for (const it of items) { if (this.seen.has(it.key)) continue; this.seen.add(it.key); this.waiting.push({ item: it, attempt: 0, notBefore: 0 }); }
+      this._pump();
+    }
+    start() { this.paused = false; this.stopped = false; this.fatalError = null; this._pump(); return this.whenIdle(); }
+    pause() { this.paused = true; }
+    stop() { this.stopped = true; this.paused = true; this.waiting = []; }
+    get pending() { return this.waiting.length + this.running; }
+    whenIdle() {
+      if (!this.pending) return Promise.resolve();
+      if (!this._idle) { let res; const p = new Promise((r) => { res = r; }); this._idle = { p, res }; }
+      return this._idle.p;
+    }
+    _settleIdle() { if (!this.pending && this._idle) { const r = this._idle.res; this._idle = null; if (this.hooks.onIdle) this.hooks.onIdle(); r(); } }
+    _pump() {
+      if (this.paused || this.stopped) return;
+      while (this.running < this.concurrency && this.waiting.length) {
+        const now = this.now();
+        const idx = this.waiting.findIndex((w) => w.notBefore <= now);
+        if (idx < 0) { const next = Math.min(...this.waiting.map((w) => w.notBefore)); this._wake(next - now); return; }
+        const gap = this.lastStart + this.minIntervalMs - now;
+        if (gap > 0) { this._wake(gap); return; }
+        const job = this.waiting.splice(idx, 1)[0];
+        this.lastStart = now;
+        this._run(job);
+      }
+      this._settleIdle();
+    }
+    _wake(ms) {
+      if (this._timer) return;
+      this._timer = true;
+      this.sleep(Math.max(0, ms)).then(() => { this._timer = false; this._pump(); });
+    }
+    async _run(job) {
+      this.running++;
+      job.attempt++;
+      if (this.hooks.onStart) this.hooks.onStart(job.item, job.attempt);
+      try {
+        const res = await this.worker(job.item, { attempt: job.attempt });
+        if (this.hooks.onDone) await this.hooks.onDone(job.item, res);
+      } catch (err) {
+        const e = err instanceof VerifyError ? err : new VerifyError(err && err.message ? err.message : String(err), { code: 'network', retryable: true });
+        if (e.fatal) {
+          this.fatalError = e; this.paused = true;
+          this.waiting.unshift({ item: job.item, attempt: job.attempt - 1, notBefore: 0 }); // not consumed: resumable later
+          if (this.hooks.onFatal) this.hooks.onFatal(e);
+        } else {
+          const willRetry = e.retryable && job.attempt < this.maxAttempts && !this.stopped;
+          if (willRetry) {
+            const backoff = Math.min(this.maxDelayMs, this.baseDelayMs * 2 ** (job.attempt - 1));
+            const delay = Math.max(e.retryAfterMs || 0, backoff * (0.8 + this.random() * 0.4));
+            this.waiting.push({ item: job.item, attempt: job.attempt, notBefore: this.now() + delay });
+          }
+          if (this.hooks.onFail) await this.hooks.onFail(job.item, e, willRetry);
+        }
+      } finally {
+        this.running--;
+        if (this.fatalError && !this.running && this._idle) { const r = this._idle.res; this._idle = null; r(); }
+        this._pump();
+      }
+    }
+  }
+
+  /** HTTP response of the backend → VerifyError policy (used by the browser worker). */
+  function errorFromResponse(status, body, retryAfterHeader) {
+    const code = (body && body.code) || 'http_' + status;
+    const msg = (body && body.message) || 'HTTP ' + status;
+    if (status === 503 && code === 'CHI_NOT_CONFIGURED') return new VerifyError(msg, { code, fatal: true, status });
+    if (status === 401 || status === 403) return new VerifyError(msg, { code: code || 'unauthorized', fatal: true, status });
+    if (status === 429) return new VerifyError(msg, { code: 'rate_limited', retryable: true, status, retryAfterMs: (Number(retryAfterHeader) || 5) * 1000 });
+    if (status >= 500 || status === 408) return new VerifyError(msg, { code, retryable: true, status });
+    return new VerifyError(msg, { code, retryable: false, status });
+  }
+
+  return { normalizeId, validateId, checksumOk, maskId, buildRoster, RESULT_FIELDS, OUTCOMES, normalizeResult, outcomeOf, stats, exportRows, VerifyQueue, VerifyError, errorFromResponse };
+});
+
+</script>
+<script>
+/* CHI verification — encrypted local database (IndexedDB + Web Crypto).
+   Every record (name, ID, insurance result) is encrypted with AES-GCM-256; the key is derived from a passphrase
+   with PBKDF2-SHA-256 and lives in memory only while the store is unlocked. Records are looked up by
+   SHA-256(salt + ID), so the stored keys do not reveal ID numbers. The audit log keeps masked IDs only. */
+(function () {
+  'use strict';
+  const DB_NAME = 'nsp-chi', DB_VER = 1, ITER = 210000, AUTO_LOCK_MS = 15 * 60 * 1000;
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  let db = null, key = null, salt = null, lockTimer = null;
+  const listeners = new Set();
+
+  const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const done = (tx) => new Promise((res, rej) => { tx.oncomplete = () => res(); tx.onerror = tx.onabort = () => rej(tx.error); });
+  const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+  const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+  async function open() {
+    if (db) return db;
+    db = await new Promise((res, rej) => {
+      const r = indexedDB.open(DB_NAME, DB_VER);
+      r.onupgradeneeded = () => {
+        const d = r.result;
+        d.createObjectStore('meta');
+        d.createObjectStore('records', { keyPath: 'k' });
+        d.createObjectStore('audit', { keyPath: 'n', autoIncrement: true });
+      };
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    return db;
+  }
+  async function meta(k, v) {
+    const d = await open();
+    const tx = d.transaction('meta', v === undefined ? 'readonly' : 'readwrite');
+    if (v === undefined) return req(tx.objectStore('meta').get(k));
+    tx.objectStore('meta').put(v, k); return done(tx);
+  }
+
+  async function derive(pass, saltBytes) {
+    const base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: saltBytes, iterations: ITER, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  async function seal(obj) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(obj)));
+    return { iv: b64(iv), ct: b64(ct) };
+  }
+  async function unseal(box) {
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv) }, key, unb64(box.ct));
+    return JSON.parse(dec.decode(pt));
+  }
+  const recKey = async (id) => hex(await crypto.subtle.digest('SHA-256', enc.encode(b64(salt) + '|' + id)));
+
+  function touch() {
+    clearTimeout(lockTimer);
+    if (key) lockTimer = setTimeout(() => lock('timeout'), AUTO_LOCK_MS);
+  }
+  function emit(state) { listeners.forEach((f) => f(state)); }
+  function need() { if (!key) throw new Error('locked'); touch(); }
+
+  /* ---------------- access ---------------- */
+  async function exists() { return !!(await meta('verifier')); }
+
+  async function create(pass) {
+    if (!pass || pass.length < 8) throw new Error('weak-passphrase');
+    if (await exists()) throw new Error('exists');
+    salt = crypto.getRandomValues(new Uint8Array(16));
+    key = await derive(pass, salt);
+    await meta('salt', b64(salt));
+    await meta('verifier', await seal({ ok: 'nsp-chi', created: new Date().toISOString() }));
+    touch(); emit('unlocked');
+    await audit('store.create');
+  }
+
+  async function unlock(pass) {
+    const s = await meta('salt'), v = await meta('verifier');
+    if (!s || !v) throw new Error('missing');
+    const saltBytes = unb64(s);
+    const k = await derive(pass, saltBytes);
+    try {
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(v.iv) }, k, unb64(v.ct));
+      if (JSON.parse(dec.decode(pt)).ok !== 'nsp-chi') throw new Error('bad');
+    } catch (e) {
+      await audit('store.unlock_failed');
+      throw new Error('wrong-passphrase');
+    }
+    salt = saltBytes; key = k; touch(); emit('unlocked');
+    await audit('store.unlock');
+  }
+
+  function lock(reason) {
+    if (!key) return;
+    key = null; salt = null; clearTimeout(lockTimer);
+    emit(reason === 'timeout' ? 'timeout' : 'locked');
+  }
+
+  /** Deletes every record, the audit log and the key material. */
+  async function wipe() {
+    const d = await open();
+    const tx = d.transaction(['meta', 'records', 'audit'], 'readwrite');
+    ['meta', 'records', 'audit'].forEach((s) => tx.objectStore(s).clear());
+    await done(tx);
+    key = null; salt = null; clearTimeout(lockTimer); emit('wiped');
+  }
+
+  /* ---------------- records ---------------- */
+  async function put(rec) {
+    need();
+    const k = await recKey(rec.id);
+    const box = await seal(rec);
+    const d = await open();
+    const tx = d.transaction('records', 'readwrite');
+    tx.objectStore('records').put({ k, ...box });
+    return done(tx);
+  }
+  async function putMany(recs) {
+    need();
+    const rows = [];
+    for (const r of recs) rows.push({ k: await recKey(r.id), ...(await seal(r)) });
+    const d = await open();
+    const tx = d.transaction('records', 'readwrite');
+    rows.forEach((r) => tx.objectStore('records').put(r));
+    return done(tx);
+  }
+  async function get(id) {
+    need();
+    const d = await open();
+    const box = await req(d.transaction('records').objectStore('records').get(await recKey(id)));
+    return box ? unseal(box) : null;
+  }
+  async function all() {
+    need();
+    const d = await open();
+    const boxes = await req(d.transaction('records').objectStore('records').getAll());
+    const out = [];
+    for (const b of boxes) out.push(await unseal(b));
+    return out;
+  }
+  async function clearRecords() {
+    need();
+    const d = await open();
+    const tx = d.transaction('records', 'readwrite');
+    tx.objectStore('records').clear();
+    await done(tx);
+    await audit('records.clear');
+  }
+
+  /* ---------------- audit log (masked IDs, no names, no results) ---------------- */
+  async function audit(action, data = {}) {
+    const entry = { t: new Date().toISOString(), action };
+    if (data.idMasked) entry.id = data.idMasked;
+    if (data.outcome) entry.outcome = data.outcome;
+    if (data.count !== undefined) entry.count = data.count;
+    if (data.code) entry.code = data.code;
+    if (data.file) entry.file = data.file;
+    const d = await open();
+    const tx = d.transaction('audit', 'readwrite');
+    tx.objectStore('audit').add(entry);
+    return done(tx);
+  }
+  async function auditLog(limit = 500) {
+    need();
+    const d = await open();
+    const rows = await req(d.transaction('audit').objectStore('audit').getAll());
+    return rows.slice(-limit).reverse();
+  }
+
+  window.ChiStore = {
+    exists, create, unlock, lock, wipe, put, putMany, get, all, clearRecords, audit, auditLog,
+    get unlocked() { return !!key; },
+    onChange: (f) => listeners.add(f),
+    touch,
+  };
+})();
+
+</script>
+<script>
+/* «التحقق من التأمين الصحي» page: roster upload, encrypted storage, queued verification through the
+   platform backend (/api/chi/*), dashboard, filters and Excel export.
+   Insurance values are shown only as received from the official source; nothing is generated or inferred. */
+(function () {
+  'use strict';
+  const C = window.ChiCore, S = window.ChiStore, E = window.PatientEngine;
+  const $ = (s, r = document) => r.querySelector(s);
+  const t = (s) => (window.I18N ? window.I18N.t(s) : s);
+  const fmtN = (n) => Number(n || 0).toLocaleString('ar-SA-u-nu-latn');
+  const fmtDT = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString('en-GB', { hour12: false }).replace(',', ''); };
+  function el(tag, attrs = {}, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+      else if (k === 'class') n.className = v;
+      else n.setAttribute(k, v === true ? '' : v);
+    }
+    for (const k of kids.flat()) if (k !== undefined && k !== null && k !== false) n.append(k.nodeType ? k : String(k));
+    return n;
+  }
+  const keep = (n) => { n.setAttribute('data-keep', ''); return n; };
+  const icon = (id) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'i sm'); const u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', '#' + id); s.append(u); return s; };
+  const API = 'api/chi/';
+  const ERR = { network: 'تعذّر الاتصال', UPSTREAM_ERROR: 'خطأ من مصدر المجلس', UPSTREAM_REJECTED: 'رفض المصدر الطلب', rate_limited: 'تجاوز حد الطلبات', INVALID_ID: 'رقم غير صالح', 'invalid-result': 'رد غير صالح' };
+  const errLabel = (c) => ERR[c] || c;
+  const SS_KEY = 'nsp-chi-access'; // platform access key: this tab only (sessionStorage), never localStorage
+
+  const st = {
+    server: null,            // /api/chi/status answer, or {configured:false, offline:true}
+    records: [],             // decrypted records (memory only while unlocked)
+    roster: null, book: null, fileName: '', overrides: {},
+    queue: null, run: null,  // run = {total, done, failed, startedAt}
+    filter: 'all', q: '', page: 0, showIds: false,
+  };
+  const byId = () => new Map(st.records.map((r) => [r.id, r]));
+
+  /* ============================== server status ============================== */
+  async function loadStatus() {
+    const box = $('#chiConn');
+    try {
+      if (location.protocol === 'file:') throw new Error('no server'); // single-file copy: there is no backend
+      const r = await fetch(API + 'status', { cache: 'no-store' });
+      if (!r.ok) throw new Error('http ' + r.status);
+      st.server = await r.json();
+    } catch (e) {
+      st.server = { configured: false, offline: true };
+    }
+    const s = st.server;
+    let cls, title, text;
+    if (s.configured) {
+      cls = 'ok'; title = 'الربط مع مجلس الضمان الصحي مفعّل';
+      text = `مزوّد الربط: ${s.provider} — حد الطلبات المتزامنة ${fmtN(s.limits.concurrency)}، وفاصل ${fmtN(s.limits.minIntervalMs)} ملّي ثانية بين الطلبات.`;
+    } else if (s.offline) {
+      cls = 'off'; title = 'الاستعلام غير متاح: خادم المنصة غير متصل';
+      text = 'هذه النسخة تعمل بدون خادم (ملف محلي أو بدون اتصال). الاستعلام يتم فقط عبر خادم المنصة بعد تفعيل الربط الرسمي. يمكنك رفع الملف وتجهيز القائمة وحفظها مشفّرة الآن.';
+    } else {
+      cls = 'off'; title = 'الاستعلام غير متاح حتى تفعيل الربط الرسمي';
+      text = (s.message || '') + ' يمكنك رفع الملف وتجهيز القائمة وحفظها مشفّرة الآن، وسيبدأ الاستعلام عند تفعيل الاتصال.';
+    }
+    box.className = 'chi-conn ' + cls;
+    box.replaceChildren(el('span', { class: 'chi-conn-ic' }, icon(cls === 'ok' ? 'i-check' : 'i-info')), el('div', {}, el('b', {}, title), el('p', {}, text)));
+    $('#chiAccessRow').hidden = !s.configured;
+    updateControls();
+  }
+
+  /* ============================== lock / unlock ============================== */
+  async function renderLock() {
+    const has = await S.exists();
+    const card = $('#chiLock');
+    const pass = el('input', { type: 'password', id: 'chiPass', autocomplete: has ? 'current-password' : 'new-password', placeholder: 'كلمة مرور القاعدة المشفّرة', minlength: '8', required: true });
+    const pass2 = has ? null : el('input', { type: 'password', id: 'chiPass2', autocomplete: 'new-password', placeholder: 'أعد كتابة كلمة المرور', minlength: '8', required: true });
+    const msg = el('div', { class: 'status', role: 'status', 'aria-live': 'polite' });
+    const form = el('form', { class: 'chi-lock-form', onsubmit: async (e) => {
+      e.preventDefault(); msg.className = 'status'; msg.textContent = '...';
+      try {
+        if (has) await S.unlock(pass.value);
+        else {
+          if (pass.value.length < 8) throw new Error('weak-passphrase');
+          if (pass.value !== pass2.value) throw new Error('mismatch');
+          await S.create(pass.value);
+        }
+        msg.textContent = '';
+      } catch (err) {
+        msg.className = 'status err';
+        msg.textContent = { 'wrong-passphrase': 'كلمة المرور غير صحيحة.', 'weak-passphrase': 'كلمة المرور يجب ألا تقل عن 8 أحرف.', mismatch: 'كلمتا المرور غير متطابقتين.' }[err.message] || 'تعذّر فتح القاعدة: ' + err.message;
+      }
+    } },
+    el('div', { class: 'chi-lock-fields' }, pass, pass2, el('button', { class: 'btn primary', type: 'submit' }, icon('i-lock'), el('span', {}, has ? 'فتح القاعدة' : 'إنشاء قاعدة مشفّرة'))), msg);
+    card.replaceChildren(
+      el('div', { class: 'chi-lock-h' }, el('span', { class: 'kpi-ic' }, icon('i-lock')), el('div', {},
+        el('h3', {}, has ? 'القاعدة المشفّرة مقفلة' : 'إنشاء قاعدة بيانات مشفّرة للتحقق'),
+        el('p', { class: 'muted' }, has
+          ? 'أدخل كلمة المرور لعرض بيانات المراجعين ونتائج التحقق. لا تُعرض أي بيانات قبل فتح القاعدة، وتُقفل تلقائياً بعد 15 دقيقة دون استخدام.'
+          : 'تُحفظ أسماء المراجعين وأرقام هوياتهم ونتائج التحقق على هذا الجهاز مشفّرة (AES-256). كلمة المرور لا تُحفظ في أي مكان ولا يمكن استعادتها.'))),
+      form);
+    setTimeout(() => pass.focus(), 0);
+  }
+
+  async function onStoreChange(state) {
+    const open = state === 'unlocked';
+    $('#chiLock').hidden = open;
+    $('#chiBody').hidden = !open;
+    if (open) {
+      st.records = await S.all();
+      renderAll();
+    } else {
+      if (st.queue) { st.queue.stop(); st.queue = null; st.run = null; }
+      st.records = []; st.roster = null; st.book = null;
+      $('#chiTable').replaceChildren(); $('#chiRoster').replaceChildren();
+      renderLock();
+      if (state === 'timeout') $('#chiLock').prepend(el('div', { class: 'warn' }, 'أُقفلت القاعدة تلقائياً لعدم الاستخدام.'));
+    }
+  }
+
+  /* ============================== roster upload ============================== */
+  async function onFile(file) {
+    const status = $('#chiStatus');
+    status.className = 'status'; status.textContent = 'جاري قراءة الملف...';
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array', cellDates: true, dense: false });
+      st.book = E.readWorkbook(XLSX, wb);
+      st.fileName = file.name; st.overrides = {};
+      buildRoster();
+      status.textContent = '';
+      await S.audit('file.load', { file: file.name.replace(/\.[^.]+$/, '').slice(0, 60), count: st.roster.counts.rows });
+    } catch (e) {
+      status.className = 'status err';
+      status.textContent = 'تعذّرت قراءة الملف: ' + (e.message || e);
+    }
+  }
+
+  function buildRoster() {
+    st.roster = C.buildRoster(st.book, E, st.overrides);
+    renderRoster();
+  }
+
+  function colSelect(sheet, which, current) {
+    const s = el('select', { 'aria-label': which === 'id' ? 'عمود رقم الهوية' : 'عمود الاسم', onchange: () => {
+      st.overrides[sheet.name] = { ...(st.overrides[sheet.name] || {}), [which]: Number(s.value) };
+      buildRoster();
+    } }, el('option', { value: '-1' }, '— غير موجود —'), sheet.headers.map((h, i) => keep(el('option', { value: String(i) }, h || `(عمود ${i + 1})`))));
+    s.value = String(current);
+    return s;
+  }
+
+  function renderRoster() {
+    const R = st.roster, box = $('#chiRoster');
+    const c = R.counts;
+    const issues = [];
+    if (c.duplicateRows) issues.push(`${fmtN(c.duplicateRows)} صفاً مكرراً لنفس رقم الهوية — يُستعلم عن كل رقم مرة واحدة وتُربط النتيجة بجميع صفوفه.`);
+    if (c.missingId) issues.push(`${fmtN(c.missingId)} صفاً بدون رقم هوية — لا يُستعلم عنها.`);
+    if (c.invalidId) issues.push(`${fmtN(c.invalidId)} صفاً برقم غير صالح (ليس 10 أرقام يبدأ بـ 1 أو 2) — لا يُستعلم عنها.`);
+    if (c.nameConflicts) issues.push(`${fmtN(c.nameConflicts)} رقماً مسجلاً بأكثر من اسم — تُعرض الأسماء كلها للمراجعة.`);
+    if (c.checksumWarnings) issues.push(`${fmtN(c.checksumWarnings)} رقماً لا يطابق خانة التحقق — سيُرسل كما هو وقد يعود «غير موجود».`);
+    const noId = R.sheets.filter((s) => s.idCol < 0 && s.headers.length);
+    const sheetsTbl = el('div', { class: 'tscroll' }, el('table', { class: 'dt' },
+      el('thead', {}, el('tr', {}, ['الورقة', 'صف العناوين', 'عمود الاسم', 'عمود رقم الهوية / الإقامة', 'الصفوف'].map((h) => el('th', {}, h)))),
+      el('tbody', {}, R.sheets.map((s) => el('tr', {},
+        el('td', {}, keep(el('bdi', {}, s.name)), s.hidden ? ' (مخفية)' : ''),
+        el('td', { class: 'num' }, s.headerRow ?? '—'),
+        el('td', {}, s.headers.length ? colSelect(s, 'name', s.nameCol) : '—'),
+        el('td', {}, s.headers.length ? colSelect(s, 'id', s.idCol) : '—'),
+        el('td', { class: 'num' }, fmtN(s.rows)))))));
+    const prev = R.people.slice(0, 200);
+    const prevTbl = el('div', { class: 'tscroll chi-prev' }, el('table', { class: 'dt' },
+      el('thead', {}, el('tr', {}, ['#', 'الاسم', 'رقم الهوية / الإقامة', 'النوع', 'عدد الصفوف'].map((h) => el('th', {}, h)))),
+      el('tbody', {}, prev.map((p, i) => el('tr', {},
+        el('td', { class: 'num' }, i + 1),
+        el('td', {}, keep(el('bdi', {}, p.names.join(' / ') || '—'))),
+        el('td', { class: 'num' }, keep(el('bdi', {}, st.showIds ? p.id : C.maskId(p.id)))),
+        el('td', {}, p.kind === 'citizen' ? 'هوية وطنية' : 'إقامة'),
+        el('td', { class: 'num' }, fmtN(p.sources.length)))))));
+    box.replaceChildren(
+      el('div', { class: 'chi-roster-h' },
+        el('div', {}, el('h3', {}, 'معاينة المراجعين'), el('p', { class: 'muted' }, keep(el('bdi', {}, st.fileName)), ` — ${fmtN(c.rows)} صفاً، ${fmtN(c.unique)} رقماً فريداً صالحاً للاستعلام`)),
+        el('div', { class: 'chi-roster-act' },
+          el('button', { class: 'btn', type: 'button', id: 'chiAiCols', onclick: aiColumns, title: 'يُرسل عناوين الأعمدة فقط — لا تُرسل أي أسماء أو أرقام' }, icon('i-spark'), el('span', {}, 'اقتراح الأعمدة بالذكاء الاصطناعي')),
+          el('button', { class: 'btn primary', type: 'button', id: 'chiAdd', disabled: !R.people.length || undefined, onclick: addRoster }, icon('i-plus'), el('span', {}, 'حفظ القائمة في القاعدة')))),
+      noId.length ? el('div', { class: 'warn' }, el('strong', {}, icon('i-alert'), 'لم يُعثر على عمود رقم الهوية في: '), noId.map((s, i) => [i ? '، ' : '', keep(el('bdi', {}, s.name))]), ' — اختر العمود يدوياً من الجدول.') : '',
+      sheetsTbl,
+      issues.length ? el('div', { class: 'warn' }, el('strong', {}, icon('i-alert'), 'ملاحظات على البيانات'), el('ul', {}, issues.map((x) => el('li', {}, x)))) : '',
+      prevTbl,
+      R.people.length > prev.length ? el('p', { class: 'muted' }, `تُعرض أول ${fmtN(prev.length)} من ${fmtN(R.people.length)}.`) : '');
+  }
+
+  /** Groq suggests the name/ID columns from header text only (no cell values, no IDs). */
+  async function aiColumns() {
+    const btn = $('#chiAiCols'), status = $('#chiStatus');
+    if (!window.NspAi || !window.NspAi.hasKey()) { status.className = 'status err'; status.textContent = 'أدخل مفتاح Groq من صفحة «المساعد الذكي» ← إعدادات الاتصال أولاً.'; return; }
+    btn.disabled = true; status.className = 'status'; status.textContent = 'جاري تحليل عناوين الأعمدة...';
+    try {
+      const sheets = st.book.sheets.filter((s) => s.headers.length).map((s) => ({ sheet: s.name, headers: s.headers.map((h, i) => ({ i, h })) }));
+      const body = {
+        model: window.NspAi.model(), temperature: 0, response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: 'You map spreadsheet column headers (Arabic or English) to fields. For each sheet return the index of the column holding the person name and the index of the column holding the Saudi national ID / iqama / residence number. Use -1 when absent. Answer JSON only: {"sheets":[{"sheet":"...","name":-1,"id":-1}]}.' },
+          { role: 'user', content: JSON.stringify(sheets) },
+        ],
+      };
+      const data = await window.NspAi.groq('/chat/completions', body);
+      const ans = JSON.parse(data.choices[0].message.content);
+      let n = 0;
+      for (const a of ans.sheets || []) {
+        const sh = st.book.sheets.find((s) => s.name === a.sheet);
+        if (!sh) continue;
+        const ok = (i) => Number.isInteger(i) && i >= -1 && i < sh.headers.length;
+        if (ok(a.name) && ok(a.id)) { st.overrides[sh.name] = { name: a.name, id: a.id }; n++; }
+      }
+      buildRoster();
+      status.textContent = `طُبّق اقتراح الذكاء الاصطناعي على ${fmtN(n)} ورقة — راجع الأعمدة قبل الحفظ.`;
+    } catch (e) {
+      status.className = 'status err'; status.textContent = e.message || String(e);
+    } finally { const b = $('#chiAiCols'); if (b) b.disabled = false; }
+  }
+
+  /** Merge the roster into the encrypted store: existing results are kept, new people start as pending. */
+  async function addRoster() {
+    const map = byId(), now = new Date().toISOString(), changed = [];
+    let added = 0;
+    for (const p of st.roster.people) {
+      const old = map.get(p.id);
+      const sources = p.sources.map((s) => ({ file: st.fileName, sheet: s.sheet, row: s.row }));
+      if (old) {
+        const names = [...new Set([...(old.names || []), ...p.names])];
+        const srcKey = (s) => s.file + '|' + s.sheet + '|' + s.row;
+        const seen = new Set((old.sources || []).map(srcKey));
+        const rec = { ...old, names, name: old.name || p.name, sources: [...(old.sources || []), ...sources.filter((s) => !seen.has(srcKey(s)))] };
+        map.set(p.id, rec); changed.push(rec);
+      } else {
+        const rec = { id: p.id, kind: p.kind, checksum: p.checksum, name: p.name, names: p.names, sources, addedAt: now, state: 'pending', attempts: 0, result: null, checkedAt: null, lastError: null };
+        map.set(p.id, rec); changed.push(rec); added++;
+      }
+    }
+    await S.putMany(changed);
+    st.records = [...map.values()];
+    await S.audit('roster.save', { count: changed.length });
+    $('#chiStatus').className = 'status';
+    $('#chiStatus').textContent = `حُفظ ${fmtN(changed.length)} مراجعاً في القاعدة المشفّرة (${fmtN(added)} جديد، ${fmtN(changed.length - added)} موجود مسبقاً).`;
+    st.roster = null; $('#chiRoster').replaceChildren(); $('#chiFile').value = '';
+    renderAll();
+  }
+
+  /* ============================== verification queue ============================== */
+  const accessKey = () => { try { return sessionStorage.getItem(SS_KEY) || ''; } catch (e) { return ''; } };
+
+  async function verifyOne(item) {
+    let r;
+    try {
+      r = await fetch(API + 'verify', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'x-platform-key': accessKey() }, body: JSON.stringify({ idNumber: item.key }) });
+    } catch (e) {
+      throw new C.VerifyError('network', { code: 'network', retryable: true });
+    }
+    let body = null; try { body = await r.json(); } catch (e) { /* not json */ }
+    if (!r.ok) throw C.errorFromResponse(r.status, body, r.headers.get('retry-after'));
+    try { return C.normalizeResult(body); } // anything that is not a well-formed official answer is a failure
+    catch (e) { throw new C.VerifyError('invalid-result', { code: 'invalid-result', retryable: false }); }
+  }
+
+  function eligible(rec, refreshOld) {
+    const o = C.outcomeOf(rec);
+    if (o === 'pending' || o === 'failed') return true;
+    if (!refreshOld) return false;
+    const age = Date.now() - new Date(rec.checkedAt || 0).getTime();
+    return age > Number($('#chiCacheH').value || 24) * 3600 * 1000;
+  }
+
+  async function startRun() {
+    setRunMsg('', false);
+    if (!st.server || !st.server.configured) { await loadStatus(); if (!st.server.configured) return; }
+    if (!accessKey()) { $('#chiAccess').focus(); setRunMsg('أدخل مفتاح الوصول للمنصة أولاً.', true); return; }
+    const refresh = $('#chiRefresh').checked;
+    const todo = st.records.filter((r) => eligible(r, refresh));
+    if (!todo.length) { setRunMsg('لا توجد أرقام تحتاج إلى استعلام.', false); return; }
+    const map = byId();
+    const lim = st.server.limits || {};
+    st.run = { total: todo.length, done: 0, ok: 0, failed: 0, startedAt: Date.now() };
+    st.queue = new C.VerifyQueue({
+      concurrency: Math.min(Number($('#chiConc').value) || 1, lim.concurrency || 1),
+      minIntervalMs: lim.minIntervalMs ?? 1000,
+      maxAttempts: 3,
+      worker: verifyOne,
+      hooks: {
+        onStart: (item) => { const r = map.get(item.key); if (r) r.state = 'running'; },
+        onDone: async (item, res) => {
+          const r = map.get(item.key);
+          Object.assign(r, { result: res, state: 'done', checkedAt: res.checkedAt || new Date().toISOString(), lastError: null, attempts: (r.attempts || 0) + 1 });
+          await S.put(r);
+          await S.audit('verify', { idMasked: C.maskId(r.id), outcome: C.outcomeOf(r) });
+          st.run.done++; st.run.ok++; tick();
+        },
+        onFail: async (item, err, willRetry) => {
+          const r = map.get(item.key);
+          Object.assign(r, { state: willRetry ? 'retrying' : 'failed', lastError: err.code, attempts: (r.attempts || 0) + 1, lastTriedAt: new Date().toISOString() });
+          await S.put(r);
+          if (!willRetry) { await S.audit('verify', { idMasked: C.maskId(r.id), outcome: 'failed', code: err.code }); st.run.done++; st.run.failed++; }
+          tick();
+        },
+        onFatal: (err) => {
+          const m = err.code === 'CHI_NOT_CONFIGURED' ? 'توقف الاستعلام: الربط الرسمي غير مفعّل على الخادم.'
+            : err.status === 401 ? 'توقف الاستعلام: مفتاح الوصول للمنصة غير صحيح.'
+            : 'توقف الاستعلام: ' + err.message;
+          S.audit('run.stopped', { code: err.code });
+          setRunMsg(m, true); updateControls();
+          if (err.code === 'CHI_NOT_CONFIGURED') loadStatus();
+        },
+      },
+    });
+    st.queue.add(todo.map((r) => ({ key: r.id })));
+    await S.audit('run.start', { count: todo.length });
+    setRunMsg('', false); updateControls(); tick();
+    await st.queue.start();
+    if (st.queue && !st.queue.fatalError && !st.queue.paused) {
+      await S.audit('run.end', { count: st.run.ok });
+      setRunMsg(`اكتمل: ${fmtN(st.run.ok)} استعلاماً ناجحاً، ${fmtN(st.run.failed)} فاشلاً.`, false);
+      st.queue = null;
+    }
+    updateControls(); renderAll();
+  }
+
+  function pauseRun() { if (st.queue) { st.queue.pause(); setRunMsg('أُوقف الاستعلام مؤقتاً — الطلبات الجارية تكتمل ثم يتوقف.', false); updateControls(); } }
+  function resumeRun() { if (st.queue) { setRunMsg('', false); st.queue.start(); updateControls(); } }
+
+  // network loss → pause; back online → continue where it stopped (pending items stay saved as pending)
+  window.addEventListener('offline', () => { if (st.queue && !st.queue.paused) { st.queue.pause(); st.autoPaused = true; setRunMsg('انقطع الاتصال — سيُستأنف الاستعلام تلقائياً عند عودته.', true); updateControls(); } });
+  window.addEventListener('online', () => { if (st.queue && st.autoPaused) { st.autoPaused = false; resumeRun(); } });
+
+  function setRunMsg(m, err) { const s = $('#chiRunMsg'); s.className = 'status' + (err ? ' err' : ''); s.textContent = m; }
+
+  let tickT = 0;
+  function tick() {
+    const now = Date.now();
+    if (now - tickT < 250) { clearTimeout(tick.t); tick.t = setTimeout(tick, 260); return; }
+    tickT = now;
+    renderProgress(); renderKpis();
+    if (st.run && (st.run.done % 25 === 0 || st.queue === null)) renderTable();
+  }
+
+  function renderProgress() {
+    const p = $('#chiProgress');
+    if (!st.run) { p.hidden = true; return; }
+    p.hidden = false;
+    const pct = st.run.total ? Math.round((st.run.done / st.run.total) * 100) : 0;
+    const el2 = (Date.now() - st.run.startedAt) / 1000;
+    const eta = st.run.done ? Math.round((el2 / st.run.done) * (st.run.total - st.run.done)) : null;
+    $('#chiBar').style.width = pct + '%';
+    $('#chiBar').parentElement.setAttribute('aria-valuenow', String(pct));
+    $('#chiProgTxt').textContent = `${fmtN(st.run.done)} / ${fmtN(st.run.total)} (${pct}%) — ناجح ${fmtN(st.run.ok)} · فاشل ${fmtN(st.run.failed)}` + (eta !== null && st.run.done < st.run.total ? ` — المتبقي تقريباً ${fmtN(Math.max(1, Math.ceil(eta / 60)))} دقيقة` : '');
+  }
+
+  function updateControls() {
+    const running = !!(st.queue && !st.queue.paused);
+    const paused = !!(st.queue && st.queue.paused && st.queue.pending);
+    const configured = !!(st.server && st.server.configured);
+    const pending = st.records.filter((r) => ['pending', 'failed'].includes(C.outcomeOf(r))).length;
+    const start = $('#chiStart');
+    start.disabled = !configured || running || paused || !st.records.length;
+    start.title = configured ? '' : 'الاستعلام غير متاح حتى تفعيل الربط الرسمي';
+    $('#chiStartLbl').textContent = pending && st.records.length - pending ? `متابعة الاستعلام (${fmtN(pending)} متبقٍ)` : 'بدء الاستعلام';
+    $('#chiPause').hidden = !running;
+    $('#chiResume').hidden = !paused;
+  }
+
+  /* ============================== dashboard, table, export ============================== */
+  function renderKpis() {
+    const s = C.stats(st.records);
+    const k = (ic, label, v, d, cls) => el('div', { class: 'kpi' + (cls ? ' ' + cls : '') }, el('span', { class: 'kpi-ic' + (cls === 'bad' ? ' alert' : '') }, icon(ic)), el('div', { class: 'v' }, v), el('div', { class: 'l' }, label), d ? el('div', { class: 'd' }, d) : '');
+    $('#chiKpis').replaceChildren(
+      k('i-users', 'إجمالي المراجعين', fmtN(s.total), 'أرقام هوية فريدة في القاعدة'),
+      k('i-shield', 'لديهم تأمين ساري', fmtN(s.active)),
+      k('i-cal', 'تأمين منتهي', fmtN(s.expired)),
+      k('i-x', 'لا يوجد تأمين', fmtN(s.not_found)),
+      k('i-check', 'استعلامات ناجحة', fmtN(s.succeeded)),
+      k('i-alert', 'استعلامات فاشلة', fmtN(s.failed), null, s.failed ? 'bad' : ''),
+      k('i-pulse', 'نسبة الإنجاز', s.completion + '%', `${fmtN(s.pending)} لم يُستعلم عنها بعد`));
+    const counts = { all: s.total, active: s.active, expired: s.expired, not_found: s.not_found, failed: s.failed, pending: s.pending };
+    document.querySelectorAll('#chiFilters button').forEach((b) => { b.querySelector('.count').textContent = fmtN(counts[b.dataset.f]); });
+  }
+
+  function filtered() {
+    const q = st.q.trim().toLowerCase();
+    return st.records.filter((r) => {
+      if (st.filter !== 'all' && C.outcomeOf(r) !== st.filter) return false;
+      if (!q) return true;
+      const f = (r.result && r.result.fields) || {};
+      return [r.id, ...(r.names || []), f.insurer, f.policyNumber, f.memberName].some((v) => v && String(v).toLowerCase().includes(q));
+    });
+  }
+
+  const PAGE = 100;
+  function renderTable() {
+    const rows = filtered();
+    const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+    st.page = Math.min(st.page, pages - 1);
+    const slice = rows.slice(st.page * PAGE, st.page * PAGE + PAGE);
+    const badge = (o) => el('span', { class: 'pill chi-o-' + o }, C.OUTCOMES[o]);
+    const tbl = el('table', { class: 'dt' },
+      el('thead', {}, el('tr', {}, ['الاسم', 'رقم الهوية / الإقامة', 'شركة التأمين', 'رقم الوثيقة', 'حالة التأمين', 'تاريخ البداية', 'تاريخ الانتهاء', 'الفئة', 'نتيجة الاستعلام', 'تاريخ التحقق', ''].map((h) => el('th', {}, h)))),
+      el('tbody', {}, slice.map((r) => {
+        const f = (r.result && r.result.fields) || {};
+        const o = C.outcomeOf(r);
+        const v = (x) => (x ? keep(el('bdi', {}, x)) : '');
+        return el('tr', {},
+          el('td', {}, keep(el('bdi', {}, (r.names && r.names.join(' / ')) || r.name || '—'))),
+          el('td', { class: 'num' }, keep(el('bdi', {}, st.showIds ? r.id : C.maskId(r.id)))),
+          el('td', {}, v(f.insurer)), el('td', {}, v(f.policyNumber)), el('td', {}, v(f.status)),
+          el('td', {}, v(f.startDate)), el('td', {}, v(f.endDate)), el('td', {}, v(f.class)),
+          el('td', {}, badge(o), r.state === 'running' ? ' …' : '', o === 'failed' && r.lastError ? el('small', { class: 'muted' }, ' ', errLabel(r.lastError)) : ''),
+          el('td', { class: 'num' }, keep(el('bdi', {}, fmtDT(r.checkedAt || r.lastTriedAt)))),
+          el('td', {}, el('button', { class: 'btn small', type: 'button', onclick: () => showRecord(r) }, 'التفاصيل')));
+      })));
+    $('#chiTable').replaceChildren(
+      rows.length ? el('div', { class: 'tscroll' }, tbl) : el('p', { class: 'muted chi-empty' }, st.records.length ? 'لا توجد سجلات مطابقة للتصفية.' : 'لا توجد بيانات بعد — ارفع ملف المراجعين أعلاه.'),
+      pages > 1 ? el('div', { class: 'pager' },
+        el('button', { class: 'btn small', type: 'button', disabled: st.page === 0 || undefined, onclick: () => { st.page--; renderTable(); } }, 'السابق'),
+        el('span', {}, `${fmtN(st.page + 1)} / ${fmtN(pages)}`),
+        el('button', { class: 'btn small', type: 'button', disabled: st.page >= pages - 1 || undefined, onclick: () => { st.page++; renderTable(); } }, 'التالي')) : '');
+    $('#chiInfo').textContent = `${fmtN(rows.length)} سجل`;
+  }
+
+  function showRecord(r) {
+    S.audit('record.view', { idMasked: C.maskId(r.id) });
+    const f = (r.result && r.result.fields) || {};
+    const kv = (label, val) => el('div', {}, el('span', {}, label), val ? keep(el('bdi', {}, val)) : el('em', { class: 'empty-cell' }, 'غير متوفر في الرد'));
+    const body = [];
+    if (r.result) {
+      body.push(el('div', { class: 'kv' }, C.RESULT_FIELDS.map((x) => kv(x.label, f[x.key])), (r.result.extra || []).map((x) => kv(x.label, x.value)),
+        kv('مصدر الرد', r.result.source), kv('تاريخ التحقق', fmtDT(r.checkedAt))));
+    } else {
+      body.push(el('p', { class: 'muted' }, r.lastError ? `فشل الاستعلام: ${errLabel(r.lastError)} — عدد المحاولات ${fmtN(r.attempts)}.` : 'لم يُستعلم عن هذا الرقم بعد.'));
+    }
+    body.push(el('h3', {}, 'الصفوف المرتبطة في الملفات'), el('div', { class: 'tscroll' }, el('table', { class: 'dt' },
+      el('thead', {}, el('tr', {}, ['الملف', 'الورقة', 'رقم الصف'].map((h) => el('th', {}, h)))),
+      el('tbody', {}, (r.sources || []).map((s) => el('tr', {}, el('td', {}, keep(el('bdi', {}, s.file || ''))), el('td', {}, keep(el('bdi', {}, s.sheet))), el('td', { class: 'num' }, s.row)))))));
+    $('#dlgTitle').replaceChildren(keep(el('bdi', {}, r.name || '—')), ' — ', keep(el('bdi', {}, r.id)));
+    $('#dlgBody').replaceChildren(...body);
+    $('#dlg').showModal();
+  }
+
+  async function exportXlsx() {
+    const rows = filtered();
+    if (!rows.length) return;
+    const aoa = C.exportRows(rows);
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [28, 16, 24, 18, 14, 14, 14, 16, 20].map((w) => ({ wch: w }));
+    ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: aoa[0].length - 1 } }) };
+    for (let c = 0; c < aoa[0].length; c++) {
+      const cell = ws[XLSX.utils.encode_cell({ r: 0, c })];
+      if (cell) cell.s = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '172C52' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true } };
+    }
+    for (let r = 1; r < aoa.length; r++) { const cell = ws[XLSX.utils.encode_cell({ r, c: 1 })]; if (cell) { cell.t = 's'; cell.z = '@'; } }
+    const s = C.stats(rows);
+    const sum = XLSX.utils.aoa_to_sheet([
+      ['المؤشر', 'العدد'], ['إجمالي المراجعين', s.total], ['تأمين ساري', s.active], ['تأمين منتهي', s.expired], ['لا يوجد تأمين', s.not_found],
+      ['استعلامات ناجحة', s.succeeded], ['استعلامات فاشلة', s.failed], ['لم يُستعلم بعد', s.pending], ['نسبة الإنجاز %', s.completion],
+      [], ['المصدر', 'خدمة مجلس الضمان الصحي عبر ربط المنصة الرسمي — لا توجد قيم مُقدّرة أو مُولّدة'], ['تاريخ التصدير', fmtDT(new Date().toISOString())]]);
+    sum['!cols'] = [{ wch: 22 }, { wch: 60 }];
+    const wb = XLSX.utils.book_new();
+    wb.Workbook = { Views: [{ RTL: true }] };
+    XLSX.utils.book_append_sheet(wb, ws, 'نتائج التحقق');
+    XLSX.utils.book_append_sheet(wb, sum, 'الملخص');
+    const stamp = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `التحقق من التأمين الصحي - ${stamp}.xlsx`, { compression: true });
+    await S.audit('export', { count: rows.length });
+  }
+
+  async function showAudit() {
+    const rows = await S.auditLog(300);
+    const L = { 'store.create': 'إنشاء القاعدة', 'store.unlock': 'فتح القاعدة', 'store.unlock_failed': 'محاولة فتح فاشلة', 'file.load': 'رفع ملف', 'roster.save': 'حفظ قائمة', 'run.start': 'بدء استعلام', 'run.end': 'انتهاء استعلام', 'run.stopped': 'توقف الاستعلام', verify: 'استعلام', export: 'تصدير Excel', 'record.view': 'عرض سجل', 'records.clear': 'حذف السجلات' };
+    $('#dlgTitle').textContent = 'سجل عمليات الاستعلام';
+    $('#dlgBody').replaceChildren(el('p', { class: 'muted' }, 'يحفظ السجل آخر أربعة أرقام فقط من رقم الهوية، ولا يحفظ الأسماء أو بيانات التأمين.'),
+      el('div', { class: 'tscroll' }, el('table', { class: 'dt' },
+        el('thead', {}, el('tr', {}, ['الوقت', 'العملية', 'الرقم', 'النتيجة', 'العدد', 'ملاحظة'].map((h) => el('th', {}, h)))),
+        el('tbody', {}, rows.map((a) => el('tr', {}, el('td', { class: 'num' }, keep(el('bdi', {}, fmtDT(a.t)))), el('td', {}, L[a.action] || a.action), el('td', { class: 'num' }, keep(el('bdi', {}, a.id || ''))), el('td', {}, a.outcome ? C.OUTCOMES[a.outcome] || a.outcome : ''), el('td', { class: 'num' }, a.count ?? ''), el('td', {}, a.code ? errLabel(a.code) : keep(el('bdi', {}, a.file || ''))))))))
+    );
+    $('#dlg').showModal();
+  }
+
+  /** Statistical summary by Groq from aggregates only (counts per outcome and insurer — no names or IDs). */
+  async function aiSummary() {
+    const out = $('#chiAiOut');
+    if (!window.NspAi || !window.NspAi.hasKey()) { out.hidden = false; out.textContent = t('أدخل مفتاح Groq من صفحة «المساعد الذكي» ← إعدادات الاتصال أولاً.'); return; }
+    const s = C.stats(st.records);
+    const ins = {};
+    st.records.forEach((r) => { const v = r.result && r.result.fields.insurer; if (v) ins[v] = (ins[v] || 0) + 1; });
+    const agg = { totals: s, byInsurer: Object.entries(ins).sort((a, b) => b[1] - a[1]).slice(0, 15) };
+    out.hidden = false; out.textContent = '...';
+    try {
+      const lang = window.I18N && window.I18N.lang() === 'en' ? 'English' : 'Arabic';
+      const data = await window.NspAi.groq('/chat/completions', { model: window.NspAi.model(), temperature: 0.2, messages: [
+        { role: 'system', content: `You write a short statistical summary (max 8 bullet points, in ${lang}) of health-insurance verification results for a hospital. Use only the numbers given; do not invent any figure. Mention data gaps (pending/failed) when present.` },
+        { role: 'user', content: JSON.stringify(agg) }] });
+      out.textContent = data.choices[0].message.content;
+    } catch (e) { out.textContent = e.message || String(e); }
+  }
+
+  function renderAll() { renderKpis(); renderTable(); renderProgress(); updateControls(); }
+
+  /* ============================== wiring ============================== */
+  function init() {
+    if (!$('#v-chi')) return;
+    $('#chiFile').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) onFile(f); });
+    const drop = $('#chiDrop');
+    ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', (e) => { const f = e.dataTransfer.files[0]; if (f && S.unlocked) onFile(f); });
+    $('#chiStart').addEventListener('click', startRun);
+    $('#chiPause').addEventListener('click', pauseRun);
+    $('#chiResume').addEventListener('click', resumeRun);
+    $('#chiExport').addEventListener('click', exportXlsx);
+    $('#chiAudit').addEventListener('click', showAudit);
+    $('#chiAiSum').addEventListener('click', aiSummary);
+    $('#chiLockBtn').addEventListener('click', () => S.lock());
+    $('#chiShowIds').addEventListener('change', (e) => { st.showIds = e.target.checked; renderTable(); if (st.roster) renderRoster(); });
+    $('#chiSearch').addEventListener('input', (e) => { st.q = e.target.value; st.page = 0; renderTable(); });
+    $('#chiFilters').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-f]'); if (!b) return;
+      st.filter = b.dataset.f; st.page = 0;
+      document.querySelectorAll('#chiFilters button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+      renderTable();
+    });
+    $('#chiClear').addEventListener('click', async () => {
+      if (st.queue && !st.queue.paused) return;
+      if (!confirm(t('حذف جميع المراجعين ونتائج التحقق من القاعدة على هذا الجهاز؟ لا يمكن التراجع.'))) return;
+      if (st.queue) { st.queue.stop(); st.queue = null; st.run = null; }
+      await S.clearRecords(); st.records = []; renderAll();
+    });
+    const acc = $('#chiAccess');
+    acc.value = accessKey();
+    acc.addEventListener('input', () => { try { if (acc.value) sessionStorage.setItem(SS_KEY, acc.value); else sessionStorage.removeItem(SS_KEY); } catch (e) { /* storage unavailable */ } });
+    $('#v-chi').addEventListener('click', () => { if (S.unlocked) S.touch(); });
+    S.onChange(onStoreChange);
+    renderLock();
+    loadStatus();
+  }
+
+  init();
+  window.ChiUI = { reloadStatus: loadStatus, state: st };
 })();
 
 </script>
