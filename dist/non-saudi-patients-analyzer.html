@@ -540,7 +540,7 @@ dialog::backdrop { background: rgba(10, 20, 40, .42); backdrop-filter: blur(2px)
               <button class="btn lg" id="chiManual" type="button"><svg class="i sm"><use href="#i-globe"/></svg><span>الاستعلام اليدوي المساعد</span></button>
               <span class="chi-run-sp"></span>
               <button class="btn" id="chiAudit" type="button"><svg class="i sm"><use href="#i-report"/></svg><span>سجل العمليات</span></button>
-              <button class="btn" id="chiLockBtn" type="button"><svg class="i sm"><use href="#i-lock"/></svg><span>قفل القاعدة</span></button>
+              <button class="btn" id="chiLockBtn" type="button"><svg class="i sm"><use href="#i-lock"/></svg><span>إخفاء البيانات</span></button>
             </div>
             <div class="chi-progress" id="chiProgress" hidden>
               <div class="chi-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="تقدّم الاستعلام"><span id="chiBar"></span></div>
@@ -1954,6 +1954,18 @@ window.I18N_EN = {
     'استئناف': 'Resume',
     'سجل العمليات': 'Activity log',
     'قفل القاعدة': 'Lock database',
+    'إخفاء البيانات': 'Hide data',
+    'عرض البيانات': 'Show data',
+    'القاعدة مخفية': 'Data is hidden',
+    'البيانات مخفية مؤقتاً. اضغط «عرض البيانات» لإظهارها — دون كلمة مرور.': 'Data is temporarily hidden. Press "Show data" to reveal it — no password needed.',
+    'أُخفيت البيانات تلقائياً لعدم الاستخدام.': 'Data was hidden automatically due to inactivity.',
+    'قاعدة محمية برمز سابق': 'Database protected by a previous password',
+    'هذه القاعدة أُنشئت برمز سابق. أدخله مرة أخيرة لترحيل بياناتك إلى وضع بدون رمز، أو ابدأ قاعدة جديدة فارغة.': 'This database was created with a previous password. Enter it once more to migrate your data to no-password mode, or start a new empty database.',
+    'ترحيل وإلغاء الرمز': 'Migrate and remove the password',
+    'كلمة المرور السابقة': 'Previous password',
+    'ابدأ قاعدة جديدة بدون رمز': 'Start a new database with no password',
+    'كلمة المرور غير صحيحة.': 'Wrong password.',
+    'سيُحذف كل ما في القاعدة الحالية نهائياً وتبدأ قاعدة جديدة بدون رمز. متابعة؟': 'Everything in the current database will be permanently deleted and a new no-password database will start. Continue?',
     'لوحة التحقق': 'Verification dashboard',
     'محسوبة من النتائج المحفوظة في القاعدة المشفّرة': 'Computed from the results saved in the encrypted database',
     'إجمالي المراجعين': 'Total visitors',
@@ -3156,8 +3168,11 @@ window.I18N_EN = {
 (function () {
   'use strict';
   const DB_NAME = 'nsp-chi', DB_VER = 1, ITER = 210000, AUTO_LOCK_MS = 15 * 60 * 1000;
+  // Device-local key: the database opens without a passphrase. This is NOT a secret (it ships in the app),
+  // so data is obfuscated at rest, not protected by a password — confidentiality relies on device/OS access.
+  const DEVICE_PASS = 'nsp-chi::no-passphrase::device-local::v1';
   const enc = new TextEncoder(), dec = new TextDecoder();
-  let db = null, key = null, salt = null, lockTimer = null;
+  let db = null, key = null, salt = null, lockTimer = null, noPass = false;
   const listeners = new Set();
 
   const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -3204,7 +3219,7 @@ window.I18N_EN = {
 
   function touch() {
     clearTimeout(lockTimer);
-    if (key) lockTimer = setTimeout(() => lock('timeout'), AUTO_LOCK_MS);
+    if (key && !noPass) lockTimer = setTimeout(() => lock('timeout'), AUTO_LOCK_MS); // no idle auto-lock without a passphrase
   }
   function emit(state) { listeners.forEach((f) => f(state)); }
   function need() { if (!key) throw new Error('locked'); touch(); }
@@ -3239,6 +3254,48 @@ window.I18N_EN = {
     await audit('store.unlock');
   }
 
+  /** Opens the store with no passphrase, using the device-local key.
+   *  Fresh store → created silently. Existing device-key store → opened.
+   *  A legacy passphrase-protected store throws 'legacy-passphrase' so the UI can offer migrate or reset. */
+  async function autoOpen() {
+    const v = await meta('verifier');
+    if (!v) {
+      salt = crypto.getRandomValues(new Uint8Array(16));
+      key = await derive(DEVICE_PASS, salt);
+      noPass = true;
+      await meta('salt', b64(salt));
+      await meta('verifier', await seal({ ok: 'nsp-chi', created: new Date().toISOString(), noPass: true }));
+      emit('unlocked'); touch();
+      await audit('store.create');
+      return 'created';
+    }
+    try {
+      const saltBytes = unb64(await meta('salt'));
+      const k = await derive(DEVICE_PASS, saltBytes);
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(v.iv) }, k, unb64(v.ct));
+      if (JSON.parse(dec.decode(pt)).ok !== 'nsp-chi') throw new Error('bad');
+      salt = saltBytes; key = k; noPass = true; emit('unlocked'); touch();
+      await audit('store.open');
+      return 'opened';
+    } catch (e) {
+      noPass = false;
+      throw new Error('legacy-passphrase');
+    }
+  }
+
+  /** One-time migration of a legacy passphrase store to no-passphrase: unlock with the old passphrase,
+   *  then re-seal the verifier and every record under the device-local key (record keys are unchanged). */
+  async function migrate(oldPass) {
+    await unlock(oldPass);            // sets key/salt from the old passphrase (throws wrong-passphrase if bad)
+    const recs = await all();         // decrypt everything under the old key
+    key = await derive(DEVICE_PASS, salt); // same salt → recKey() unchanged, rows overwrite in place
+    noPass = true;
+    await meta('verifier', await seal({ ok: 'nsp-chi', migrated: new Date().toISOString(), noPass: true }));
+    if (recs.length) await putMany(recs);
+    emit('unlocked'); touch();
+    await audit('store.migrate');
+  }
+
   function lock(reason) {
     if (!key) return;
     key = null; salt = null; clearTimeout(lockTimer);
@@ -3251,7 +3308,7 @@ window.I18N_EN = {
     const tx = d.transaction(['meta', 'records', 'audit'], 'readwrite');
     ['meta', 'records', 'audit'].forEach((s) => tx.objectStore(s).clear());
     await done(tx);
-    key = null; salt = null; clearTimeout(lockTimer); emit('wiped');
+    key = null; salt = null; noPass = false; clearTimeout(lockTimer); emit('wiped');
   }
 
   /* ---------------- records ---------------- */
@@ -3317,8 +3374,9 @@ window.I18N_EN = {
   }
 
   window.ChiStore = {
-    exists, create, unlock, lock, wipe, put, putMany, get, all, clearRecords, audit, auditLog,
+    exists, create, unlock, autoOpen, migrate, lock, wipe, put, putMany, get, all, clearRecords, audit, auditLog,
     get unlocked() { return !!key; },
+    get noPass() { return noPass; },
     onChange: (f) => listeners.add(f),
     touch,
   };
@@ -3396,37 +3454,45 @@ window.I18N_EN = {
     updateControls();
   }
 
-  /* ============================== lock / unlock ============================== */
-  async function renderLock() {
-    const has = await S.exists();
-    const card = $('#chiLock');
-    const pass = el('input', { type: 'password', id: 'chiPass', autocomplete: has ? 'current-password' : 'new-password', placeholder: 'كلمة مرور القاعدة المشفّرة', minlength: '8', required: true });
-    const pass2 = has ? null : el('input', { type: 'password', id: 'chiPass2', autocomplete: 'new-password', placeholder: 'أعد كتابة كلمة المرور', minlength: '8', required: true });
+  /* ============================== open / hide (no passphrase) ==============================
+     The database opens with no passphrase, using a device-local key. Data is obfuscated at rest but not
+     protected by a secret — confidentiality relies on who can access this computer. A one-click hide
+     remains for stepping away; a legacy passphrase store can be migrated once or reset. */
+  async function openStore() {
+    try {
+      await S.autoOpen();
+    } catch (err) {
+      if (err.message === 'legacy-passphrase') renderLegacyUnlock();
+      else renderReopen('تعذّر فتح القاعدة: ' + err.message);
+    }
+  }
+
+  function renderReopen(note) {
+    $('#chiLock').replaceChildren(
+      note ? el('div', { class: 'warn' }, note) : '',
+      el('div', { class: 'chi-lock-h' }, el('span', { class: 'kpi-ic' }, icon('i-lock')), el('div', {},
+        el('h3', {}, 'القاعدة مخفية'),
+        el('p', { class: 'muted' }, 'البيانات مخفية مؤقتاً. اضغط «عرض البيانات» لإظهارها — دون كلمة مرور.'))),
+      el('div', { class: 'chi-lock-fields' }, el('button', { class: 'btn primary', type: 'button', onclick: openStore }, icon('i-lock'), el('span', {}, 'عرض البيانات'))));
+  }
+
+  function renderLegacyUnlock() {
+    const pass = el('input', { type: 'password', id: 'chiPass', autocomplete: 'current-password', placeholder: 'كلمة المرور السابقة', required: true });
     const msg = el('div', { class: 'status', role: 'status', 'aria-live': 'polite' });
     const form = el('form', { class: 'chi-lock-form', onsubmit: async (e) => {
       e.preventDefault(); msg.className = 'status'; msg.textContent = '...';
-      try {
-        if (has) await S.unlock(pass.value);
-        else {
-          if (pass.value.length < 8) throw new Error('weak-passphrase');
-          if (pass.value !== pass2.value) throw new Error('mismatch');
-          await S.create(pass.value);
-        }
-        msg.textContent = '';
-      } catch (err) {
-        msg.className = 'status err';
-        msg.textContent = { 'wrong-passphrase': 'كلمة المرور غير صحيحة.', 'weak-passphrase': 'كلمة المرور يجب ألا تقل عن 8 أحرف.', mismatch: 'كلمتا المرور غير متطابقتين.' }[err.message] || 'تعذّر فتح القاعدة: ' + err.message;
-      }
+      try { await S.migrate(pass.value); }
+      catch (err) { msg.className = 'status err'; msg.textContent = err.message === 'wrong-passphrase' ? 'كلمة المرور غير صحيحة.' : 'تعذّر الترحيل: ' + err.message; }
     } },
-    el('div', { class: 'chi-lock-fields' }, pass, pass2, el('button', { class: 'btn primary', type: 'submit' }, icon('i-lock'), el('span', {}, has ? 'فتح القاعدة' : 'إنشاء قاعدة مشفّرة'))), msg);
-    card.replaceChildren(
+      el('div', { class: 'chi-lock-fields' }, pass,
+        el('button', { class: 'btn primary', type: 'submit' }, icon('i-lock'), el('span', {}, 'ترحيل وإلغاء الرمز'))),
+      msg);
+    $('#chiLock').replaceChildren(
       el('div', { class: 'chi-lock-h' }, el('span', { class: 'kpi-ic' }, icon('i-lock')), el('div', {},
-        el('h3', {}, has ? 'القاعدة المشفّرة مقفلة' : 'إنشاء قاعدة بيانات مشفّرة للتحقق'),
-        el('p', { class: 'muted' }, has
-          ? 'أدخل كلمة المرور لعرض بيانات المراجعين ونتائج التحقق. لا تُعرض أي بيانات قبل فتح القاعدة، وتُقفل تلقائياً بعد 15 دقيقة دون استخدام.'
-          : 'تُحفظ أسماء المراجعين وأرقام هوياتهم ونتائج التحقق على هذا الجهاز مشفّرة (AES-256). كلمة المرور لا تُحفظ في أي مكان ولا يمكن استعادتها.'))),
-      form);
-    setTimeout(() => pass.focus(), 0);
+        el('h3', {}, 'قاعدة محمية برمز سابق'),
+        el('p', { class: 'muted' }, 'هذه القاعدة أُنشئت برمز سابق. أدخله مرة أخيرة لترحيل بياناتك إلى وضع بدون رمز، أو ابدأ قاعدة جديدة فارغة.'))),
+      form,
+      el('div', { class: 'chi-lock-fields' }, el('button', { class: 'btn', type: 'button', onclick: async () => { if (confirm(t('سيُحذف كل ما في القاعدة الحالية نهائياً وتبدأ قاعدة جديدة بدون رمز. متابعة؟'))) await S.wipe(); } }, el('span', {}, 'ابدأ قاعدة جديدة بدون رمز'))));
   }
 
   async function onStoreChange(state) {
@@ -3440,8 +3506,7 @@ window.I18N_EN = {
       if (st.queue) { st.queue.stop(); st.queue = null; st.run = null; }
       st.records = []; st.roster = null; st.book = null;
       $('#chiTable').replaceChildren(); $('#chiRoster').replaceChildren();
-      renderLock();
-      if (state === 'timeout') $('#chiLock').prepend(el('div', { class: 'warn' }, 'أُقفلت القاعدة تلقائياً لعدم الاستخدام.'));
+      renderReopen(state === 'timeout' ? 'أُخفيت البيانات تلقائياً لعدم الاستخدام.' : '');
     }
   }
 
@@ -4033,7 +4098,7 @@ window.I18N_EN = {
     acc.addEventListener('input', () => { try { if (acc.value) sessionStorage.setItem(SS_KEY, acc.value); else sessionStorage.removeItem(SS_KEY); } catch (e) { /* storage unavailable */ } });
     $('#v-chi').addEventListener('click', () => { if (S.unlocked) S.touch(); });
     S.onChange(onStoreChange);
-    renderLock();
+    openStore();
     loadStatus();
   }
 

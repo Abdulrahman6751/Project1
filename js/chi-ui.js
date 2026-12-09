@@ -68,37 +68,45 @@
     updateControls();
   }
 
-  /* ============================== lock / unlock ============================== */
-  async function renderLock() {
-    const has = await S.exists();
-    const card = $('#chiLock');
-    const pass = el('input', { type: 'password', id: 'chiPass', autocomplete: has ? 'current-password' : 'new-password', placeholder: 'كلمة مرور القاعدة المشفّرة', minlength: '8', required: true });
-    const pass2 = has ? null : el('input', { type: 'password', id: 'chiPass2', autocomplete: 'new-password', placeholder: 'أعد كتابة كلمة المرور', minlength: '8', required: true });
+  /* ============================== open / hide (no passphrase) ==============================
+     The database opens with no passphrase, using a device-local key. Data is obfuscated at rest but not
+     protected by a secret — confidentiality relies on who can access this computer. A one-click hide
+     remains for stepping away; a legacy passphrase store can be migrated once or reset. */
+  async function openStore() {
+    try {
+      await S.autoOpen();
+    } catch (err) {
+      if (err.message === 'legacy-passphrase') renderLegacyUnlock();
+      else renderReopen('تعذّر فتح القاعدة: ' + err.message);
+    }
+  }
+
+  function renderReopen(note) {
+    $('#chiLock').replaceChildren(
+      note ? el('div', { class: 'warn' }, note) : '',
+      el('div', { class: 'chi-lock-h' }, el('span', { class: 'kpi-ic' }, icon('i-lock')), el('div', {},
+        el('h3', {}, 'القاعدة مخفية'),
+        el('p', { class: 'muted' }, 'البيانات مخفية مؤقتاً. اضغط «عرض البيانات» لإظهارها — دون كلمة مرور.'))),
+      el('div', { class: 'chi-lock-fields' }, el('button', { class: 'btn primary', type: 'button', onclick: openStore }, icon('i-lock'), el('span', {}, 'عرض البيانات'))));
+  }
+
+  function renderLegacyUnlock() {
+    const pass = el('input', { type: 'password', id: 'chiPass', autocomplete: 'current-password', placeholder: 'كلمة المرور السابقة', required: true });
     const msg = el('div', { class: 'status', role: 'status', 'aria-live': 'polite' });
     const form = el('form', { class: 'chi-lock-form', onsubmit: async (e) => {
       e.preventDefault(); msg.className = 'status'; msg.textContent = '...';
-      try {
-        if (has) await S.unlock(pass.value);
-        else {
-          if (pass.value.length < 8) throw new Error('weak-passphrase');
-          if (pass.value !== pass2.value) throw new Error('mismatch');
-          await S.create(pass.value);
-        }
-        msg.textContent = '';
-      } catch (err) {
-        msg.className = 'status err';
-        msg.textContent = { 'wrong-passphrase': 'كلمة المرور غير صحيحة.', 'weak-passphrase': 'كلمة المرور يجب ألا تقل عن 8 أحرف.', mismatch: 'كلمتا المرور غير متطابقتين.' }[err.message] || 'تعذّر فتح القاعدة: ' + err.message;
-      }
+      try { await S.migrate(pass.value); }
+      catch (err) { msg.className = 'status err'; msg.textContent = err.message === 'wrong-passphrase' ? 'كلمة المرور غير صحيحة.' : 'تعذّر الترحيل: ' + err.message; }
     } },
-    el('div', { class: 'chi-lock-fields' }, pass, pass2, el('button', { class: 'btn primary', type: 'submit' }, icon('i-lock'), el('span', {}, has ? 'فتح القاعدة' : 'إنشاء قاعدة مشفّرة'))), msg);
-    card.replaceChildren(
+      el('div', { class: 'chi-lock-fields' }, pass,
+        el('button', { class: 'btn primary', type: 'submit' }, icon('i-lock'), el('span', {}, 'ترحيل وإلغاء الرمز'))),
+      msg);
+    $('#chiLock').replaceChildren(
       el('div', { class: 'chi-lock-h' }, el('span', { class: 'kpi-ic' }, icon('i-lock')), el('div', {},
-        el('h3', {}, has ? 'القاعدة المشفّرة مقفلة' : 'إنشاء قاعدة بيانات مشفّرة للتحقق'),
-        el('p', { class: 'muted' }, has
-          ? 'أدخل كلمة المرور لعرض بيانات المراجعين ونتائج التحقق. لا تُعرض أي بيانات قبل فتح القاعدة، وتُقفل تلقائياً بعد 15 دقيقة دون استخدام.'
-          : 'تُحفظ أسماء المراجعين وأرقام هوياتهم ونتائج التحقق على هذا الجهاز مشفّرة (AES-256). كلمة المرور لا تُحفظ في أي مكان ولا يمكن استعادتها.'))),
-      form);
-    setTimeout(() => pass.focus(), 0);
+        el('h3', {}, 'قاعدة محمية برمز سابق'),
+        el('p', { class: 'muted' }, 'هذه القاعدة أُنشئت برمز سابق. أدخله مرة أخيرة لترحيل بياناتك إلى وضع بدون رمز، أو ابدأ قاعدة جديدة فارغة.'))),
+      form,
+      el('div', { class: 'chi-lock-fields' }, el('button', { class: 'btn', type: 'button', onclick: async () => { if (confirm(t('سيُحذف كل ما في القاعدة الحالية نهائياً وتبدأ قاعدة جديدة بدون رمز. متابعة؟'))) await S.wipe(); } }, el('span', {}, 'ابدأ قاعدة جديدة بدون رمز'))));
   }
 
   async function onStoreChange(state) {
@@ -112,8 +120,7 @@
       if (st.queue) { st.queue.stop(); st.queue = null; st.run = null; }
       st.records = []; st.roster = null; st.book = null;
       $('#chiTable').replaceChildren(); $('#chiRoster').replaceChildren();
-      renderLock();
-      if (state === 'timeout') $('#chiLock').prepend(el('div', { class: 'warn' }, 'أُقفلت القاعدة تلقائياً لعدم الاستخدام.'));
+      renderReopen(state === 'timeout' ? 'أُخفيت البيانات تلقائياً لعدم الاستخدام.' : '');
     }
   }
 
@@ -705,7 +712,7 @@
     acc.addEventListener('input', () => { try { if (acc.value) sessionStorage.setItem(SS_KEY, acc.value); else sessionStorage.removeItem(SS_KEY); } catch (e) { /* storage unavailable */ } });
     $('#v-chi').addEventListener('click', () => { if (S.unlocked) S.touch(); });
     S.onChange(onStoreChange);
-    renderLock();
+    openStore();
     loadStatus();
   }
 

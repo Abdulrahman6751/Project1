@@ -71,10 +71,8 @@ await page.goto(url);
 await page.click('#nav [data-view=chi]');
 await page.waitForSelector('#chiConn.off');
 check((await page.textContent('#chiConn')).includes('غير متاح'), 'clear "not available until connection" message');
-check(await page.isVisible('#chiLock') && !(await page.isVisible('#chiBody')), 'data hidden until the encrypted store is opened');
-await page.fill('#chiPass', 'pass-1234'); await page.fill('#chiPass2', 'pass-1234');
-await page.click('#chiLock button[type=submit]');
 await page.waitForSelector('#chiBody:not([hidden])');
+check(!(await page.isVisible('#chiLock')), 'database opens automatically with no passphrase');
 await page.setInputFiles('#chiFile', xlsxPath);
 await page.waitForSelector('#chiAdd');
 const rosterTxt = await page.textContent('#chiRoster');
@@ -97,12 +95,8 @@ check(!ids.some((id) => raw.includes(id)) && !raw.includes('مراجع'), 'Index
 mode = 'on';
 await page.reload();
 await page.click('#nav [data-view=chi]');
-check(!(await page.isVisible('#chiBody')), 'locked again after reload');
-await page.fill('#chiPass', 'wrong-pass'); await page.click('#chiLock button[type=submit]');
-await page.waitForFunction(() => document.querySelector('#chiLock .status').textContent.includes('غير صحيحة'));
-check(true, 'wrong passphrase refused');
-await page.fill('#chiPass', 'pass-1234'); await page.click('#chiLock button[type=submit]');
 await page.waitForSelector('#chiBody:not([hidden])');
+check(!(await page.isVisible('#chiLock')), 'reopens automatically after reload — no passphrase prompt');
 await page.waitForSelector('#chiConn.ok');
 check((await page.textContent('#chiKpis')).includes('12'), 'records persisted across reload');
 await page.fill('#chiAccess', 'test-access');
@@ -187,9 +181,27 @@ await page.click('#langBtn'); await page.click('#themeBtn');
 await page.screenshot({ path: out + '/6-en-dark.png', fullPage: true });
 await page.click('#langBtn'); await page.click('#themeBtn');
 
-// lock hides data
+// hide clears data from the page; one click (no passphrase) shows it again
 await page.click('#chiLockBtn');
-check(!(await page.isVisible('#chiBody')) && (await page.locator('#chiTable tr').count()) === 0, 'locking clears data from the page');
+check(!(await page.isVisible('#chiBody')) && (await page.locator('#chiTable tr').count()) === 0, 'hiding clears data from the page');
+await page.click('#chiLock button');
+await page.waitForSelector('#chiBody:not([hidden])');
+check((await page.textContent('#chiKpis')).includes('12'), 'show-data reopens without a passphrase');
+
+// legacy passphrase store → one-time migration to no-passphrase, keeping the data
+await page.evaluate(async () => { await window.ChiStore.wipe(); await window.ChiStore.create('old-pass-1234'); await window.ChiStore.put({ id: 'A1', name: 'legacy-rec', result: null }); window.ChiStore.lock(); });
+await page.reload();
+await page.click('#nav [data-view=chi]');
+await page.waitForSelector('#chiLock #chiPass');
+check(true, 'legacy passphrase store asks for the old password once');
+await page.fill('#chiPass', 'old-pass-1234');
+await page.click('#chiLock button[type=submit]');
+await page.waitForSelector('#chiBody:not([hidden])');
+const mig = await page.evaluate(async () => ({ noPass: window.ChiStore.noPass, rec: await window.ChiStore.get('A1') }));
+check(mig.noPass === true && mig.rec && mig.rec.name === 'legacy-rec', 'migrated to no-passphrase mode and kept the record');
+// back to a clean no-passphrase store for the rest of the run
+await page.evaluate(async () => { await window.ChiStore.wipe(); await window.ChiStore.autoOpen(); });
+await page.waitForSelector('#chiBody:not([hidden])');
 
 // original analyzer still works
 await page.click('#nav [data-view=upload]');

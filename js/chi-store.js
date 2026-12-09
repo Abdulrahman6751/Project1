@@ -5,8 +5,11 @@
 (function () {
   'use strict';
   const DB_NAME = 'nsp-chi', DB_VER = 1, ITER = 210000, AUTO_LOCK_MS = 15 * 60 * 1000;
+  // Device-local key: the database opens without a passphrase. This is NOT a secret (it ships in the app),
+  // so data is obfuscated at rest, not protected by a password — confidentiality relies on device/OS access.
+  const DEVICE_PASS = 'nsp-chi::no-passphrase::device-local::v1';
   const enc = new TextEncoder(), dec = new TextDecoder();
-  let db = null, key = null, salt = null, lockTimer = null;
+  let db = null, key = null, salt = null, lockTimer = null, noPass = false;
   const listeners = new Set();
 
   const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -53,7 +56,7 @@
 
   function touch() {
     clearTimeout(lockTimer);
-    if (key) lockTimer = setTimeout(() => lock('timeout'), AUTO_LOCK_MS);
+    if (key && !noPass) lockTimer = setTimeout(() => lock('timeout'), AUTO_LOCK_MS); // no idle auto-lock without a passphrase
   }
   function emit(state) { listeners.forEach((f) => f(state)); }
   function need() { if (!key) throw new Error('locked'); touch(); }
@@ -88,6 +91,48 @@
     await audit('store.unlock');
   }
 
+  /** Opens the store with no passphrase, using the device-local key.
+   *  Fresh store → created silently. Existing device-key store → opened.
+   *  A legacy passphrase-protected store throws 'legacy-passphrase' so the UI can offer migrate or reset. */
+  async function autoOpen() {
+    const v = await meta('verifier');
+    if (!v) {
+      salt = crypto.getRandomValues(new Uint8Array(16));
+      key = await derive(DEVICE_PASS, salt);
+      noPass = true;
+      await meta('salt', b64(salt));
+      await meta('verifier', await seal({ ok: 'nsp-chi', created: new Date().toISOString(), noPass: true }));
+      emit('unlocked'); touch();
+      await audit('store.create');
+      return 'created';
+    }
+    try {
+      const saltBytes = unb64(await meta('salt'));
+      const k = await derive(DEVICE_PASS, saltBytes);
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(v.iv) }, k, unb64(v.ct));
+      if (JSON.parse(dec.decode(pt)).ok !== 'nsp-chi') throw new Error('bad');
+      salt = saltBytes; key = k; noPass = true; emit('unlocked'); touch();
+      await audit('store.open');
+      return 'opened';
+    } catch (e) {
+      noPass = false;
+      throw new Error('legacy-passphrase');
+    }
+  }
+
+  /** One-time migration of a legacy passphrase store to no-passphrase: unlock with the old passphrase,
+   *  then re-seal the verifier and every record under the device-local key (record keys are unchanged). */
+  async function migrate(oldPass) {
+    await unlock(oldPass);            // sets key/salt from the old passphrase (throws wrong-passphrase if bad)
+    const recs = await all();         // decrypt everything under the old key
+    key = await derive(DEVICE_PASS, salt); // same salt → recKey() unchanged, rows overwrite in place
+    noPass = true;
+    await meta('verifier', await seal({ ok: 'nsp-chi', migrated: new Date().toISOString(), noPass: true }));
+    if (recs.length) await putMany(recs);
+    emit('unlocked'); touch();
+    await audit('store.migrate');
+  }
+
   function lock(reason) {
     if (!key) return;
     key = null; salt = null; clearTimeout(lockTimer);
@@ -100,7 +145,7 @@
     const tx = d.transaction(['meta', 'records', 'audit'], 'readwrite');
     ['meta', 'records', 'audit'].forEach((s) => tx.objectStore(s).clear());
     await done(tx);
-    key = null; salt = null; clearTimeout(lockTimer); emit('wiped');
+    key = null; salt = null; noPass = false; clearTimeout(lockTimer); emit('wiped');
   }
 
   /* ---------------- records ---------------- */
@@ -166,8 +211,9 @@
   }
 
   window.ChiStore = {
-    exists, create, unlock, lock, wipe, put, putMany, get, all, clearRecords, audit, auditLog,
+    exists, create, unlock, autoOpen, migrate, lock, wipe, put, putMany, get, all, clearRecords, audit, auditLog,
     get unlocked() { return !!key; },
+    get noPass() { return noPass; },
     onChange: (f) => listeners.add(f),
     touch,
   };
