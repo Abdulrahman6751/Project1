@@ -79,6 +79,13 @@ window.I18N_EN = {
     'تم الاستعلام اليدوي — اضغط للتعديل': 'Manual lookup done — click to edit',
     '✓ تم (تعديل)': '✓ Done (edit)',
     'قراءة PDF': 'Read PDF',
+    'استيراد آخر PDF نُزِّل': 'Import latest downloaded PDF',
+    'يطلب الإذن لمجلد التنزيلات مرة واحدة، ثم يسحب أحدث ملف PDF نزّلته': 'Asks once for permission to the Downloads folder, then pulls the newest PDF you downloaded',
+    'هذا المتصفح لا يدعم الربط بمجلد التنزيلات — استخدم السحب أو «قراءة PDF».': 'This browser does not support linking the Downloads folder — use drag-and-drop or "Read PDF".',
+    'لم يُسمح بقراءة المجلد.': 'Folder read permission was not granted.',
+    'جاري البحث عن آخر ملف PDF في مجلد التنزيلات...': 'Looking for the newest PDF in the Downloads folder...',
+    'لا يوجد ملف PDF في المجلد — نزّل النتيجة أولاً.': 'No PDF in the folder — download the result first.',
+    'تعذّر الوصول لمجلد التنزيلات — استخدم السحب أو «قراءة PDF».': 'Could not access the Downloads folder — use drag-and-drop or "Read PDF".',
   },
   runs: {
     'منصة تحليل بيانات المراجعين': 'Visitor Data Analytics Platform', 'تجمع الجوف الصحي': 'Al-Jouf Health Cluster',

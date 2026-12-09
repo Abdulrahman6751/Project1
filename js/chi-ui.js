@@ -542,6 +542,33 @@
     const pdfInput = el('input', { type: 'file', id: 'mPdf', accept: '.pdf,application/pdf', class: 'chi-pdf-input', onchange: (e) => readPdf(e.target.files[0]) });
     const sortBtn = el('button', { class: 'btn', type: 'button', onclick: () => applyParsed(paste.value) }, icon('i-merge'), el('span', {}, 'فرز وتعبئة'));
     const pdfBtn = el('label', { class: 'btn', for: 'mPdf', title: 'اقرأ نتيجة التأمين من ملف PDF نزّلته من الموقع' }, icon('i-xls'), el('span', {}, 'قراءة PDF'), pdfInput);
+    // one-time grant to the Downloads folder (Chrome/Edge), then one click pulls the newest PDF — no dragging each time.
+    const importLatest = async () => {
+      if (!window.showDirectoryPicker) { msg.className = 'status err'; msg.textContent = 'هذا المتصفح لا يدعم الربط بمجلد التنزيلات — استخدم السحب أو «قراءة PDF».'; return; }
+      try {
+        if (!st.dlDir) st.dlDir = await window.showDirectoryPicker({ id: 'chi-downloads', startIn: 'downloads', mode: 'read' });
+        if (st.dlDir.queryPermission) {
+          let p = await st.dlDir.queryPermission({ mode: 'read' });
+          if (p !== 'granted' && st.dlDir.requestPermission) p = await st.dlDir.requestPermission({ mode: 'read' });
+          if (p !== 'granted') { st.dlDir = null; msg.className = 'status err'; msg.textContent = 'لم يُسمح بقراءة المجلد.'; return; }
+        }
+        msg.className = 'status'; msg.textContent = 'جاري البحث عن آخر ملف PDF في مجلد التنزيلات...';
+        let newest = null;
+        for await (const [name, h] of st.dlDir.entries()) {
+          if (h.kind !== 'file' || !/\.pdf$/i.test(name)) continue;
+          const file = await h.getFile();
+          if (!newest || file.lastModified > newest.lastModified) newest = file;
+        }
+        if (!newest) { msg.className = 'status err'; msg.textContent = 'لا يوجد ملف PDF في المجلد — نزّل النتيجة أولاً.'; return; }
+        await readPdf(newest);
+      } catch (e) {
+        if (e && e.name === 'AbortError') return; // the employee closed the folder picker
+        st.dlDir = null; msg.className = 'status err'; msg.textContent = 'تعذّر الوصول لمجلد التنزيلات — استخدم السحب أو «قراءة PDF».';
+      }
+    };
+    const importBtn = window.showDirectoryPicker
+      ? el('button', { class: 'btn', type: 'button', title: 'يطلب الإذن لمجلد التنزيلات مرة واحدة، ثم يسحب أحدث ملف PDF نزّلته', onclick: importLatest }, icon('i-download'), el('span', {}, 'استيراد آخر PDF نُزِّل'))
+      : '';
     ['dragover', 'dragenter'].forEach((ev) => paste.addEventListener(ev, (e) => { e.preventDefault(); paste.classList.add('over'); }));
     ['dragleave', 'drop'].forEach((ev) => paste.addEventListener(ev, (e) => { e.preventDefault(); paste.classList.remove('over'); }));
     paste.addEventListener('drop', (e) => { const f = [...(e.dataTransfer.files || [])].find((x) => /pdf$/i.test(x.name) || x.type === 'application/pdf'); if (f) readPdf(f); });
@@ -576,7 +603,7 @@
     } },
       el('p', { class: 'muted' }, 'استعلم من صفحة المجلس الرسمية (الرقم منسوخ في الحافظة)، حل رمز التحقق، ثم انسخ النتيجة والصقها بالأسفل أو اكتبها. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.'),
       el('div', { class: 'chi-mrow' }, el('label', { class: 'chi-mfield' }, el('span', {}, 'اسم الموظف'), op), el('label', { class: 'chi-mfield' }, el('span', {}, 'نتيجة التأمين (أو اضغط 1 ساري · 2 منتهي · 3 لا يوجد)'), outcome)),
-      el('div', { class: 'chi-paste-row' }, paste, el('div', { class: 'chi-paste-btns' }, sortBtn, pdfBtn)),
+      el('div', { class: 'chi-paste-row' }, paste, el('div', { class: 'chi-paste-btns' }, sortBtn, pdfBtn, importBtn)),
       grid, msg, actions);
     $('#dlgTitle').replaceChildren(keep(el('bdi', {}, r.name || '—')), ' — ', keep(el('bdi', {}, st.showIds ? r.id : C.maskId(r.id))));
     $('#dlgBody').replaceChildren(body);
