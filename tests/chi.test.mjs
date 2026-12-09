@@ -101,30 +101,31 @@ test('stats and exportRows', () => {
   const s = C.stats(recs);
   assert.deepEqual([s.total, s.active, s.not_found, s.failed, s.pending, s.succeeded, s.completion], [4, 1, 1, 1, 1, 2, 50]);
   const rows = C.exportRows(recs);
-  assert.equal(rows[0].length, 11);
-  assert.deepEqual(rows[1], ['a', '1', 'X', 'P1', 'ساري', '2026-01-01', '2026-12-31', 'تأمين ساري', '2026-12-09T10:00:00Z', 'مجلس الضمان الصحي (ربط رسمي)', '']);
+  assert.equal(rows[0].length, 10);
+  assert.deepEqual(rows[1], ['a', '1', 'X', 'P1', 'ساري', '2026-01-01', '2026-12-31', 'تأمين ساري', '2026-12-09T10:00:00Z', 'مجلس الضمان الصحي (ربط رسمي)']);
   assert.equal(rows[3][7], 'فشل الاستعلام');
   assert.equal(rows[4][2], '');
 });
 
-test('manualResult: builds a result from an employee lookup, cleans fields, tags source and operator', () => {
-  const r = C.manualResult({ outcome: 'active', fields: { insurer: ' بوبا ', policyNumber: 'P9', junk: 'x', endDate: '' }, operator: ' سارة ' });
+test('manualResult: builds a result from an employee lookup, cleans fields, tags source', () => {
+  const r = C.manualResult({ outcome: 'active', fields: { insurer: ' بوبا ', policyNumber: 'P9', junk: 'x', endDate: '' } });
   assert.equal(r.found, true);
   assert.equal(r.outcome, 'active');
   assert.deepEqual(r.fields, { insurer: 'بوبا', policyNumber: 'P9' });
   assert.equal(r.manual, true);
-  assert.equal(r.operator, 'سارة');
+  assert.equal(r.operator, undefined); // operator field removed
   assert.match(r.source, /يدوي/);
-  const nf = C.manualResult({ outcome: 'not_found', fields: { insurer: 'ignored' }, operator: 'x' });
+  const nf = C.manualResult({ outcome: 'not_found', fields: { insurer: 'ignored' } });
   assert.equal(nf.found, false);
   assert.deepEqual(nf.fields, {}); // nothing kept when there is no insurance
-  assert.equal(C.manualResult({ outcome: 'expired', operator: 'x' }).outcome, 'expired');
-  assert.throws(() => C.manualResult({ outcome: 'active_unknown_status', operator: 'x' }), /invalid-outcome/);
+  assert.equal(C.manualResult({ outcome: 'expired' }).outcome, 'expired');
+  assert.throws(() => C.manualResult({ outcome: 'active_unknown_status' }), /invalid-outcome/);
   // a manual record flows through outcome/stats/export like any other
   const rec = { id: '1', name: 'ن', result: r, checkedAt: '2026-12-09T10:00:00Z' };
   assert.equal(C.outcomeOf(rec), 'active');
   assert.equal(C.stats([rec]).succeeded, 1);
-  assert.deepEqual(C.exportRows([rec])[1].slice(-2), ['إدخال يدوي من الموظف', 'سارة']);
+  assert.equal(C.exportRows([rec])[1].at(-1), 'إدخال يدوي من الموظف'); // last column is the data source
+  assert.equal(C.exportRows([rec])[0].length, 10); // operator column removed
 });
 
 test('parseResultText: sorts a pasted official result into fields without inventing anything', () => {
@@ -167,7 +168,7 @@ test('parseResultText: sorts a pasted official result into fields without invent
   assert.deepEqual(e.fields, {});
 
   // a parsed paste feeds manualResult unchanged
-  const r = C.manualResult({ outcome: a.outcome, fields: a.fields, operator: 'ن' });
+  const r = C.manualResult({ outcome: a.outcome, fields: a.fields });
   assert.equal(r.fields.insurer, 'بوبا العربية');
 });
 

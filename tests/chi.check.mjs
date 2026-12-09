@@ -132,9 +132,9 @@ await page.evaluate(() => { window.open = () => null; });
 const callsBeforeManual = verifyCalls;
 await page.click('#chiFilters [data-f=failed]');
 await page.click('#chiTable tbody tr:first-child .chi-rowact button:first-child'); // "استعلام يدوي"
-await page.waitForSelector('dialog[open] #mOp');
+await page.waitForSelector('dialog[open] #mOutcome');
 check(await page.$('dialog[open] #mPdf') !== null && await page.$('dialog[open] label[for=mPdf]') !== null, 'manual form offers a PDF-read control');
-await page.fill('#mOp', 'الموظف أحمد');
+check(await page.$('dialog[open] #mOp') === null, 'operator-name field removed from the manual form');
 // paste the result copied from the CHI page → the platform sorts it into the fields
 await page.fill('#mPaste', 'شركة التأمين: شركة التأمين التعاونية\nرقم الوثيقة: POL-MANUAL-1\nحالة التأمين: ساري\nتاريخ الانتهاء: 31/12/2027');
 await page.click('dialog[open] .chi-paste-row button');
@@ -146,7 +146,7 @@ check(verifyCalls === callsBeforeManual, 'manual verification sends no backend r
 const sM = await page.evaluate(() => window.ChiCore.stats(window.ChiUI.state.records));
 check(sM.failed === 0 && sM.succeeded === 12, 'manual entry turned the failed record into a successful one');
 const manualRec = await page.evaluate(() => window.ChiUI.state.records.find((r) => r.result && r.result.manual));
-check(manualRec && manualRec.result.operator === 'الموظف أحمد' && manualRec.result.fields.insurer === 'شركة التأمين التعاونية' && manualRec.result.fields.policyNumber === 'POL-MANUAL-1', 'manual result stored with operator and the pasted insurer/policy');
+check(manualRec && manualRec.result.operator === undefined && manualRec.result.fields.insurer === 'شركة التأمين التعاونية' && manualRec.result.fields.policyNumber === 'POL-MANUAL-1', 'manual result stored the pasted insurer/policy, no operator field');
 await page.screenshot({ path: out + '/7-manual.png' });
 await page.click('#chiFilters [data-f=all]'); // export follows the active filter
 const doneBtn = await page.evaluate(() => {
@@ -160,13 +160,13 @@ const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#chiE
 await dl.saveAs(out + '/export.xlsx');
 const ex = XLSX.readFile(out + '/export.xlsx');
 const rows = XLSX.utils.sheet_to_json(ex.Sheets['نتائج التحقق'], { header: 1 });
-check(rows[0].join('|') === 'اسم المراجع|رقم الهوية / الإقامة|شركة التأمين|رقم الوثيقة|حالة التأمين|تاريخ البداية|تاريخ الانتهاء|نتيجة الاستعلام|تاريخ التحقق|مصدر البيانات|أدخله', 'export header columns');
+check(rows[0].join('|') === 'اسم المراجع|رقم الهوية / الإقامة|شركة التأمين|رقم الوثيقة|حالة التأمين|تاريخ البداية|تاريخ الانتهاء|نتيجة الاستعلام|تاريخ التحقق|مصدر البيانات', 'export header columns');
 check(rows.length === 13 && rows.slice(1).every((r) => ids.includes(String(r[1]))), 'export has 12 rows with full IDs');
 const nf = rows.find((r) => r[7] === 'لا يوجد تأمين');
 check(nf && !nf[2] && !nf[3], 'not-found rows have empty insurer/policy (nothing invented)');
 check(rows.filter((r) => r[7] === 'فشل الاستعلام').length === 0, 'the failed row is now the manual entry');
-const manRow = rows.find((r) => r[10] === 'الموظف أحمد');
-check(manRow && manRow[9] === 'إدخال يدوي من الموظف' && manRow[2] === 'شركة التأمين التعاونية', 'export marks the manual row source and operator');
+const manRow = rows.find((r) => r[2] === 'شركة التأمين التعاونية');
+check(manRow && manRow[9] === 'إدخال يدوي من الموظف', 'export marks the manual row data source');
 
 // audit log
 await page.click('#chiAudit');

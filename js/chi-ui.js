@@ -25,7 +25,6 @@
   const ERR = { network: 'تعذّر الاتصال', UPSTREAM_ERROR: 'خطأ من مصدر المجلس', UPSTREAM_REJECTED: 'رفض المصدر الطلب', rate_limited: 'تجاوز حد الطلبات', INVALID_ID: 'رقم غير صالح', 'invalid-result': 'رد غير صالح' };
   const errLabel = (c) => ERR[c] || c;
   const SS_KEY = 'nsp-chi-access'; // platform access key: this tab only (sessionStorage), never localStorage
-  const OP_KEY = 'nsp-chi-operator';
   // Official CHI public lookup page — opened for the employee to run the lookup themselves (solve the CAPTCHA, consent, read the result).
   const CHI_URL = 'https://www.chi.gov.sa/ServicesDirectory/Pages/Eservices-CheckInsurance.aspx?servicename=checkinsurance';
 
@@ -462,9 +461,6 @@
   /* ============================== assisted manual verification ==============================
      The employee runs the lookup on the official CHI page (solving the CAPTCHA and consenting there),
      then records what they read. The platform never submits that page or bypasses its verification. */
-  const opName = () => { try { return sessionStorage.getItem(OP_KEY) || ''; } catch (e) { return ''; } };
-  const setOp = (v) => { try { if (v) sessionStorage.setItem(OP_KEY, v); else sessionStorage.removeItem(OP_KEY); } catch (e) { /* storage unavailable */ } };
-
   async function manualVerify(r, openPage = true) {
     let copied = true;
     try { await navigator.clipboard.writeText(r.id); } catch (e) { copied = false; }
@@ -520,7 +516,6 @@
   function openManualForm(r) {
     const f = (r.result && r.result.fields) || {};
     const cur = r.result ? C.outcomeOf(r) : 'active';
-    const op = el('input', { type: 'text', id: 'mOp', value: (r.result && r.result.operator) || opName(), placeholder: 'اسم الموظف المُستعلِم', required: true, autocomplete: 'off' });
     const outcome = el('select', { id: 'mOutcome' }, [['active', 'تأمين ساري'], ['expired', 'تأمين منتهي'], ['not_found', 'لا يوجد تأمين']].map(([v, l]) => el('option', { value: v, selected: v === cur || undefined }, l)));
     const field = (key, label) => el('label', { class: 'chi-mfield' }, el('span', {}, label), el('input', { type: 'text', 'data-k': key, value: f[key] || '', autocomplete: 'off' }));
     const grid = el('div', { class: 'chi-mgrid' }, [['insurer', 'شركة التأمين'], ['policyNumber', 'رقم الوثيقة'], ['status', 'حالة التأمين (كما تظهر)'], ['startDate', 'تاريخ البداية'], ['endDate', 'تاريخ الانتهاء'], ['class', 'الفئة'], ['network', 'الشبكة الطبية'], ['coverage', 'بيانات التغطية']].map(([k, l]) => field(k, l)));
@@ -580,14 +575,11 @@
     ['dragleave', 'drop'].forEach((ev) => paste.addEventListener(ev, (e) => { e.preventDefault(); paste.classList.remove('over'); }));
     paste.addEventListener('drop', (e) => { const f = [...(e.dataTransfer.files || [])].find((x) => /pdf$/i.test(x.name) || x.type === 'application/pdf'); if (f) readPdf(f); });
     const save = async (closeAfter) => {
-      const operator = op.value.trim();
-      if (!operator) { msg.className = 'status err'; msg.textContent = 'اكتب اسم الموظف المُستعلِم.'; op.focus(); return false; }
       const fields = {};
       grid.querySelectorAll('input[data-k]').forEach((i) => { if (i.value.trim()) fields[i.getAttribute('data-k')] = i.value.trim(); });
-      const res = C.manualResult({ outcome: outcome.value, fields, operator });
+      const res = C.manualResult({ outcome: outcome.value, fields });
       Object.assign(r, { result: res, state: 'done', checkedAt: new Date().toISOString(), lastError: null, attempts: (r.attempts || 0) + 1 });
       await S.put(r);
-      setOp(operator);
       await S.audit('manual.verify', { idMasked: C.maskId(r.id), outcome: C.outcomeOf(r) });
       renderAll();
       if (closeAfter) $('#dlg').close();
@@ -609,13 +601,13 @@
       else if (!typing && ['1', '2', '3'].includes(e.key)) { outcome.value = { 1: 'active', 2: 'expired', 3: 'not_found' }[e.key]; syncGrid(); }
     } },
       el('p', { class: 'muted' }, 'استعلم من صفحة المجلس الرسمية (الرقم منسوخ في الحافظة)، حل رمز التحقق، ثم انسخ النتيجة والصقها بالأسفل أو اكتبها. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.'),
-      el('div', { class: 'chi-mrow' }, el('label', { class: 'chi-mfield' }, el('span', {}, 'اسم الموظف'), op), el('label', { class: 'chi-mfield' }, el('span', {}, 'نتيجة التأمين (أو اضغط 1 ساري · 2 منتهي · 3 لا يوجد)'), outcome)),
+      el('div', { class: 'chi-mrow' }, el('label', { class: 'chi-mfield' }, el('span', {}, 'نتيجة التأمين (أو اضغط 1 ساري · 2 منتهي · 3 لا يوجد)'), outcome)),
       el('div', { class: 'chi-paste-row' }, paste, el('div', { class: 'chi-paste-btns' }, sortBtn, pdfBtn, importBtn)),
       grid, msg, actions);
     $('#dlgTitle').replaceChildren(keep(el('bdi', {}, r.name || '—')), ' — ', keep(el('bdi', {}, st.showIds ? r.id : C.maskId(r.id))));
     $('#dlgBody').replaceChildren(body);
     $('#dlg').showModal();
-    setTimeout(() => (op.value ? paste.focus() : op.focus()), 0);
+    setTimeout(() => paste.focus(), 0);
   }
 
   async function exportXlsx() {
@@ -623,7 +615,7 @@
     if (!rows.length) return;
     const aoa = C.exportRows(rows);
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = [28, 16, 24, 18, 14, 14, 14, 16, 20, 22, 18].map((w) => ({ wch: w }));
+    ws['!cols'] = [28, 16, 24, 18, 14, 14, 14, 16, 20, 22].map((w) => ({ wch: w }));
     ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: aoa[0].length - 1 } }) };
     for (let c = 0; c < aoa[0].length; c++) {
       const cell = ws[XLSX.utils.encode_cell({ r: 0, c })];
