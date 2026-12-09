@@ -1846,7 +1846,8 @@ window.I18N_EN = {
     '✓ تم (تعديل)': '✓ Done (edit)',
     'قراءة PDF': 'Read PDF',
     'استيراد آخر PDF نُزِّل': 'Import latest downloaded PDF',
-    'يطلب الإذن لمجلد التنزيلات مرة واحدة، ثم يسحب أحدث ملف PDF نزّلته': 'Asks once for permission to the Downloads folder, then pulls the newest PDF you downloaded',
+    'اختر مجلد التنزيلات مرة واحدة، ثم تُسحب أحدث نتيجة PDF بضغطة': 'Pick the Downloads folder once, then the newest PDF result is pulled with one click',
+    'اختر مجلد «التنزيلات» مرة واحدة فقط — ستتذكّره المنصة بعد ذلك.': 'Pick the Downloads folder just once — the platform will remember it after that.',
     'هذا المتصفح لا يدعم الربط بمجلد التنزيلات — استخدم السحب أو «قراءة PDF».': 'This browser does not support linking the Downloads folder — use drag-and-drop or "Read PDF".',
     'لم يُسمح بقراءة المجلد.': 'Folder read permission was not granted.',
     'جاري البحث عن آخر ملف PDF في مجلد التنزيلات...': 'Looking for the newest PDF in the Downloads folder...',
@@ -3900,6 +3901,26 @@ window.I18N_EN = {
     return text;
   }
 
+  /* Remembers the chosen Downloads-folder handle across reloads, so the employee picks the folder only once ever;
+     later sessions need at most a single "allow" (requestPermission), not the folder-navigation dialog again. */
+  function dlHandle(method, val) {
+    return new Promise((resolve) => {
+      let r;
+      try { r = indexedDB.open('nsp-chi-fs', 1); } catch (e) { return resolve(null); }
+      r.onupgradeneeded = () => r.result.createObjectStore('h');
+      r.onerror = () => resolve(null);
+      r.onsuccess = () => {
+        const db = r.result;
+        try {
+          const tx = db.transaction('h', method === 'get' ? 'readonly' : 'readwrite');
+          const os = tx.objectStore('h');
+          if (method === 'get') { const g = os.get('downloads'); g.onsuccess = () => resolve(g.result || null); g.onerror = () => resolve(null); }
+          else { os.put(val, 'downloads'); tx.oncomplete = () => resolve(true); tx.onerror = () => resolve(false); }
+        } catch (e) { resolve(method === 'get' ? null : false); }
+      };
+    });
+  }
+
   function startManualWalk() {
     const list = filtered().filter((r) => ['pending', 'failed'].includes(C.outcomeOf(r)));
     if (!list.length) { setRunMsg('لا توجد أرقام تنتظر الاستعلام اليدوي ضمن التصفية الحالية.', false); return; }
@@ -3938,19 +3959,30 @@ window.I18N_EN = {
     const pdfInput = el('input', { type: 'file', id: 'mPdf', accept: '.pdf,application/pdf', class: 'chi-pdf-input', onchange: (e) => readPdf(e.target.files[0]) });
     const sortBtn = el('button', { class: 'btn', type: 'button', onclick: () => applyParsed(paste.value) }, icon('i-merge'), el('span', {}, 'فرز وتعبئة'));
     const pdfBtn = el('label', { class: 'btn', for: 'mPdf', title: 'اقرأ نتيجة التأمين من ملف PDF نزّلته من الموقع' }, icon('i-xls'), el('span', {}, 'قراءة PDF'), pdfInput);
-    // one-time grant to the Downloads folder (Chrome/Edge), then one click pulls the newest PDF — no dragging each time.
+    // Pick the Downloads folder once (Chrome requires a user-chosen folder; there is no "grant Downloads" shortcut).
+    // The handle is remembered across reloads, so later sessions need at most a single "allow", then one click pulls the newest PDF.
+    const ensureDir = async () => {
+      if (st.dlDir) return st.dlDir;
+      const saved = await dlHandle('get');
+      if (saved && saved.queryPermission) {
+        let p = await saved.queryPermission({ mode: 'read' });
+        if (p !== 'granted' && saved.requestPermission) p = await saved.requestPermission({ mode: 'read' }); // a single "allow", not the folder dialog
+        if (p === 'granted') { st.dlDir = saved; return saved; }
+      }
+      // first time ever (or access revoked) → the browser needs the employee to choose the folder once
+      msg.className = 'status'; msg.textContent = 'اختر مجلد «التنزيلات» مرة واحدة فقط — ستتذكّره المنصة بعد ذلك.';
+      const dir = await window.showDirectoryPicker({ id: 'chi-downloads', startIn: 'downloads', mode: 'read' });
+      st.dlDir = dir; await dlHandle('set', dir);
+      return dir;
+    };
     const importLatest = async () => {
       if (!window.showDirectoryPicker) { msg.className = 'status err'; msg.textContent = 'هذا المتصفح لا يدعم الربط بمجلد التنزيلات — استخدم السحب أو «قراءة PDF».'; return; }
       try {
-        if (!st.dlDir) st.dlDir = await window.showDirectoryPicker({ id: 'chi-downloads', startIn: 'downloads', mode: 'read' });
-        if (st.dlDir.queryPermission) {
-          let p = await st.dlDir.queryPermission({ mode: 'read' });
-          if (p !== 'granted' && st.dlDir.requestPermission) p = await st.dlDir.requestPermission({ mode: 'read' });
-          if (p !== 'granted') { st.dlDir = null; msg.className = 'status err'; msg.textContent = 'لم يُسمح بقراءة المجلد.'; return; }
-        }
+        const dir = await ensureDir();
+        if (!dir) { msg.className = 'status err'; msg.textContent = 'لم يُسمح بقراءة المجلد.'; return; }
         msg.className = 'status'; msg.textContent = 'جاري البحث عن آخر ملف PDF في مجلد التنزيلات...';
         let newest = null;
-        for await (const [name, h] of st.dlDir.entries()) {
+        for await (const [name, h] of dir.entries()) {
           if (h.kind !== 'file' || !/\.pdf$/i.test(name)) continue;
           const file = await h.getFile();
           if (!newest || file.lastModified > newest.lastModified) newest = file;
@@ -3963,7 +3995,7 @@ window.I18N_EN = {
       }
     };
     const importBtn = window.showDirectoryPicker
-      ? el('button', { class: 'btn', type: 'button', title: 'يطلب الإذن لمجلد التنزيلات مرة واحدة، ثم يسحب أحدث ملف PDF نزّلته', onclick: importLatest }, icon('i-download'), el('span', {}, 'استيراد آخر PDF نُزِّل'))
+      ? el('button', { class: 'btn', type: 'button', title: 'اختر مجلد التنزيلات مرة واحدة، ثم تُسحب أحدث نتيجة PDF بضغطة', onclick: importLatest }, icon('i-download'), el('span', {}, 'استيراد آخر PDF نُزِّل'))
       : '';
     ['dragover', 'dragenter'].forEach((ev) => paste.addEventListener(ev, (e) => { e.preventDefault(); paste.classList.add('over'); }));
     ['dragleave', 'drop'].forEach((ev) => paste.addEventListener(ev, (e) => { e.preventDefault(); paste.classList.remove('over'); }));
