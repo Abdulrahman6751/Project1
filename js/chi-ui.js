@@ -33,7 +33,7 @@
     records: [],             // decrypted records (memory only while unlocked)
     roster: null, book: null, fileName: '', overrides: {},
     queue: null, run: null,  // run = {total, done, failed, startedAt}
-    filter: 'all', nat: 'all', q: '', page: 0, showIds: false,
+    filter: 'all', nat: 'all', q: '', page: 0, showIds: true,
     walk: null,              // assisted manual walk-through: {list, ix}
   };
   const byId = () => new Map(st.records.map((r) => [r.id, r]));
@@ -457,7 +457,7 @@
     st.page = Math.min(st.page, pages - 1);
     const slice = rows.slice(st.page * PAGE, st.page * PAGE + PAGE);
     const badge = (o) => el('span', { class: 'pill chi-o-' + o }, C.OUTCOMES[o]);
-    const tbl = el('table', { class: 'dt' },
+    const tbl = el('table', { class: 'dt chi-dt' },
       el('thead', {}, el('tr', {}, ['الاسم', 'رقم الهوية / الإقامة', 'شركة التأمين', 'رقم الوثيقة', 'حالة التأمين', 'تاريخ البداية', 'تاريخ الانتهاء', 'الفئة', 'نتيجة الاستعلام', 'تاريخ التحقق', ''].map((h) => el('th', {}, h)))),
       el('tbody', {}, slice.map((r) => {
         const f = (r.result && r.result.fields) || {};
@@ -485,7 +485,7 @@
             el('button', { class: 'btn small', type: 'button', onclick: () => showRecord(r) }, 'التفاصيل')));
       })));
     $('#chiTable').replaceChildren(
-      rows.length ? el('div', { class: 'tscroll' }, tbl) : el('p', { class: 'muted chi-empty' }, st.records.length ? 'لا توجد سجلات مطابقة للتصفية.' : 'لا توجد بيانات بعد — ارفع ملف المراجعين أعلاه.'),
+      rows.length ? el('div', { class: 'tscroll chi-tscroll' }, tbl) : el('p', { class: 'muted chi-empty' }, st.records.length ? 'لا توجد سجلات مطابقة للتصفية.' : 'لا توجد بيانات بعد — ارفع ملف المراجعين أعلاه.'),
       pages > 1 ? el('div', { class: 'pager' },
         el('button', { class: 'btn small', type: 'button', disabled: st.page === 0 || undefined, onclick: () => { st.page--; renderTable(); } }, 'السابق'),
         el('span', {}, `${fmtN(st.page + 1)} / ${fmtN(pages)}`),
@@ -534,7 +534,7 @@
     const num = C.displayId(r);
     if (!num) { toast('لا يوجد رقم هوية أو إقامة لهذا المراجع في الملف'); return false; }
     const ok = await copyText(num);
-    toast(ok ? `تم نسخ الرقم ${C.maskId(num)} — الصقه بـ Ctrl+V` : 'تعذّر النسخ — انسخ الرقم يدوياً من التفاصيل');
+    toast(ok ? `تم نسخ الرقم ${st.showIds ? num : C.maskId(num)} — الصقه بـ Ctrl+V` : 'تعذّر النسخ — انسخ الرقم يدوياً من التفاصيل');
     return ok;
   }
 

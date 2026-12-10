@@ -81,7 +81,10 @@ check(rosterTxt.includes('12 رقماً فريداً'), 'roster: 12 unique valid
 check(rosterTxt.includes('صفاً مكرراً') && rosterTxt.includes('بدون رقم هوية') && rosterTxt.includes('برقم ليس هوية/إقامة'), 'roster: duplicates / missing / invalid reported');
 check(rosterTxt.includes('3 مراجعاً بلا رقم هوية/إقامة') && rosterTxt.includes('رقم حدود'), 'roster: people without an ID/iqama are listed, not dropped (border number recognised)');
 check(rosterTxt.includes('9 غير سعودي'), 'roster: nationality line counts every non-Saudi, including the border-number one');
-check(!rosterTxt.includes(ids[5]), 'preview masks IDs by default');
+check(rosterTxt.includes(ids[5]), 'preview shows IDs in full by default');
+await page.uncheck('#chiShowIds');
+check(!(await page.textContent('#chiRoster')).includes(ids[5]), 'unticking "show full numbers" masks them');
+await page.check('#chiShowIds');
 await page.screenshot({ path: out + '/1-roster.png', fullPage: true });
 await page.click('#chiAdd');
 await page.waitForFunction(() => document.querySelector('#chiStatus').textContent.includes('حُفظ'));
@@ -216,6 +219,16 @@ check(!(await page.isVisible('#chiBody')) && (await page.locator('#chiTable tr')
 await page.click('#chiLock button');
 await page.waitForSelector('#chiBody:not([hidden])');
 check((await page.textContent('#chiKpis .kpi:first-child .v')).trim() === '15', 'show-data reopens without a passphrase');
+
+// the results table fits the page width (no sideways scroll) and numbers are shown in full by default
+for (const w of [1400, 1280]) {
+  await page.setViewportSize({ width: w, height: 1000 });
+  const fit = await page.evaluate(() => { const d = document.querySelector('.chi-tscroll'); return d.scrollWidth - d.clientWidth; });
+  check(fit <= 1, `results table fits at ${w}px without a horizontal scrollbar (overflow ${fit}px)`);
+}
+await page.setViewportSize({ width: 1400, height: 1000 });
+const idCells = await page.$$eval('#chiTable tbody .chi-copyid', (b) => b.map((x) => x.textContent));
+check(idCells.length > 0 && idCells.every((t) => !t.includes('*')), 'ID numbers are shown in full by default');
 
 // click a number → the FULL number is copied (even while shown masked), for checkable and no-ID patients alike
 const clip = () => page.evaluate(() => navigator.clipboard.readText());
