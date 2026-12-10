@@ -363,6 +363,10 @@ dialog::backdrop { background: rgba(10, 20, 40, .42); backdrop-filter: blur(2px)
 .chi-fact span { display: block; color: var(--ink-3); font-size: 12px; margin-bottom: 2px; }
 .chi-fact bdi { font-weight: 700; font-size: 15px; color: var(--ink); }
 .chi-facts-old { margin: 0 0 14px; }
+.chi-copyid { all: unset; cursor: copy; font: inherit; font-variant-numeric: tabular-nums; border-bottom: 1px dashed var(--line); padding: 1px 2px; border-radius: 4px; }
+.chi-copyid:hover { background: var(--brand-50); color: var(--brand-600); }
+.chi-copyid:focus-visible { outline: 2px solid var(--brand-600); outline-offset: 2px; }
+.chi-copyid small { color: var(--brand-600); font-size: 11.5px; }
 .chi-natline { margin: 4px 0 0; font-size: 13.5px; color: var(--ink-2); }
 
 /* assisted manual verification */

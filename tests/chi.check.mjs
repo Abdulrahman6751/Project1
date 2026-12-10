@@ -60,6 +60,7 @@ XLSX.writeFile(wb, xlsxPath);
 
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 }, acceptDownloads: true });
+await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
@@ -215,6 +216,50 @@ check(!(await page.isVisible('#chiBody')) && (await page.locator('#chiTable tr')
 await page.click('#chiLock button');
 await page.waitForSelector('#chiBody:not([hidden])');
 check((await page.textContent('#chiKpis .kpi:first-child .v')).trim() === '15', 'show-data reopens without a passphrase');
+
+// click a number → the FULL number is copied (even while shown masked), for checkable and no-ID patients alike
+const clip = () => page.evaluate(() => navigator.clipboard.readText());
+await page.fill('#chiSearch', 'M599');
+await page.click('#chiTable tbody tr:first-child .chi-copyid');
+check((await clip()) === '3123456789', 'clicking a border-number patient copies the number');
+await page.fill('#chiSearch', 'Visitor 1');
+await page.click('#chiTable tbody tr:first-child .chi-copyid');
+check((await clip()) === ids[9], 'clicking a masked iqama copies the full number');
+// the async Clipboard API refused (focus/permission) → the textarea fallback still copies
+await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('denied')); });
+await page.fill('#chiSearch', 'M599');
+await page.evaluate(() => { const t = document.createElement('textarea'); t.value = 'x'; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); });
+await page.click('#chiTable tbody tr:first-child .chi-copyid');
+check((await clip()) === '3123456789', 'copy still works when the Clipboard API is refused (fallback)');
+// the manual-lookup button copies too, and the details offer a copy button
+await page.click('#chiTable tbody tr:first-child .chi-rowact button:first-child');
+await page.waitForSelector('dialog[open] .chi-facts .chi-copyid');
+check((await clip()) === '3123456789', 'manual entry button copies the number of a no-ID patient');
+await page.click('#dlgClose');
+await page.fill('#chiSearch', '');
+await page.reload();
+await page.click('#nav [data-view=chi]');
+await page.waitForSelector('#chiBody:not([hidden])');
+
+// a "no ID" record saved by an older version (its iqama was in a column not read then) is removed on re-upload,
+// and a manual result it carried moves to the right record
+await page.evaluate(async () => {
+  await window.ChiStore.put({ id: 'MRN:M501', idText: '', verifiable: false, name: 'Visitor 1', names: ['Visitor 1'], mrns: ['M501'], visit: [], nat: 'unknown',
+    sources: [{ file: 'roster.xlsx', sheet: 'ER', row: 3 }], state: 'done', attempts: 1, checkedAt: new Date().toISOString(), lastError: null,
+    result: { found: true, status: 'active', fields: { insurer: 'STALE-MANUAL' }, extra: [], source: 'manual', manual: true, outcome: 'active' } });
+});
+await page.reload();
+await page.click('#nav [data-view=chi]');
+await page.waitForSelector('#chiBody:not([hidden])');
+check((await page.textContent('#chiKpis .kpi:first-child .v')).trim() === '16', 'stale no-ID record present before re-upload');
+await page.setInputFiles('#chiFile', xlsxPath);
+await page.waitForSelector('#chiAdd');
+await page.click('#chiAdd');
+await page.waitForFunction(() => document.querySelector('#chiStatus').textContent.includes('حُفظ'));
+check((await page.textContent('#chiStatus')).includes('صُحّح 1'), 're-upload reports the corrected record');
+check((await page.textContent('#chiKpis .kpi:first-child .v')).trim() === '15', 'stale no-ID record removed — no duplicate person');
+{ const left = await page.evaluate(async () => ({ stale: await window.ChiStore.get('MRN:M501'), rec: (await window.ChiStore.all()).find((r) => (r.names || []).includes('Visitor 1')) }));
+  check(!left.stale && left.rec && left.rec.verifiable !== false && left.rec.result && left.rec.result.fields.insurer, 'the person keeps their checkable record (with a result)'); }
 
 // legacy passphrase store → one-time migration to no-passphrase, keeping the data
 await page.evaluate(async () => { await window.ChiStore.wipe(); await window.ChiStore.create('old-pass-1234'); await window.ChiStore.put({ id: 'A1', name: 'legacy-rec', result: null }); window.ChiStore.lock(); });

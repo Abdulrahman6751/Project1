@@ -19,7 +19,7 @@
     // Strip formatting that exports and copy-paste leave around a number: spaces/NBSP, dashes, dots, commas,
     // a literal leading apostrophe or quotes, and invisible direction/zero-width/BOM marks. Letters stay, so a
     // passport number (A1234567) is still not taken for an ID.
-    const s = String(v).replace(/[٠-٩۰-۹]/g, (c) => DIGIT_MAP[c])
+    const s = String(v).replace(/[٠-٩۰-۹]/g, (c) => DIGIT_MAP[c]).replace(/^(\s*\d+)[.,]0+\s*$/, '$1') // "2123456789.0" from a text export
       .replace(/[\s\u00a0\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff'"`\u2018\u2019\u201c\u201d\-\u2013\u2014_.,\u060c]/g, '');
     return /^\d+$/.test(s) ? s : '';
   }
@@ -76,12 +76,39 @@
     return 'unknown';
   }
 
+  /** Does a header name an ID-type column (national ID, iqama, passport, border/document number)? */
+  const _ID_HEAD = /(هويه|هوية|اقامه|إقامة|اقامة|جواز|حدود|السجل المدني|national id|iqama|passport|border|civil id|document n|id no|id number|^id$)/i;
+  function isIdHeader(E, h) {
+    const t = String(h || '').trim();
+    if (!t || /(نوع|type)/i.test(t)) return false; // "ID Type" / "نوع الهوية" holds a label, not a number
+    if (/(تاريخ|date|expir|انتهاء|issue|اصدار|إصدار|مكان|place)/i.test(t)) return false; // ID expiry/issue date or place
+    const sc = E.scoreHeader ? E.scoreHeader(t) : [];
+    return (sc[0] && sc[0].key === 'idNumber') || _ID_HEAD.test(t);
+  }
+
+  /** Best number among a row's ID-type cells: a valid ID/iqama (check digit OK first), else any readable number
+      (border number, passport…) kept as text so it can still be shown and copied. */
+  function bestIdOf(cells) {
+    let firstText = null, validAny = null;
+    for (const c of cells) {
+      if (c.val instanceof Date) continue;
+      const id = normalizeId(c.val);
+      const v = validateId(id);
+      if (v.ok && v.checksum) return { id, raw: c.raw, text: id };
+      if (v.ok && !validAny) validAny = { id, raw: c.raw, text: id };
+      const t = rawIdText(c.val);
+      // a usable number has digits (border number, passport A1234567); "N/A" / "لا يوجد" is not a number
+      if (t && /\d{5,}/.test(t) && !firstText) firstText = { id, raw: c.raw, text: t };
+    }
+    return validAny || firstText || { id: '', raw: cells.length ? cells[0].raw : '', text: '' };
+  }
+
   /** A raw ID cell as text (digits/letters only), kept for people whose number cannot be checked at CHI. */
   const rawIdText = (v) => {
     if (v === null || v === undefined) return '';
     let s = typeof v === 'number' ? (Number.isFinite(v) ? String(Math.round(v)) : '') : String(v);
     try { s = s.normalize('NFKC'); } catch (e) { /* older engines */ }
-    return s.replace(/[٠-٩۰-۹]/g, (c) => DIGIT_MAP[c]).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+    return s.replace(/[٠-٩۰-۹]/g, (c) => DIGIT_MAP[c]).replace(/^(\s*\d+)[.,]0+\s*$/, '$1').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
   };
 
   /**
@@ -105,20 +132,22 @@
       const idCol = ov.id !== undefined ? ov.id : col('idNumber');
       const mrnCol = col('mrn'), ageCol = col('age'), natCol = col('nationality');
       const deptCol = col('department'), clinicCol = col('clinic'), vtCol = col('visitType');
-      const rep = { name: s.name, hidden: s.hidden, headerRow: s.headerRow, headers: s.headers, nameCol, idCol, rows: 0, note: s.note || '' };
+      // Files often split the number over several columns (National ID / Iqama No / Passport No / Border No).
+      // Read every ID-type column — the chosen one first — and take the best number the row actually holds.
+      const idCols = idCol < 0 ? [] : [idCol, ...s.headers.map((h, i) => i).filter((i) => i !== idCol && i !== col('mrn') && isIdHeader(E, s.headers[i]))];
+      const rep = { name: s.name, hidden: s.hidden, headerRow: s.headerRow, headers: s.headers, nameCol, idCol, idCols, rows: 0, note: s.note || '' };
       if (idCol < 0) { rep.note = rep.note || 'no-id-column'; sheets.push(rep); continue; }
       for (const g of s.rows) {
         if (!g.texts.some((t) => t !== '')) continue;
         const cell = (c) => (c >= 0 ? cleanName(g.texts[c]) : '');
         const name = cell(nameCol);
-        const raw = g.texts[idCol] ?? '';
-        const id = normalizeId(g.vals[idCol] ?? raw);
-        const v = validateId(id);
+        const pick = bestIdOf(idCols.map((c) => ({ raw: g.texts[c] ?? '', val: g.vals[c] ?? g.texts[c] ?? '' })));
+        const raw = pick.raw, id = pick.id, v = validateId(id);
         const natRaw = cell(natCol);
         const natCls = natRaw && E.classifyNationality ? E.classifyNationality(natRaw).cls : 'unknown';
         rows.push({
           sheet: s.name, row: g.r, name, idRaw: raw, id, valid: v.ok, kind: v.kind, reason: v.reason, checksum: v.checksum,
-          idText: id || rawIdText(g.vals[idCol] ?? raw), mrn: cell(mrnCol), age: cell(ageCol), natRaw, natCls,
+          idText: id || pick.text, mrn: cell(mrnCol), age: cell(ageCol), natRaw, natCls,
           visit: visitClass(E, [cell(vtCol), cell(deptCol), cell(clinicCol)]),
         });
         rep.rows++;

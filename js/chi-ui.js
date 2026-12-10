@@ -258,11 +258,32 @@
         map.set(key, rec); changed.push(rec); added++;
       }
     }
-    await S.putMany(changed);
+    // A "no ID" record saved from an earlier upload whose file rows now belong to someone else (e.g. the iqama was
+    // in a second column that is read now) is stale: remove it, moving any manual result to the right record.
+    const owner = new Map(); // file|sheet|row → key of the record that owns it in this upload
+    for (const rec of changed) for (const src of rec.sources || []) if (src.file === st.fileName) owner.set(src.file + '|' + src.sheet + '|' + src.row, rec.id);
+    const stale = [];
+    for (const old of map.values()) {
+      if (old.verifiable !== false) continue;
+      const mine = (old.sources || []).filter((src) => src.file === st.fileName);
+      const to = mine.map((src) => owner.get(src.file + '|' + src.sheet + '|' + src.row)).find((k) => k && k !== old.id);
+      if (!to) continue;
+      const target = map.get(to);
+      if (old.result && target && !target.result) {
+        Object.assign(target, { result: old.result, state: old.state, checkedAt: old.checkedAt, attempts: old.attempts || 0 });
+        if (!changed.includes(target)) changed.push(target);
+      }
+      stale.push(old.id);
+    }
+    for (const id of stale) map.delete(id);
+    const saved = changed.filter((rec) => !stale.includes(rec.id));
+    await S.putMany(saved);
+    if (stale.length) await S.removeMany(stale);
     st.records = [...map.values()];
-    await S.audit('roster.save', { count: changed.length });
+    await S.audit('roster.save', { count: saved.length });
     $('#chiStatus').className = 'status';
-    $('#chiStatus').textContent = `حُفظ ${fmtN(changed.length)} مراجعاً في القاعدة المشفّرة (${fmtN(added)} جديد، ${fmtN(changed.length - added)} موجود مسبقاً).`;
+    $('#chiStatus').textContent = `حُفظ ${fmtN(saved.length)} مراجعاً في القاعدة المشفّرة (${fmtN(added)} جديد، ${fmtN(saved.length - added)} موجود مسبقاً)` +
+      (stale.length ? ` — وصُحّح ${fmtN(stale.length)} سجلاً كان مصنّفاً «لا يمكن الاستعلام آلياً» خطأً.` : '.');
     st.roster = null; $('#chiRoster').replaceChildren(); $('#chiFile').value = '';
     renderAll();
   }
@@ -444,7 +465,9 @@
         const v = (x) => (x ? keep(el('bdi', {}, x)) : '');
         return el('tr', {},
           el('td', {}, keep(el('bdi', {}, (r.names && r.names.join(' / ')) || r.name || '—'))),
-          el('td', { class: 'num' }, keep(el('bdi', {}, idShown(r)))),
+          el('td', { class: 'num' }, C.displayId(r)
+            ? el('button', { class: 'chi-copyid', type: 'button', title: 'اضغط لنسخ الرقم', onclick: () => copyId(r) }, keep(el('bdi', {}, idShown(r))))
+            : keep(el('bdi', {}, '—'))),
           el('td', {}, v(f.insurer)), el('td', {}, v(f.policyNumber)), el('td', {}, v(f.status)),
           el('td', {}, v(f.startDate)), el('td', {}, v(f.endDate)), el('td', {}, v(f.class)),
           el('td', {}, badge(o), r.state === 'running' ? ' …' : '', o === 'failed' && r.lastError ? el('small', { class: 'muted' }, ' ', errLabel(r.lastError)) : ''),
@@ -493,12 +516,33 @@
   /* ============================== assisted manual verification ==============================
      The employee runs the lookup on the official CHI page (solving the CAPTCHA and consenting there),
      then records what they read. The platform never submits that page or bypasses its verification. */
+  /** Copies text to the clipboard. The async Clipboard API can be refused (focus moved, permissions, older
+      browser), so fall back to a hidden textarea + execCommand('copy') inside the same click. */
+  async function copyText(text) {
+    if (!text) return false;
+    try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (e) { /* fall back */ }
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+
+  /** Click on a number: copy the full number (even while it is shown masked). */
+  async function copyId(r) {
+    const num = C.displayId(r);
+    if (!num) { toast('لا يوجد رقم هوية أو إقامة لهذا المراجع في الملف'); return false; }
+    const ok = await copyText(num);
+    toast(ok ? `تم نسخ الرقم ${C.maskId(num)} — الصقه بـ Ctrl+V` : 'تعذّر النسخ — انسخ الرقم يدوياً من التفاصيل');
+    return ok;
+  }
+
   async function manualVerify(r, openPage = true) {
     const num = C.displayId(r); // the patient's real number (never the internal key of a no-ID record)
-    let copied = !!num;
-    if (num) { try { await navigator.clipboard.writeText(num); } catch (e) { copied = false; } }
+    const copied = await copyText(num); // copy BEFORE opening the CHI tab, while the click still counts
     if (openPage) window.open(CHI_URL, 'chi_official', 'noopener');
-    toast(copied ? 'تم نسخ رقم الهوية — الصقه في صفحة المجلس (Ctrl+V)' : 'افتح صفحة المجلس وأدخل الرقم يدوياً');
+    toast(copied ? 'تم نسخ رقم الهوية — الصقه في صفحة المجلس (Ctrl+V)' : num ? 'تعذّر النسخ — أدخل الرقم يدوياً في صفحة المجلس' : 'لا يوجد رقم هوية أو إقامة لهذا المراجع في الملف');
     openManualForm(r);
   }
 
@@ -512,14 +556,19 @@
       file number, age, where the visit came from (طوارئ/عيادات) and nationality. Nothing is inferred. */
   const NAT_LABEL = { citizen: 'سعودي', resident: 'غير سعودي' };
   function personFacts(r) {
+    const num = C.displayId(r);
+    const idFact = el('div', { class: 'chi-fact' }, el('span', {}, 'رقم الهوية / الإقامة'),
+      num ? el('button', { class: 'chi-copyid', type: 'button', title: 'اضغط لنسخ الرقم', onclick: () => copyId(r) }, keep(el('bdi', {}, num)), ' ', el('small', {}, 'نسخ'))
+        : el('em', { class: 'empty-cell' }, 'غير موجود في الملف'));
     if (r.mrns === undefined) { // saved before these columns were read — re-saving the file fills them
-      return el('p', { class: 'muted chi-facts-old' }, 'رقم الملف والعمر ومصدر الزيارة تظهر بعد إعادة رفع ملف المراجعين وحفظه.');
+      return el('div', {}, el('div', { class: 'chi-facts' }, idFact), el('p', { class: 'muted chi-facts-old' }, 'رقم الملف والعمر ومصدر الزيارة تظهر بعد إعادة رفع ملف المراجعين وحفظه.'));
     }
     // data (file no., age) is kept verbatim; labels such as طوارئ / غير سعودي may be translated in English mode
     const item = (label, val, missing, data) => el('div', { class: 'chi-fact' }, el('span', {}, label),
       val ? (data ? keep(el('bdi', {}, val)) : el('bdi', {}, val)) : el('em', { class: 'empty-cell' }, missing));
     const visit = (r.visit || []).map((v) => el('b', {}, v)); // not <span>: that is the label style
     return el('div', { class: 'chi-facts' },
+      idFact,
       item('رقم الملف', (r.mrns || []).join('، '), 'غير موجود في الملف', true),
       item('العمر', r.age, 'غير موجود في الملف', true),
       el('div', { class: 'chi-fact' }, el('span', {}, 'جاء من'), visit.length ? el('bdi', {}, visit.flatMap((x, i) => (i ? [' + ', x] : [x]))) : el('em', { class: 'empty-cell' }, 'غير محدد في الملف')),

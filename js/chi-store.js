@@ -200,6 +200,16 @@
     for (const b of boxes) out.push(await unseal(b));
     return out;
   }
+  /** Removes records by id (used when a re-upload shows a "no ID" entry was really a person with an ID/iqama). */
+  async function removeMany(ids) {
+    need();
+    const keys = [];
+    for (const id of ids) keys.push(await recKey(id));
+    const d = await open();
+    const tx = d.transaction('records', 'readwrite');
+    keys.forEach((k) => tx.objectStore('records').delete(k));
+    return done(tx);
+  }
   async function clearRecords() {
     need();
     const d = await open();
@@ -230,7 +240,7 @@
   }
 
   window.ChiStore = {
-    exists, create, unlock, autoOpen, migrate, lock, wipe, put, putMany, get, all, clearRecords, audit, auditLog,
+    exists, create, unlock, autoOpen, migrate, lock, wipe, put, putMany, removeMany, get, all, clearRecords, audit, auditLog,
     get unlocked() { return !!key; },
     get noPass() { return noPass; },
     onChange: (f) => listeners.add(f),

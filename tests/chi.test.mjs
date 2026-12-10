@@ -122,6 +122,35 @@ test('buildRoster: every non-Saudi is counted — none silently dropped (matches
   assert.ok(!border.id.match(/^\d{10}$/), 'a no-ID record is stored under a key that can never be sent as an ID');
 });
 
+test('buildRoster: ID and iqama in separate columns — every row gets the number it really holds', () => {
+  const ws = XLSX.utils.aoa_to_sheet([
+    ['MRN', 'Patient Name', 'Nationality', 'National ID', 'Iqama No', 'Passport No', 'Border No', 'ID Expiry Date', 'ID Type'],
+    ['1', 'SAUDI', 'Saudi', makeId(1, 1), '', '', '', new Date(2027, 0, 1), 'National ID'],
+    ['2', 'IQAMA-COL', 'Egyptian', '', makeId(2, 2), 'P123456', '', new Date(2027, 0, 1), 'Iqama'],
+    ['3', 'IQAMA-DOT0', 'Indian', '', makeId(2, 3) + '.0', '', '', '', 'Iqama'],
+    ['4', 'BORDER', 'Pakistani', '', '', '', '3123456789', '', 'Border'],
+    ['5', 'PASSPORT', 'Yemeni', '', '', 'A7654321', '', '', 'Passport'],
+    ['6', 'FILLER', 'Sudanese', 'N/A', 'لا يوجد', '', '', '', ''],
+  ]);
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Visits');
+  const book = E.readWorkbook(XLSX, XLSX.read(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }), { type: 'buffer', cellDates: true }));
+  const R = C.buildRoster(book, E);
+  const used = R.sheets[0].idCols.map((i) => R.sheets[0].headers[i]);
+  assert.deepEqual(used, ['National ID', 'Iqama No', 'Passport No', 'Border No']); // not the expiry date, not "ID Type"
+  const by = Object.fromEntries([...R.people, ...R.others].map((p) => [p.names[0], p]));
+  assert.equal(by['IQAMA-COL'].verifiable, true);            // was wrongly "cannot be checked" when only one column was read
+  assert.equal(C.displayId(by['IQAMA-COL']), makeId(2, 2));
+  assert.equal(C.displayId(by['IQAMA-DOT0']), makeId(2, 3)); // "…​.0" from a text export is the same iqama
+  assert.equal(by['IQAMA-DOT0'].verifiable, true);
+  assert.equal(C.displayId(by['BORDER']), '3123456789');
+  assert.equal(by['BORDER'].verifiable, false);
+  assert.equal(C.displayId(by['PASSPORT']), 'A7654321');
+  assert.equal(C.displayId(by['FILLER']), '');               // "N/A" / "لا يوجد" is not a number to copy
+  assert.equal(R.counts.unique, 3);
+  assert.equal(R.counts.invalidId, 1);                       // the border number is "not an ID/iqama", not "missing"
+  assert.equal(C.normalizeId('2123456789.0'), '2123456789');
+});
+
 test('stats/outcome: numbers CHI cannot take are their own status and do not block completion', () => {
   const recs = [
     { id: '1', result: { outcome: 'active' } },
