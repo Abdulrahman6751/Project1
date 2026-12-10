@@ -83,6 +83,7 @@ window.I18N_EN = {
     'لا يمكن الاستعلام آلياً': 'Cannot be checked automatically',
     'اضغط لنسخ الرقم': 'Click to copy the number',
     'نسخ': 'Copy',
+    'أعمدة الرقم المقروءة لكل صف (يُؤخذ منها الرقم الصالح): ': 'Number columns read for every row (the valid number is taken): ',
     'لا يوجد رقم هوية أو إقامة لهذا المراجع في الملف': 'This visitor has no ID or iqama number in the file',
     'تعذّر النسخ — انسخ الرقم يدوياً من التفاصيل': 'Could not copy — copy the number from the details',
     'تعذّر النسخ — أدخل الرقم يدوياً في صفحة المجلس': 'Could not copy — type the number on the CHI page',

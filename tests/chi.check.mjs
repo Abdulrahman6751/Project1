@@ -82,6 +82,7 @@ check(rosterTxt.includes('صفاً مكرراً') && rosterTxt.includes('بدو�
 check(rosterTxt.includes('3 مراجعاً بلا رقم هوية/إقامة') && rosterTxt.includes('رقم حدود'), 'roster: people without an ID/iqama are listed, not dropped (border number recognised)');
 check(rosterTxt.includes('9 غير سعودي'), 'roster: nationality line counts every non-Saudi, including the border-number one');
 check(rosterTxt.includes(ids[5]), 'preview shows IDs in full by default');
+check(rosterTxt.includes('أعمدة الرقم المقروءة') && rosterTxt.includes('Iqama'), 'preview names the number columns it reads');
 await page.uncheck('#chiShowIds');
 check(!(await page.textContent('#chiRoster')).includes(ids[5]), 'unticking "show full numbers" masks them');
 await page.check('#chiShowIds');

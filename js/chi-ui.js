@@ -189,10 +189,14 @@
     const natLine = el('p', { class: 'chi-natline' }, `الجنسية في الملف: ${fmtN(c.saudi)} سعودي · ${fmtN(c.nonsaudi)} غير سعودي`,
       c.natUnknown ? ` · ${fmtN(c.natUnknown)} غير محددة` : '',
       c.nonsaudiUnverifiable ? ` — منهم ${fmtN(c.nonsaudiUnverifiable)} غير سعودي بلا رقم إقامة يُستعلم عنه (يظهرون بحالة «لا يمكن الاستعلام آلياً»).` : '');
+    const colSheets = R.sheets.filter((sh) => sh.idCols && sh.idCols.length);
+    const colsLine = colSheets.length ? el('p', { class: 'chi-natline' }, 'أعمدة الرقم المقروءة لكل صف (يُؤخذ منها الرقم الصالح): ',
+      ...colSheets.flatMap((sh, k) => [k ? ' — ' : '', ...(colSheets.length > 1 ? [keep(el('bdi', {}, sh.name)), ': '] : []),
+        ...sh.idCols.flatMap((ci, j) => [j ? '، ' : '', keep(el('b', {}, el('bdi', {}, String(sh.headers[ci] || ''))))])])) : '';
     box.replaceChildren(
       el('div', { class: 'chi-roster-h' },
         el('div', {}, el('h3', {}, 'معاينة المراجعين'), el('p', { class: 'muted' }, keep(el('bdi', {}, st.fileName)), ` — ${fmtN(c.rows)} صفاً، ${fmtN(c.unique)} رقماً فريداً صالحاً للاستعلام`,
-          c.unverifiable ? ` + ${fmtN(c.unverifiable)} مراجعاً بلا رقم هوية/إقامة` : ''), natLine),
+          c.unverifiable ? ` + ${fmtN(c.unverifiable)} مراجعاً بلا رقم هوية/إقامة` : ''), natLine, colsLine),
         el('div', { class: 'chi-roster-act' },
           el('button', { class: 'btn', type: 'button', id: 'chiAiCols', onclick: aiColumns, title: 'يُرسل عناوين الأعمدة فقط — لا تُرسل أي أسماء أو أرقام' }, icon('i-spark'), el('span', {}, 'اقتراح الأعمدة بالذكاء الاصطناعي')),
           el('button', { class: 'btn primary', type: 'button', id: 'chiAdd', disabled: !everyone.length || undefined, onclick: addRoster }, icon('i-plus'), el('span', {}, 'حفظ القائمة في القاعدة')))),

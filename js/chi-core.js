@@ -86,6 +86,26 @@
     return (sc[0] && sc[0].key === 'idNumber') || _ID_HEAD.test(t);
   }
 
+  /** Columns whose header is not an ID name but whose values are mostly IDs/iqamas/border numbers
+      (e.g. "Other ID", "Resident No", "Document"). Phone, policy, file and visit numbers are never taken. */
+  const _NOT_ID_HEAD = /(جوال|هاتف|تلفون|phone|mobile|tel|وثيق|policy|ملف|mrn|medical record|visit|زيار|encounter|invoice|فاتور|claim|مطالب|تاريخ|date|عمر|age|نوع|type)/i;
+  function idLikeColumns(s, skip) {
+    const out = [];
+    s.headers.forEach((h, i) => {
+      if (skip.has(i) || _NOT_ID_HEAD.test(String(h || ''))) return;
+      let filled = 0, idish = 0, valid = 0;
+      for (const g of s.rows) {
+        const v = g.vals[i] ?? g.texts[i];
+        if (v === '' || v === null || v === undefined || v instanceof Date) continue;
+        filled++;
+        const id = normalizeId(v);
+        if (/^[1-4]\d{9}$/.test(id)) { idish++; if (validateId(id).checksum) valid++; }
+      }
+      if (valid >= 1 && idish >= Math.max(1, filled * 0.6)) out.push(i);
+    });
+    return out;
+  }
+
   /** Best number among a row's ID-type cells: a valid ID/iqama (check digit OK first), else any readable number
       (border number, passport…) kept as text so it can still be shown and copied. */
   function bestIdOf(cells) {
@@ -135,6 +155,10 @@
       // Files often split the number over several columns (National ID / Iqama No / Passport No / Border No).
       // Read every ID-type column — the chosen one first — and take the best number the row actually holds.
       const idCols = idCol < 0 ? [] : [idCol, ...s.headers.map((h, i) => i).filter((i) => i !== idCol && i !== col('mrn') && isIdHeader(E, s.headers[i]))];
+      if (idCol >= 0) {
+        const skip = new Set([...idCols, mrnCol, nameCol, ageCol, natCol, deptCol, clinicCol, vtCol].filter((i) => i >= 0));
+        idCols.push(...idLikeColumns(s, skip));
+      }
       const rep = { name: s.name, hidden: s.hidden, headerRow: s.headerRow, headers: s.headers, nameCol, idCol, idCols, rows: 0, note: s.note || '' };
       if (idCol < 0) { rep.note = rep.note || 'no-id-column'; sheets.push(rep); continue; }
       for (const g of s.rows) {

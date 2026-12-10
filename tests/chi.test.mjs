@@ -151,6 +151,27 @@ test('buildRoster: ID and iqama in separate columns — every row gets the numbe
   assert.equal(C.normalizeId('2123456789.0'), '2123456789');
 });
 
+test('buildRoster: iqamas in a column with an unfamiliar name are found by their content; phone/policy columns are not', () => {
+  const ws = XLSX.utils.aoa_to_sheet([
+    ['MRN', 'Patient Name', 'Nationality', 'National ID', 'Other Doc No', 'Mobile', 'Policy Number'],
+    ['1', 'SAUDI-A', 'Saudi', makeId(1, 11), '', '0551234567', makeId(1, 91)],
+    ['2', 'RES-A', 'Egyptian', '', makeId(2, 12), '0551234568', makeId(1, 92)],
+    ['3', 'RES-B', 'Indian', '', makeId(2, 13), '0551234569', ''],
+    ['4', 'BORDER-A', 'Yemeni', '', '3123456789', '', ''],
+  ]);
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'All Patient Visit Report');
+  const book = E.readWorkbook(XLSX, XLSX.read(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }), { type: 'buffer' }));
+  const R = C.buildRoster(book, E);
+  const sh = R.sheets[0];
+  assert.deepEqual(sh.idCols.map((i) => sh.headers[i]), ['National ID', 'Other Doc No']);
+  const by = Object.fromEntries([...R.people, ...R.others].map((p) => [p.names[0], p]));
+  assert.equal(by['RES-A'].verifiable, true);
+  assert.equal(C.displayId(by['RES-A']), makeId(2, 12));
+  assert.equal(C.displayId(by['RES-B']), makeId(2, 13));
+  assert.equal(C.displayId(by['BORDER-A']), '3123456789');
+  assert.equal(C.displayId(by['SAUDI-A']), makeId(1, 11));   // the policy number is never taken as the ID
+});
+
 test('stats/outcome: numbers CHI cannot take are their own status and do not block completion', () => {
   const recs = [
     { id: '1', result: { outcome: 'active' } },
