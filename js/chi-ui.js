@@ -160,8 +160,8 @@
     const c = R.counts;
     const issues = [];
     if (c.duplicateRows) issues.push(`${fmtN(c.duplicateRows)} صفاً مكرراً لنفس رقم الهوية — يُستعلم عن كل رقم مرة واحدة وتُربط النتيجة بجميع صفوفه.`);
-    if (c.missingId) issues.push(`${fmtN(c.missingId)} صفاً بدون رقم هوية — لا يُستعلم عنها.`);
-    if (c.invalidId) issues.push(`${fmtN(c.invalidId)} صفاً برقم غير صالح (ليس 10 أرقام يبدأ بـ 1 أو 2) — لا يُستعلم عنها.`);
+    if (c.missingId) issues.push(`${fmtN(c.missingId)} صفاً بدون رقم هوية/إقامة (فارغ أو رقم جواز) — لا يُستعلم عنها آلياً لكنها تُحفظ وتظهر في القائمة.`);
+    if (c.invalidId) issues.push(`${fmtN(c.invalidId)} صفاً برقم ليس هوية/إقامة (مثل رقم الحدود الذي يبدأ بـ 3 أو 4، أو رقم ناقص) — لا يُستعلم عنها آلياً لكنها تُحفظ وتظهر في القائمة.`);
     if (c.nameConflicts) issues.push(`${fmtN(c.nameConflicts)} رقماً مسجلاً بأكثر من اسم — تُعرض الأسماء كلها للمراجعة.`);
     if (c.checksumWarnings) issues.push(`${fmtN(c.checksumWarnings)} رقماً لا يطابق خانة التحقق — سيُرسل كما هو وقد يعود «غير موجود».`);
     const noId = R.sheets.filter((s) => s.idCol < 0 && s.headers.length);
@@ -173,26 +173,34 @@
         el('td', {}, s.headers.length ? colSelect(s, 'name', s.nameCol) : '—'),
         el('td', {}, s.headers.length ? colSelect(s, 'id', s.idCol) : '—'),
         el('td', { class: 'num' }, fmtN(s.rows)))))));
-    const prev = R.people.slice(0, 200);
+    const everyone = [...R.people, ...(R.others || [])];
+    const prev = everyone.slice(0, 200);
+    const natTxt = { saudi: 'سعودي', nonsaudi: 'غير سعودي', unknown: '—' };
+    const numTxt = (p) => (p.verifiable === false ? (/^[34]\d{9}$/.test(p.idText || '') ? 'رقم حدود' : p.idText ? 'رقم آخر' : 'بدون رقم') : p.kind === 'citizen' ? 'هوية وطنية' : 'إقامة');
     const prevTbl = el('div', { class: 'tscroll chi-prev' }, el('table', { class: 'dt' },
-      el('thead', {}, el('tr', {}, ['#', 'الاسم', 'رقم الهوية / الإقامة', 'النوع', 'عدد الصفوف'].map((h) => el('th', {}, h)))),
+      el('thead', {}, el('tr', {}, ['#', 'الاسم', 'رقم الهوية / الإقامة', 'نوع الرقم', 'الجنسية', 'عدد الصفوف'].map((h) => el('th', {}, h)))),
       el('tbody', {}, prev.map((p, i) => el('tr', {},
         el('td', { class: 'num' }, i + 1),
         el('td', {}, keep(el('bdi', {}, p.names.join(' / ') || '—'))),
-        el('td', { class: 'num' }, keep(el('bdi', {}, st.showIds ? p.id : C.maskId(p.id)))),
-        el('td', {}, p.kind === 'citizen' ? 'هوية وطنية' : 'إقامة'),
+        el('td', { class: 'num' }, keep(el('bdi', {}, p.idText ? (st.showIds ? p.idText : C.maskId(p.idText)) : '—'))),
+        el('td', {}, numTxt(p)),
+        el('td', {}, natTxt[p.nat] || '—'),
         el('td', { class: 'num' }, fmtN(p.sources.length)))))));
+    const natLine = el('p', { class: 'chi-natline' }, `الجنسية في الملف: ${fmtN(c.saudi)} سعودي · ${fmtN(c.nonsaudi)} غير سعودي`,
+      c.natUnknown ? ` · ${fmtN(c.natUnknown)} غير محددة` : '',
+      c.nonsaudiUnverifiable ? ` — منهم ${fmtN(c.nonsaudiUnverifiable)} غير سعودي بلا رقم إقامة يُستعلم عنه (يظهرون بحالة «لا يمكن الاستعلام آلياً»).` : '');
     box.replaceChildren(
       el('div', { class: 'chi-roster-h' },
-        el('div', {}, el('h3', {}, 'معاينة المراجعين'), el('p', { class: 'muted' }, keep(el('bdi', {}, st.fileName)), ` — ${fmtN(c.rows)} صفاً، ${fmtN(c.unique)} رقماً فريداً صالحاً للاستعلام`)),
+        el('div', {}, el('h3', {}, 'معاينة المراجعين'), el('p', { class: 'muted' }, keep(el('bdi', {}, st.fileName)), ` — ${fmtN(c.rows)} صفاً، ${fmtN(c.unique)} رقماً فريداً صالحاً للاستعلام`,
+          c.unverifiable ? ` + ${fmtN(c.unverifiable)} مراجعاً بلا رقم هوية/إقامة` : ''), natLine),
         el('div', { class: 'chi-roster-act' },
           el('button', { class: 'btn', type: 'button', id: 'chiAiCols', onclick: aiColumns, title: 'يُرسل عناوين الأعمدة فقط — لا تُرسل أي أسماء أو أرقام' }, icon('i-spark'), el('span', {}, 'اقتراح الأعمدة بالذكاء الاصطناعي')),
-          el('button', { class: 'btn primary', type: 'button', id: 'chiAdd', disabled: !R.people.length || undefined, onclick: addRoster }, icon('i-plus'), el('span', {}, 'حفظ القائمة في القاعدة')))),
+          el('button', { class: 'btn primary', type: 'button', id: 'chiAdd', disabled: !everyone.length || undefined, onclick: addRoster }, icon('i-plus'), el('span', {}, 'حفظ القائمة في القاعدة')))),
       noId.length ? el('div', { class: 'warn' }, el('strong', {}, icon('i-alert'), 'لم يُعثر على عمود رقم الهوية في: '), noId.map((s, i) => [i ? '، ' : '', keep(el('bdi', {}, s.name))]), ' — اختر العمود يدوياً من الجدول.') : '',
       sheetsTbl,
       issues.length ? el('div', { class: 'warn' }, el('strong', {}, icon('i-alert'), 'ملاحظات على البيانات'), el('ul', {}, issues.map((x) => el('li', {}, x)))) : '',
       prevTbl,
-      R.people.length > prev.length ? el('p', { class: 'muted' }, `تُعرض أول ${fmtN(prev.length)} من ${fmtN(R.people.length)}.`) : '');
+      everyone.length > prev.length ? el('p', { class: 'muted' }, `تُعرض أول ${fmtN(prev.length)} من ${fmtN(everyone.length)}.`) : '');
   }
 
   /** Groq suggests the name/ID columns from header text only (no cell values, no IDs). */
@@ -229,18 +237,25 @@
   async function addRoster() {
     const map = byId(), now = new Date().toISOString(), changed = [];
     let added = 0;
-    for (const p of st.roster.people) {
-      const old = map.get(p.id);
+    const uniq = (a) => [...new Set(a.filter(Boolean))];
+    for (const p of [...st.roster.people, ...(st.roster.others || [])]) {
+      // a person with no number and no file number is keyed by their row — make that key unique per file
+      const key = p.id.startsWith('ROW:') ? 'ROW:' + st.fileName + ':' + p.id.slice(4) : p.id;
+      const old = map.get(key);
       const sources = p.sources.map((s) => ({ file: st.fileName, sheet: s.sheet, row: s.row }));
+      // facts from the visitors file (file number, age, visit source, nationality) — refreshed on every upload
+      const facts = { mrns: uniq([...((old && old.mrns) || []), ...(p.mrns || [])]), age: p.age || (old && old.age) || '',
+        visit: uniq([...((old && old.visit) || []), ...(p.visit || [])]),
+        nat: p.nat && p.nat !== 'unknown' ? p.nat : (old && old.nat) || p.nat || 'unknown' };
       if (old) {
         const names = [...new Set([...(old.names || []), ...p.names])];
         const srcKey = (s) => s.file + '|' + s.sheet + '|' + s.row;
         const seen = new Set((old.sources || []).map(srcKey));
-        const rec = { ...old, names, name: old.name || p.name, sources: [...(old.sources || []), ...sources.filter((s) => !seen.has(srcKey(s)))] };
-        map.set(p.id, rec); changed.push(rec);
+        const rec = { ...old, ...facts, names, name: old.name || p.name, sources: [...(old.sources || []), ...sources.filter((s) => !seen.has(srcKey(s)))] };
+        map.set(key, rec); changed.push(rec);
       } else {
-        const rec = { id: p.id, kind: p.kind, checksum: p.checksum, name: p.name, names: p.names, sources, addedAt: now, state: 'pending', attempts: 0, result: null, checkedAt: null, lastError: null };
-        map.set(p.id, rec); changed.push(rec); added++;
+        const rec = { id: key, idText: p.idText, verifiable: p.verifiable !== false, kind: p.kind, checksum: p.checksum, name: p.name, names: p.names, ...facts, sources, addedAt: now, state: 'pending', attempts: 0, result: null, checkedAt: null, lastError: null };
+        map.set(key, rec); changed.push(rec); added++;
       }
     }
     await S.putMany(changed);
@@ -269,6 +284,7 @@
   }
 
   function eligible(rec, refreshOld) {
+    if (rec.verifiable === false) return false; // no ID/iqama CHI accepts — never sent, not even on refresh
     const o = C.outcomeOf(rec);
     if (o === 'pending' || o === 'failed') return true;
     if (!refreshOld) return false;
@@ -377,25 +393,39 @@
     const s = C.stats(st.records);
     const k = (ic, label, v, d, cls) => el('div', { class: 'kpi' + (cls ? ' ' + cls : '') }, el('span', { class: 'kpi-ic' + (cls === 'bad' ? ' alert' : '') }, icon(ic)), el('div', { class: 'v' }, v), el('div', { class: 'l' }, label), d ? el('div', { class: 'd' }, d) : '');
     $('#chiKpis').replaceChildren(
-      k('i-users', 'إجمالي المراجعين', fmtN(s.total), 'أرقام هوية فريدة في القاعدة'),
+      k('i-users', 'إجمالي المراجعين', fmtN(s.total), s.unverifiable ? `منهم ${fmtN(s.unverifiable)} بلا رقم هوية/إقامة` : 'مراجعون فريدون في القاعدة'),
       k('i-shield', 'لديهم تأمين ساري', fmtN(s.active)),
       k('i-cal', 'تأمين منتهي', fmtN(s.expired)),
       k('i-x', 'لا يوجد تأمين', fmtN(s.not_found)),
       k('i-check', 'استعلامات ناجحة', fmtN(s.succeeded)),
       k('i-alert', 'استعلامات فاشلة', fmtN(s.failed), null, s.failed ? 'bad' : ''),
       k('i-pulse', 'نسبة الإنجاز', s.completion + '%', `${fmtN(s.pending)} لم يُستعلم عنها بعد`));
-    const counts = { all: s.total, active: s.active, expired: s.expired, not_found: s.not_found, failed: s.failed, pending: s.pending };
-    document.querySelectorAll('#chiFilters button').forEach((b) => { b.querySelector('.count').textContent = fmtN(counts[b.dataset.f]); });
+    const counts = { all: s.total, active: s.active, expired: s.expired, not_found: s.not_found, failed: s.failed, pending: s.pending, unverifiable: s.unverifiable };
+    document.querySelectorAll('#chiFilters button').forEach((b) => {
+      b.querySelector('.count').textContent = fmtN(counts[b.dataset.f]);
+      if (b.dataset.f === 'unverifiable') b.hidden = !s.unverifiable && st.filter !== 'unverifiable';
+    });
+  }
+
+  /** Nationality of a record for the filter: the file's nationality column (saved at import) first, else the
+      ID number itself (1 = Saudi; 2 iqama / 3-4 border number = non-Saudi). 'citizen' | 'resident' | null. */
+  function natOf(r) {
+    let n = r.nat;
+    if (!n || n === 'unknown') {
+      const id = C.displayId(r);
+      n = !/^\d{10}$/.test(id) ? 'unknown' : id[0] === '1' ? 'saudi' : '234'.includes(id[0]) ? 'nonsaudi' : 'unknown';
+    }
+    return n === 'saudi' ? 'citizen' : n === 'nonsaudi' ? 'resident' : null;
   }
 
   function filtered() {
     const q = st.q.trim().toLowerCase();
     return st.records.filter((r) => {
       if (st.filter !== 'all' && C.outcomeOf(r) !== st.filter) return false;
-      if (st.nat !== 'all') { const d = String(r.id || '')[0]; const kind = d === '1' ? 'citizen' : d === '2' ? 'resident' : null; if (kind !== st.nat) return false; }
+      if (st.nat !== 'all' && natOf(r) !== st.nat) return false;
       if (!q) return true;
       const f = (r.result && r.result.fields) || {};
-      return [r.id, ...(r.names || []), f.insurer, f.policyNumber, f.memberName].some((v) => v && String(v).toLowerCase().includes(q));
+      return [C.displayId(r), ...(r.names || []), ...(r.mrns || []), f.insurer, f.policyNumber, f.memberName].some((v) => v && String(v).toLowerCase().includes(q));
     });
   }
 
@@ -414,7 +444,7 @@
         const v = (x) => (x ? keep(el('bdi', {}, x)) : '');
         return el('tr', {},
           el('td', {}, keep(el('bdi', {}, (r.names && r.names.join(' / ')) || r.name || '—'))),
-          el('td', { class: 'num' }, keep(el('bdi', {}, st.showIds ? r.id : C.maskId(r.id)))),
+          el('td', { class: 'num' }, keep(el('bdi', {}, idShown(r)))),
           el('td', {}, v(f.insurer)), el('td', {}, v(f.policyNumber)), el('td', {}, v(f.status)),
           el('td', {}, v(f.startDate)), el('td', {}, v(f.endDate)), el('td', {}, v(f.class)),
           el('td', {}, badge(o), r.state === 'running' ? ' …' : '', o === 'failed' && r.lastError ? el('small', { class: 'muted' }, ' ', errLabel(r.lastError)) : ''),
@@ -427,7 +457,7 @@
                 type: 'button',
                 title: done ? 'تم الاستعلام اليدوي — اضغط للتعديل' : 'استعلام يدوي من صفحة المجلس',
                 onclick: () => manualVerify(r),
-              }, done ? '✓ تم (تعديل)' : (o === 'pending' || o === 'failed' ? 'استعلام يدوي' : 'تعديل يدوي'));
+              }, done ? '✓ تم (تعديل)' : (o === 'pending' || o === 'failed' ? 'استعلام يدوي' : o === 'unverifiable' ? 'إدخال يدوي' : 'تعديل يدوي'));
             })(),
             el('button', { class: 'btn small', type: 'button', onclick: () => showRecord(r) }, 'التفاصيل')));
       })));
@@ -444,17 +474,18 @@
     S.audit('record.view', { idMasked: C.maskId(r.id) });
     const f = (r.result && r.result.fields) || {};
     const kv = (label, val) => el('div', {}, el('span', {}, label), val ? keep(el('bdi', {}, val)) : el('em', { class: 'empty-cell' }, 'غير متوفر في الرد'));
-    const body = [];
+    const body = [personFacts(r)];
     if (r.result) {
       body.push(el('div', { class: 'kv' }, C.RESULT_FIELDS.map((x) => kv(x.label, f[x.key])), (r.result.extra || []).map((x) => kv(x.label, x.value)),
         kv('مصدر الرد', r.result.source), kv('تاريخ التحقق', fmtDT(r.checkedAt))));
     } else {
-      body.push(el('p', { class: 'muted' }, r.lastError ? `فشل الاستعلام: ${errLabel(r.lastError)} — عدد المحاولات ${fmtN(r.attempts)}.` : 'لم يُستعلم عن هذا الرقم بعد.'));
+      body.push(el('p', { class: 'muted' }, r.verifiable === false ? 'لا يمكن الاستعلام آلياً: الرقم في الملف ليس هوية وطنية ولا إقامة (رقم حدود أو جواز أو فارغ). يمكن إدخال النتيجة يدوياً إن توفرت.'
+        : r.lastError ? `فشل الاستعلام: ${errLabel(r.lastError)} — عدد المحاولات ${fmtN(r.attempts)}.` : 'لم يُستعلم عن هذا الرقم بعد.'));
     }
     body.push(el('h3', {}, 'الصفوف المرتبطة في الملفات'), el('div', { class: 'tscroll' }, el('table', { class: 'dt' },
       el('thead', {}, el('tr', {}, ['الملف', 'الورقة', 'رقم الصف'].map((h) => el('th', {}, h)))),
       el('tbody', {}, (r.sources || []).map((s) => el('tr', {}, el('td', {}, keep(el('bdi', {}, s.file || ''))), el('td', {}, keep(el('bdi', {}, s.sheet))), el('td', { class: 'num' }, s.row)))))));
-    $('#dlgTitle').replaceChildren(keep(el('bdi', {}, r.name || '—')), ' — ', keep(el('bdi', {}, r.id)));
+    $('#dlgTitle').replaceChildren(keep(el('bdi', {}, r.name || '—')), ' — ', keep(el('bdi', {}, C.displayId(r) || '—')));
     $('#dlgBody').replaceChildren(...body);
     $('#dlg').showModal();
   }
@@ -463,11 +494,37 @@
      The employee runs the lookup on the official CHI page (solving the CAPTCHA and consenting there),
      then records what they read. The platform never submits that page or bypasses its verification. */
   async function manualVerify(r, openPage = true) {
-    let copied = true;
-    try { await navigator.clipboard.writeText(r.id); } catch (e) { copied = false; }
+    const num = C.displayId(r); // the patient's real number (never the internal key of a no-ID record)
+    let copied = !!num;
+    if (num) { try { await navigator.clipboard.writeText(num); } catch (e) { copied = false; } }
     if (openPage) window.open(CHI_URL, 'chi_official', 'noopener');
     toast(copied ? 'تم نسخ رقم الهوية — الصقه في صفحة المجلس (Ctrl+V)' : 'افتح صفحة المجلس وأدخل الرقم يدوياً');
     openManualForm(r);
+  }
+
+  /** The number shown for a record (masked unless "show IDs" is on); '—' when the file had none. */
+  function idShown(r) {
+    const id = C.displayId(r);
+    return id ? (st.showIds ? id : C.maskId(id)) : '—';
+  }
+
+  /** Patient facts from the visitors file, shown at the top of the details and the manual form:
+      file number, age, where the visit came from (طوارئ/عيادات) and nationality. Nothing is inferred. */
+  const NAT_LABEL = { citizen: 'سعودي', resident: 'غير سعودي' };
+  function personFacts(r) {
+    if (r.mrns === undefined) { // saved before these columns were read — re-saving the file fills them
+      return el('p', { class: 'muted chi-facts-old' }, 'رقم الملف والعمر ومصدر الزيارة تظهر بعد إعادة رفع ملف المراجعين وحفظه.');
+    }
+    // data (file no., age) is kept verbatim; labels such as طوارئ / غير سعودي may be translated in English mode
+    const item = (label, val, missing, data) => el('div', { class: 'chi-fact' }, el('span', {}, label),
+      val ? (data ? keep(el('bdi', {}, val)) : el('bdi', {}, val)) : el('em', { class: 'empty-cell' }, missing));
+    const visit = (r.visit || []).map((v) => el('b', {}, v)); // not <span>: that is the label style
+    return el('div', { class: 'chi-facts' },
+      item('رقم الملف', (r.mrns || []).join('، '), 'غير موجود في الملف', true),
+      item('العمر', r.age, 'غير موجود في الملف', true),
+      el('div', { class: 'chi-fact' }, el('span', {}, 'جاء من'), visit.length ? el('bdi', {}, visit.flatMap((x, i) => (i ? [' + ', x] : [x]))) : el('em', { class: 'empty-cell' }, 'غير محدد في الملف')),
+      item('الجنسية', NAT_LABEL[natOf(r)], 'غير محددة في الملف'),
+      r.verifiable === false ? item('ملاحظة', 'الرقم ليس هوية/إقامة — لا يُستعلم عنه آلياً', '') : '');
   }
 
   function toast(text) {
@@ -492,19 +549,55 @@
     });
     return _pdfjs;
   }
+  /* The CHI result PDF lays Arabic out VISUALLY (each glyph a separate item, left-to-right, as a presentation
+     form), so a naive join yields reversed gibberish. But every item carries a reliable x position, and numbers,
+     dates and Latin text are stored intact. So we reconstruct logical order geometrically: group items into lines
+     by their y, read each line right-to-left by x (logical RTL), fold the presentation forms back to base letters
+     (NFKC), and split the line at its widest horizontal gap — the boundary between the label column and the value
+     column of the two-column result table — emitting "label<TAB>value" that parseResultText pairs up directly. */
+  function _foldItems(arr) {
+    // arr is ordered right-to-left (x descending); glyphs within a word touch (gap ~0), words sit ~a few px apart,
+    // so re-insert a space wherever the horizontal gap exceeds a small threshold — restores word breaks the PDF
+    // dropped, while leaving numbers/dates (single items) untouched.
+    let s = '';
+    for (let i = 0; i < arr.length; i++) {
+      if (i > 0 && (arr[i - 1].x - (arr[i].x + arr[i].w)) > 2) s += ' ';
+      s += arr[i].s;
+    }
+    try { s = s.normalize('NFKC'); } catch (e) { /* older engines */ }
+    return s.replace(/\s+/g, ' ').trim();
+  }
+  function _lineFromItems(its) {
+    its.sort((a, b) => b.x - a.x); // right-to-left = logical order for an RTL line
+    let gapAt = -1, gapMax = 0;
+    for (let i = 1; i < its.length; i++) {
+      const gap = its[i - 1].x - (its[i].x + its[i].w); // horizontal space to the next item on the left
+      if (gap > gapMax) { gapMax = gap; gapAt = i; }
+    }
+    // a clear column gap separates label (right) from value (left); a small gap means one block (heading / value)
+    if (gapAt > 0 && gapMax > 12) return _foldItems(its.slice(0, gapAt)) + '\t' + _foldItems(its.slice(gapAt));
+    return _foldItems(its);
+  }
   async function pdfToText(file) {
     const pdfjs = await loadPdfjs();
     const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
-    let text = '';
+    const lines = [];
     for (let p = 1; p <= doc.numPages; p++) {
       const content = await (await doc.getPage(p)).getTextContent();
-      const rows = {};
-      for (const it of content.items) { const y = Math.round(it.transform[5]); (rows[y] = rows[y] || []).push(it.str); }
-      text += Object.keys(rows).map(Number).sort((a, b) => b - a).map((y) => rows[y].join(' ')).join('\n') + '\n';
+      const byY = new Map(); // bucket items into lines, merging y within 3px
+      for (const it of content.items) {
+        if (!it.str || !it.str.trim()) continue;
+        const y = Math.round(it.transform[5]);
+        let key = y; for (const k of byY.keys()) { if (Math.abs(k - y) <= 3) { key = k; break; } }
+        if (!byY.has(key)) byY.set(key, []);
+        byY.get(key).push({ s: it.str, x: it.transform[4], w: it.width || 0 });
+      }
+      for (const y of [...byY.keys()].sort((a, b) => b - a)) { // top of page first
+        const line = _lineFromItems(byY.get(y));
+        if (line.replace(/\t/g, '').trim()) lines.push(line);
+      }
     }
-    // NFKC folds Arabic presentation forms (ﺔﻛﺮﺷ…) back to base letters; fidelity still depends on the PDF's encoding.
-    try { text = text.normalize('NFKC'); } catch (e) { /* older engines */ }
-    return text;
+    return lines.join('\n');
   }
 
   function startManualWalk() {
@@ -525,7 +618,7 @@
     const msg = el('div', { class: 'status', role: 'status', 'aria-live': 'polite' });
     const idx = st.walk ? st.walk.ix : -1;
     // paste-and-sort, or drop the downloaded PDF: the employee obtains the result from CHI; the platform only sorts it.
-    const paste = el('textarea', { id: 'mPaste', class: 'chi-paste', rows: '3', placeholder: 'الصق هنا نتيجة صفحة المجلس كاملة (انسخها من الشاشة ثم الصقها)، ثم اضغط «فرز وتعبئة» — تُملأ الحقول تلقائياً للمراجعة.' });
+    const paste = el('textarea', { id: 'mPaste', class: 'chi-paste', rows: '3', placeholder: 'الصق هنا نتيجة صفحة المجلس كاملة ثم اضغط «فرز وتعبئة» — أو اسحب ملف PDF النتيجة هنا. تُملأ الحقول تلقائياً للمراجعة.' });
     // Secondary CHI fields the grid has no column for (الجنس، نوع المشترك، رقم المشترك، نسبة التحمل…) ride along as `extra`,
     // seeded from the saved record so re-opening keeps them, refreshed on each paste/sort.
     let extraParsed = (r.result && Array.isArray(r.result.extra)) ? r.result.extra.slice() : [];
@@ -547,14 +640,14 @@
         const text = await pdfToText(file);
         paste.value = text; // always show what was read — the employee can correct it or read values off it
         const n = applyParsed(text, 'ملف PDF');
-        // CHI's PDF stores Arabic as reversed, per-character glyphs that cannot be read back reliably; only Latin
-        // numbers/dates survive. When little was recognised, steer the employee to the reliable path: copy from the screen.
-        if (n < 3) { msg.className = 'status err'; msg.textContent = 'ملف المجلس يخزّن النص العربي بصيغة يصعب قراءتها آلياً. الأدق: انسخ النتيجة من شاشة المجلس كاملةً والصقها في الصندوق ثم «فرز وتعبئة».'; }
+        // pdfToText rebuilds CHI's visually-ordered Arabic from glyph positions; if a file still yields little
+        // (not a CHI result, or a scan with no text layer) say so and point to copy-paste.
+        if (n < 3) { msg.className = 'status err'; msg.textContent = 'لم يُقرأ من الملف ما يكفي — تأكد أنه ملف نتيجة المجلس، أو انسخ النتيجة من شاشة المجلس والصقها في الصندوق ثم «فرز وتعبئة».'; }
       } catch (e) { msg.className = 'status err'; msg.textContent = e.message === 'offline' ? 'قراءة PDF تعمل على الموقع فقط — الصق النص هنا في النسخة المحلية.' : 'تعذّرت قراءة ملف PDF — انسخ النتيجة من شاشة المجلس والصقها.'; }
     };
     const pdfInput = el('input', { type: 'file', id: 'mPdf', accept: '.pdf,application/pdf', class: 'chi-pdf-input', onchange: (e) => { readPdf(e.target.files[0]); e.target.value = ''; } });
     const sortBtn = el('button', { class: 'btn', type: 'button', onclick: () => applyParsed(paste.value) }, icon('i-merge'), el('span', {}, 'فرز وتعبئة'));
-    const pdfBtn = el('label', { class: 'btn', for: 'mPdf', title: 'اختر ملف PDF نزّلته من الموقع (ملاحظة: النسخ من الشاشة أدق)' }, icon('i-xls'), el('span', {}, 'اختيار ملف PDF'), pdfInput);
+    const pdfBtn = el('label', { class: 'btn', for: 'mPdf', title: 'اختر ملف PDF النتيجة الذي نزّلته من صفحة المجلس — يُقرأ ويُفرز تلقائياً' }, icon('i-xls'), el('span', {}, 'اختيار ملف PDF'), pdfInput);
     ['dragover', 'dragenter'].forEach((ev) => paste.addEventListener(ev, (e) => { e.preventDefault(); paste.classList.add('over'); }));
     ['dragleave', 'drop'].forEach((ev) => paste.addEventListener(ev, (e) => { e.preventDefault(); paste.classList.remove('over'); }));
     paste.addEventListener('drop', (e) => { const f = [...(e.dataTransfer.files || [])].find((x) => /pdf$/i.test(x.name) || x.type === 'application/pdf'); if (f) readPdf(f); });
@@ -584,11 +677,12 @@
       if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') { e.preventDefault(); st.walk ? next() : save(true); }
       else if (!typing && ['1', '2', '3'].includes(e.key)) { outcome.value = { 1: 'active', 2: 'expired', 3: 'not_found' }[e.key]; syncGrid(); }
     } },
+      personFacts(r),
       el('p', { class: 'muted' }, 'استعلم من صفحة المجلس الرسمية (الرقم منسوخ في الحافظة)، حل رمز التحقق، ثم انسخ النتيجة والصقها بالأسفل أو اكتبها. المنصة لا ترسل الطلب نيابةً عنك ولا تتجاوز رمز التحقق.'),
       el('div', { class: 'chi-mrow' }, el('label', { class: 'chi-mfield' }, el('span', {}, 'نتيجة التأمين (أو اضغط 1 ساري · 2 منتهي · 3 لا يوجد)'), outcome)),
       el('div', { class: 'chi-paste-row' }, paste, el('div', { class: 'chi-paste-btns' }, sortBtn, pdfBtn)),
       grid, msg, actions);
-    $('#dlgTitle').replaceChildren(keep(el('bdi', {}, r.name || '—')), ' — ', keep(el('bdi', {}, st.showIds ? r.id : C.maskId(r.id))));
+    $('#dlgTitle').replaceChildren(keep(el('bdi', {}, r.name || '—')), ' — ', keep(el('bdi', {}, idShown(r))));
     $('#dlgBody').replaceChildren(body);
     $('#dlg').showModal();
     setTimeout(() => paste.focus(), 0);

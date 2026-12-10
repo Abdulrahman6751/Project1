@@ -16,7 +16,11 @@
   function normalizeId(v) {
     if (v === null || v === undefined) return '';
     if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? String(Math.round(v)) : '';
-    const s = String(v).replace(/[٠-٩۰-۹]/g, (c) => DIGIT_MAP[c]).replace(/[\s ‏‎\-–_.]/g, '');
+    // Strip formatting that exports and copy-paste leave around a number: spaces/NBSP, dashes, dots, commas,
+    // a literal leading apostrophe or quotes, and invisible direction/zero-width/BOM marks. Letters stay, so a
+    // passport number (A1234567) is still not taken for an ID.
+    const s = String(v).replace(/[٠-٩۰-۹]/g, (c) => DIGIT_MAP[c])
+      .replace(/[\s\u00a0\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff'"`\u2018\u2019\u201c\u201d\-\u2013\u2014_.,\u060c]/g, '');
     return /^\d+$/.test(s) ? s : '';
   }
 
@@ -52,45 +56,116 @@
   /* ------------------------------ roster from a workbook ------------------------------ */
   const cleanName = (v) => (v === null || v === undefined ? '' : String(v).replace(/\s+/g, ' ').trim());
 
+  /** Where a visit came from, in the only terms the desk needs: طوارئ / عيادات (and تنويم, which is neither). */
+  function visitClass(E, texts) {
+    if (!E || !E.deptCategoryOf) return '';
+    const cats = texts.filter(Boolean).map((t) => E.deptCategoryOf(t));
+    if (!cats.length) return '';
+    if (cats.includes('الطوارئ')) return 'طوارئ';
+    if (cats.includes('التنويم') || cats.includes('العناية المركزة')) return 'تنويم';
+    if (cats.some((c) => c !== 'أقسام أخرى')) return 'عيادات';
+    return ''; // department text not recognised — say nothing rather than guess
+  }
+
+  /** Nationality from the ID itself, used only when the file's nationality column says nothing. */
+  function natFromId(id) {
+    if (!/^\d{10}$/.test(id || '')) return 'unknown';
+    if (id[0] === '1') return 'saudi';
+    if (id[0] === '2') return 'nonsaudi'; // iqama
+    if (id[0] === '3' || id[0] === '4') return 'nonsaudi'; // border number — issued to non-Saudis only
+    return 'unknown';
+  }
+
+  /** A raw ID cell as text (digits/letters only), kept for people whose number cannot be checked at CHI. */
+  const rawIdText = (v) => {
+    if (v === null || v === undefined) return '';
+    let s = typeof v === 'number' ? (Number.isFinite(v) ? String(Math.round(v)) : '') : String(v);
+    try { s = s.normalize('NFKC'); } catch (e) { /* older engines */ }
+    return s.replace(/[٠-٩۰-۹]/g, (c) => DIGIT_MAP[c]).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  };
+
   /**
-   * Build the list of people to verify from a workbook already read by PatientEngine.readWorkbook.
-   * E = PatientEngine (for header detection). overrides: {[sheetName]: {name: colIndex|-1, id: colIndex|-1}}.
-   * Returns { people, rows, sheets, counts }.
-   * people: one entry per distinct valid ID, with every file row that carried it (no row is dropped).
+   * Build the list of people from a workbook already read by PatientEngine.readWorkbook.
+   * E = PatientEngine (header detection, nationality and department classifiers).
+   * overrides: {[sheetName]: {name: colIndex|-1, id: colIndex|-1}}.
+   * Returns { people, others, rows, sheets, counts }.
+   * people: one entry per distinct valid ID/iqama (checkable at CHI), with every file row that carried it.
+   * others: patients whose number cannot be checked at CHI (border number, passport, empty, malformed) —
+   *         kept so nobody silently disappears from the list; they are never sent for verification.
+   * Each person carries nat ('saudi'|'nonsaudi'|'unknown': the file's nationality column first, else the ID),
+   * mrns (file numbers), age and visit (['طوارئ','عيادات','تنويم']) when the file has those columns.
    */
   function buildRoster(book, E, overrides = {}) {
     const sheets = [], rows = [];
     for (const s of book.sheets) {
       const auto = s.headers.length ? E.detectMapping(s.headers) : {};
       const ov = overrides[s.name] || {};
-      const nameCol = ov.name !== undefined ? ov.name : auto.name ?? -1;
-      const idCol = ov.id !== undefined ? ov.id : auto.idNumber ?? -1;
+      const col = (k) => (auto[k] ?? -1);
+      const nameCol = ov.name !== undefined ? ov.name : col('name');
+      const idCol = ov.id !== undefined ? ov.id : col('idNumber');
+      const mrnCol = col('mrn'), ageCol = col('age'), natCol = col('nationality');
+      const deptCol = col('department'), clinicCol = col('clinic'), vtCol = col('visitType');
       const rep = { name: s.name, hidden: s.hidden, headerRow: s.headerRow, headers: s.headers, nameCol, idCol, rows: 0, note: s.note || '' };
       if (idCol < 0) { rep.note = rep.note || 'no-id-column'; sheets.push(rep); continue; }
       for (const g of s.rows) {
         if (!g.texts.some((t) => t !== '')) continue;
-        const name = nameCol >= 0 ? cleanName(g.texts[nameCol]) : '';
+        const cell = (c) => (c >= 0 ? cleanName(g.texts[c]) : '');
+        const name = cell(nameCol);
         const raw = g.texts[idCol] ?? '';
         const id = normalizeId(g.vals[idCol] ?? raw);
         const v = validateId(id);
-        rows.push({ sheet: s.name, row: g.r, name, idRaw: raw, id, valid: v.ok, kind: v.kind, reason: v.reason, checksum: v.checksum });
+        const natRaw = cell(natCol);
+        const natCls = natRaw && E.classifyNationality ? E.classifyNationality(natRaw).cls : 'unknown';
+        rows.push({
+          sheet: s.name, row: g.r, name, idRaw: raw, id, valid: v.ok, kind: v.kind, reason: v.reason, checksum: v.checksum,
+          idText: id || rawIdText(g.vals[idCol] ?? raw), mrn: cell(mrnCol), age: cell(ageCol), natRaw, natCls,
+          visit: visitClass(E, [cell(vtCol), cell(deptCol), cell(clinicCol)]),
+        });
         rep.rows++;
       }
       sheets.push(rep);
     }
-    const byId = new Map();
-    for (const r of rows) {
-      if (!r.valid) continue;
-      let p = byId.get(r.id);
-      if (!p) { p = { id: r.id, kind: r.kind, checksum: r.checksum, name: r.name, names: [], sources: [] }; byId.set(r.id, p); }
+    // group rows into people; the same patient keeps every row (visit) that carried them.
+    const group = (map, key, r, base) => {
+      let p = map.get(key);
+      if (!p) { p = { ...base, name: r.name, names: [], sources: [], mrns: [], age: '', visit: [], _nat: new Set() }; map.set(key, p); }
       if (r.name && !p.names.includes(r.name)) p.names.push(r.name);
       if (!p.name && r.name) p.name = r.name;
+      if (r.mrn && !p.mrns.includes(r.mrn)) p.mrns.push(r.mrn);
+      if (!p.age && r.age) p.age = r.age;
+      if (r.visit && !p.visit.includes(r.visit)) p.visit.push(r.visit);
+      if (r.natCls !== 'unknown') p._nat.add(r.natCls);
       p.sources.push({ sheet: r.sheet, row: r.row });
+      return p;
+    };
+    const finish = (p) => {
+      // the file's nationality column wins; any non-Saudi row marks the patient non-Saudi (the platform's purpose
+      // is to find them); only when the column is empty/unclear do we fall back to the ID number itself.
+      p.nat = p._nat.has('nonsaudi') ? 'nonsaudi' : p._nat.has('saudi') ? 'saudi' : natFromId(p.idText);
+      delete p._nat;
+      return p;
+    };
+    const byId = new Map();
+    for (const r of rows) if (r.valid) group(byId, r.id, r, { id: r.id, idText: r.id, verifiable: true, kind: r.kind, checksum: r.checksum });
+    const people = [...byId.values()].map(finish);
+    // rows whose number cannot be checked: grouped by the number they do carry, else by file number, else by row
+    const knownMrn = new Set(people.flatMap((p) => p.mrns));
+    const byOther = new Map();
+    for (const r of rows) {
+      if (r.valid) continue;
+      if (r.mrn && knownMrn.has(r.mrn)) { // same patient (same file number) already listed with a valid ID on another visit
+        const p = people.find((x) => x.mrns.includes(r.mrn)); p.sources.push({ sheet: r.sheet, row: r.row });
+        if (r.visit && !p.visit.includes(r.visit)) p.visit.push(r.visit);
+        continue;
+      }
+      const key = r.idText ? 'X:' + r.idText : r.mrn ? 'MRN:' + r.mrn : 'ROW:' + r.sheet + ':' + r.row;
+      group(byOther, key, r, { id: key, idText: r.idText, verifiable: false, kind: null, checksum: false, reason: r.reason });
     }
-    const people = [...byId.values()];
+    const others = [...byOther.values()].map(finish);
     const invalid = rows.filter((r) => !r.valid);
+    const all = [...people, ...others];
     return {
-      people, rows, sheets,
+      people, others, rows, sheets,
       counts: {
         rows: rows.length, unique: people.length,
         duplicateRows: rows.filter((r) => r.valid).length - people.length,
@@ -98,6 +173,11 @@
         invalidId: invalid.filter((r) => r.reason !== 'missing').length,
         nameConflicts: people.filter((p) => p.names.length > 1).length,
         checksumWarnings: people.filter((p) => !p.checksum).length,
+        unverifiable: others.length,
+        saudi: all.filter((p) => p.nat === 'saudi').length,
+        nonsaudi: all.filter((p) => p.nat === 'nonsaudi').length,
+        natUnknown: all.filter((p) => p.nat === 'unknown').length,
+        nonsaudiUnverifiable: others.filter((p) => p.nat === 'nonsaudi').length,
       },
     };
   }
@@ -122,6 +202,7 @@
     not_found: 'لا يوجد تأمين',
     failed: 'فشل الاستعلام',
     pending: 'لم يُستعلم بعد',
+    unverifiable: 'لا يمكن الاستعلام آلياً',
   };
 
   /**
@@ -185,7 +266,15 @@
   const _IGNORE = new Set(['البيانات الشخصية', 'بيانات التغطية', 'بيانات التأمين', 'معلومات التأمين', 'personal data', 'personal information', 'coverage data', 'insurance information', 'insurance details'].map(_norm));
   const _EXTRA_LABEL = { x_deductible: 'نسبة التحمل', x_subscriberType: 'نوع المشترك', x_gender: 'الجنس', x_subscriberNo: 'رقم المشترك' };
   const _SYNS = _LABELS.flatMap(([k, syns]) => syns.map((s) => [k, _norm(s)])).sort((a, b) => b[1].length - a[1].length);
-  const _labelKey = (s) => { const n = _norm(s); for (const [k, syn] of _SYNS) if (n === syn || n.startsWith(syn + ' ')) return k; return null; };
+  const _nospace = (s) => String(s || '').replace(/\s+/g, '');
+  // synonyms with every space removed, for matching PDF-reconstructed labels whose inter-word spaces were lost
+  // (e.g. "رقمبوليصةالتأمين"); kept separate so inline copy-paste matching (_splitLabel) still uses word tokens.
+  const _SYNS_NS = _SYNS.filter(([, syn]) => _nospace(syn).length >= 4).map(([k, syn]) => [k, _nospace(syn)]);
+  const _labelKey = (s) => {
+    const n = _norm(s); for (const [k, syn] of _SYNS) if (n === syn || n.startsWith(syn + ' ')) return k;
+    const ns = _nospace(n); for (const [k, syn] of _SYNS_NS) if (ns === syn) return k; // spaces-lost fallback
+    return null;
+  };
   // Split "label value" written on one line without a colon (e.g. "شركة التأمين بوبا العربية") by matching
   // the label as a leading run of tokens; returns [key, value] (value '' = a bare label line), or [null, ''].
   const _splitLabel = (line) => {
@@ -275,22 +364,28 @@
   }
 
   /** Outcome of a stored record, for filters, KPIs and export. */
+  /** The number to show for a record (people without a checkable ID are stored under a synthetic key). */
+  function displayId(r) { return r ? (r.idText !== undefined ? r.idText : r.id) || '' : ''; }
+
   function outcomeOf(rec) {
     if (!rec) return 'pending';
     if (rec.result) return rec.result.outcome === 'active_unknown_status' ? 'active' : rec.result.outcome;
+    if (rec.verifiable === false) return 'unverifiable'; // border number / passport / no number: never sent to CHI
     if (rec.state === 'failed') return 'failed';
     return 'pending';
   }
 
   function stats(records) {
-    const s = { total: records.length, active: 0, expired: 0, not_found: 0, failed: 0, pending: 0, succeeded: 0 };
+    const s = { total: records.length, active: 0, expired: 0, not_found: 0, failed: 0, pending: 0, unverifiable: 0, succeeded: 0 };
     for (const r of records) {
       const o = outcomeOf(r);
       s[o] = (s[o] || 0) + 1;
       if (r.result) s.succeeded++;
     }
     s.done = s.succeeded + s.failed;
-    s.completion = s.total ? Math.round((s.succeeded / s.total) * 1000) / 10 : 0;
+    // completion counts only what can be checked: numbers CHI cannot take do not hold the progress below 100%
+    const checkable = s.total - s.unverifiable;
+    s.completion = checkable ? Math.round((Math.min(s.succeeded, checkable) / checkable) * 1000) / 10 : 0;
     return s;
   }
 
@@ -300,7 +395,7 @@
     const body = records.map((r) => {
       const f = (r.result && r.result.fields) || {};
       const src = r.result ? (r.result.manual ? 'إدخال يدوي من الموظف' : 'مجلس الضمان الصحي (ربط رسمي)') : '';
-      return [r.name || '', r.id, f.insurer || '', f.policyNumber || '', f.status || '', f.startDate || '', f.endDate || '', OUTCOMES[outcomeOf(r)], r.checkedAt || '', src];
+      return [r.name || '', displayId(r), f.insurer || '', f.policyNumber || '', f.status || '', f.startDate || '', f.endDate || '', OUTCOMES[outcomeOf(r)], r.checkedAt || '', src];
     });
     return [head, ...body];
   }
@@ -408,5 +503,5 @@
     return new VerifyError(msg, { code, retryable: false, status });
   }
 
-  return { normalizeId, validateId, checksumOk, maskId, buildRoster, RESULT_FIELDS, OUTCOMES, normalizeResult, manualResult, parseResultText, outcomeOf, stats, exportRows, VerifyQueue, VerifyError, errorFromResponse };
+  return { normalizeId, validateId, checksumOk, maskId, buildRoster, RESULT_FIELDS, OUTCOMES, normalizeResult, manualResult, parseResultText, outcomeOf, displayId, stats, exportRows, VerifyQueue, VerifyError, errorFromResponse };
 });

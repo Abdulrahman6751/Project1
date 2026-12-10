@@ -72,6 +72,73 @@ test('buildRoster: detects columns in any order, dedups IDs, keeps every source 
   assert.equal(R2.people.length, 2);
 });
 
+test('normalizeId ignores formatting junk around a number but never accepts letters', () => {
+  assert.equal(C.normalizeId("'2034567891"), '2034567891');               // literal apostrophe from an export
+  assert.equal(C.normalizeId('‪2034567891‬'), '2034567891');    // invisible direction marks
+  assert.equal(C.normalizeId('﻿1023456789'), '1023456789');          // BOM
+  assert.equal(C.normalizeId('2,034,567,891'), '2034567891');             // thousands separators
+  assert.equal(C.normalizeId('“2034567891”'), '2034567891');              // smart quotes
+  assert.equal(C.normalizeId('A12345678'), '');                           // passport stays "not an ID"
+});
+
+test('buildRoster: every non-Saudi is counted — none silently dropped (matches the main analyzer)', () => {
+  const ws = XLSX.utils.aoa_to_sheet([
+    ['MRN', 'Patient Name', 'Nationality', 'ID Number', 'Age', 'Department', 'Visit Type'],
+    ['1001', 'S1', 'Saudi', makeId(1, 1), 40, 'Emergency', 'ER'],
+    ['1002', 'S2', 'سعودي', makeId(1, 2), 33, 'Internal Medicine', 'OPD'],
+    ['2001', 'N-IQAMA', 'Egyptian', makeId(2, 1), 29, 'Emergency', 'ER'],
+    ['2002', 'N-BORDER3', 'Indian', '3123456789', 45, 'Pediatrics', 'OPD'],
+    ['2003', 'N-BORDER4', 'Pakistani', '4987654321', 51, 'Emergency', 'ER'],
+    ['2004', 'N-PASSPORT', 'Yemeni', 'A12345678', 22, 'Dental', 'OPD'],
+    ['2005', 'N-NOID', 'Sudanese', '', 60, 'Emergency', 'ER'],
+    ['2006', 'N-APOSTROPHE', 'Syrian', "'" + makeId(2, 7), 37, 'Ortho', 'OPD'],
+    ['2007', 'N-GENERIC', 'غير سعودي', makeId(2, 8), 41, 'Emergency', 'ER'],
+    ['2008', 'N-NUMBER', 'Filipino', Number(makeId(2, 9)), 30, 'OPD Clinic', 'OPD'],
+    ['2009', 'N-SHORT', 'Bangladeshi', '212345678', 26, 'Emergency', 'ER'],
+    ['2010', 'N-SPACES', 'Egyptian', makeId(2, 10).replace(/(\d{3})/g, '$1 ').trim(), 35, 'Surgery', 'OPD'],
+    ['1001', 'S1', 'Saudi', '', 40, 'Pediatrics', 'OPD'], // same patient (same file no.), a later visit with no ID typed
+  ]);
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'All Patient Visit Report');
+  const book = E.readWorkbook(XLSX, XLSX.read(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }), { type: 'buffer', cellDates: true }));
+  const R = C.buildRoster(book, E);
+  const mainNonSaudi = E.analyze(book).patients.length;
+  assert.equal(R.counts.nonsaudi, mainNonSaudi, 'CHI page and main analyzer agree on the non-Saudi count');
+  assert.equal(R.counts.nonsaudi, 10);
+  assert.equal(R.counts.saudi, 2);
+  assert.equal(R.people.length, 7);          // checkable: 2 Saudis + 5 iqamas (apostrophe one no longer lost)
+  assert.equal(R.others.length, 5);          // border ×2, passport, empty, 9-digit — listed, not dropped
+  assert.ok(R.others.every((p) => p.verifiable === false && p.nat === 'nonsaudi'));
+  assert.ok(R.people.some((p) => p.names.includes('N-APOSTROPHE')));
+  // the no-ID later visit of file no. 1001 joins the Saudi patient instead of becoming a separate person
+  const s1 = R.people.find((p) => p.names.includes('S1'));
+  assert.deepEqual(s1.mrns, ['1001']);
+  assert.equal(s1.sources.length, 2);
+  assert.deepEqual(s1.visit.sort(), ['طوارئ', 'عيادات']);
+  assert.equal(s1.age, '40');
+  const border = R.others.find((p) => p.names.includes('N-BORDER3'));
+  assert.equal(border.idText, '3123456789');
+  assert.deepEqual(border.visit, ['عيادات']);
+  assert.equal(C.displayId(border), '3123456789');
+  assert.ok(!border.id.match(/^\d{10}$/), 'a no-ID record is stored under a key that can never be sent as an ID');
+});
+
+test('stats/outcome: numbers CHI cannot take are their own status and do not block completion', () => {
+  const recs = [
+    { id: '1', result: { outcome: 'active' } },
+    { id: '2', state: 'pending' },
+    { id: 'X:3123456789', idText: '3123456789', verifiable: false, state: 'pending' },
+    { id: 'X:A1', idText: 'A1', verifiable: false, result: { outcome: 'not_found' } }, // entered manually
+  ];
+  assert.equal(C.outcomeOf(recs[2]), 'unverifiable');
+  assert.equal(C.outcomeOf(recs[3]), 'not_found');
+  const s = C.stats(recs);
+  assert.equal(s.unverifiable, 1);
+  assert.equal(s.completion, Math.round((2 / 3) * 1000) / 10); // 2 done of the 3 that can be resolved
+  assert.equal(C.OUTCOMES.unverifiable, 'لا يمكن الاستعلام آلياً');
+  const rows = C.exportRows([recs[2]]);
+  assert.equal(rows[1][1], '3123456789'); // the real number, not the internal key
+});
+
 test('buildRoster on CSV input', () => {
   const id = makeId(1, 999);
   const wb = XLSX.read(`الاسم,رقم الإقامة\nسارة,${id}\n`, { type: 'string' });
@@ -199,6 +266,22 @@ test('parseResultText: harder real-world layouts fill every clear field', () => 
   // a lone generic English word must not swallow an unrelated value
   const j = C.parseResultText('to be confirmed by the clinic');
   assert.equal(j.fields.endDate, undefined);
+});
+
+test('parseResultText: PDF-reconstructed lines (label<TAB>value, word spaces lost) still sort', () => {
+  // what pdfToText emits when a PDF drops the spaces between words; synthetic values only
+  const r = C.parseResultText('اسمشركةالتأمين\tشركة نموذجية للتأمين\nرقمبوليصةالتأمين\t30000001\nتاريخالرفع\t2026-03-29\nتاريخانتهاء التأمين\t2027-03-28\nنسبةالتحمل\t20%\nرقمالمشترك\t002000000009001');
+  assert.equal(r.fields.insurer, 'شركة نموذجية للتأمين');
+  assert.equal(r.fields.policyNumber, '30000001');
+  assert.equal(r.fields.startDate, '2026-03-29');
+  assert.equal(r.fields.endDate, '2027-03-28');
+  const ex = Object.fromEntries(r.extra.map((e) => [e.label, e.value]));
+  assert.equal(ex['نسبة التحمل'], '20%');
+  assert.equal(ex['رقم المشترك'], '002000000009001');
+  // the space-insensitive fallback only matches whole labels: an unrelated glued label fills nothing
+  const u = C.parseResultText('رقمالجوال\t0500000000');
+  assert.deepEqual(u.fields, {});
+  assert.equal(u.extra.length, 0);
 });
 
 test('parseResultText: a real CHI result copied whole sorts correctly', () => {

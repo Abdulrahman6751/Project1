@@ -356,6 +356,14 @@ dialog::backdrop { background: rgba(10, 20, 40, .42); backdrop-filter: blur(2px)
 .pill.chi-o-not_found { background: var(--line-2); color: var(--ink-2); }
 .pill.chi-o-failed { background: var(--bad-bg); color: var(--bad); }
 .pill.chi-o-pending { background: var(--brand-50); color: var(--brand-600); }
+.pill.chi-o-unverifiable { background: var(--line-2); color: var(--ink-3); border: 1px dashed var(--line); }
+/* patient facts from the visitors file (file no., age, visit source, nationality) at the top of the details */
+.chi-facts { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
+.chi-fact { background: var(--brand-50); border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; min-width: 120px; }
+.chi-fact span { display: block; color: var(--ink-3); font-size: 12px; margin-bottom: 2px; }
+.chi-fact bdi { font-weight: 700; font-size: 15px; color: var(--ink); }
+.chi-facts-old { margin: 0 0 14px; }
+.chi-natline { margin: 4px 0 0; font-size: 13.5px; color: var(--ink-2); }
 
 /* assisted manual verification */
 .chi-manual-help { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0 0; font-size: 13px; }

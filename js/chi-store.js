@@ -75,7 +75,8 @@
     await audit('store.create');
   }
 
-  async function unlock(pass) {
+  /** Checks a passphrase against the stored verifier and returns its key — without opening the store or telling the page. */
+  async function verifyPass(pass) {
     const s = await meta('salt'), v = await meta('verifier');
     if (!s || !v) throw new Error('missing');
     const saltBytes = unb64(s);
@@ -87,6 +88,11 @@
       await audit('store.unlock_failed');
       throw new Error('wrong-passphrase');
     }
+    return { k, saltBytes };
+  }
+
+  async function unlock(pass) {
+    const { k, saltBytes } = await verifyPass(pass);
     salt = saltBytes; key = k; touch(); emit('unlocked');
     await audit('store.unlock');
   }
@@ -123,13 +129,26 @@
   /** One-time migration of a legacy passphrase store to no-passphrase: unlock with the old passphrase,
    *  then re-seal the verifier and every record under the device-local key (record keys are unchanged). */
   async function migrate(oldPass) {
-    await unlock(oldPass);            // sets key/salt from the old passphrase (throws wrong-passphrase if bad)
-    const recs = await all();         // decrypt everything under the old key
-    key = await derive(DEVICE_PASS, salt); // same salt → recKey() unchanged, rows overwrite in place
+    // Verify the old passphrase WITHOUT announcing "unlocked": the page must not open (and nothing may be written)
+    // while records are still sealed under the old key, or a record saved in that window would become unreadable.
+    const { k, saltBytes } = await verifyPass(oldPass); // throws wrong-passphrase if bad
+    salt = saltBytes;
+    const devKey = await derive(DEVICE_PASS, salt); // same salt → recKey() unchanged, rows overwrite in place
+    // decrypt each record with the old key — or, if an earlier migration was interrupted part-way, the device key
+    const d = await open();
+    const boxes = await req(d.transaction('records').objectStore('records').getAll());
+    const recs = [];
+    for (const b of boxes) {
+      let rec = null;
+      for (const kk of [k, devKey]) { try { key = kk; rec = await unseal(b); break; } catch (e) { /* try the other key */ } }
+      if (!rec) { key = null; throw new Error('migrate-unreadable-record'); } // never drop data silently
+      recs.push(rec);
+    }
+    key = devKey;
+    if (recs.length) await putMany(recs);  // re-seal every record under the device key first…
+    await meta('verifier', await seal({ ok: 'nsp-chi', migrated: new Date().toISOString(), noPass: true })); // …then flip the store
     noPass = true;
-    await meta('verifier', await seal({ ok: 'nsp-chi', migrated: new Date().toISOString(), noPass: true }));
-    if (recs.length) await putMany(recs);
-    emit('unlocked'); touch();
+    touch(); emit('unlocked');        // only now does the page open
     await audit('store.migrate');
   }
 

@@ -54,7 +54,7 @@ const url = `http://127.0.0.1:${server.address().port}/`;
 // roster file: columns out of order, a duplicate, an invalid and an empty ID, two sheets
 const wb = XLSX.utils.book_new();
 XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['م', 'رقم الهوية/الإقامة', 'الجنسية', 'اسم المراجع'], ...ids.slice(0, 8).map((id, i) => [i + 1, id, 'x', 'مراجع ' + (i + 1)]), [9, ids[0], 'x', 'مراجع 1'], [10, '99', 'x', 'رقم خاطئ'], [11, '', 'x', 'بلا رقم']]), 'العيادات');
-XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Iqama', 'Name'], ...ids.slice(8).map((id, i) => [id, 'Visitor ' + i])]), 'ER');
+XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Iqama', 'Name', 'MRN', 'Age', 'Visit Type'], ...ids.slice(8).map((id, i) => [id, 'Visitor ' + i, 'M' + (500 + i), 30 + i, i % 2 ? 'OPD' : 'Emergency']), ['3123456789', 'Border Visitor', 'M599', 44, 'Emergency']]), 'ER');
 const xlsxPath = out + '/roster.xlsx';
 XLSX.writeFile(wb, xlsxPath);
 
@@ -77,13 +77,15 @@ await page.setInputFiles('#chiFile', xlsxPath);
 await page.waitForSelector('#chiAdd');
 const rosterTxt = await page.textContent('#chiRoster');
 check(rosterTxt.includes('12 رقماً فريداً'), 'roster: 12 unique valid IDs detected across 2 sheets');
-check(rosterTxt.includes('صفاً مكرراً') && rosterTxt.includes('بدون رقم هوية') && rosterTxt.includes('برقم غير صالح'), 'roster: duplicates / missing / invalid reported');
+check(rosterTxt.includes('صفاً مكرراً') && rosterTxt.includes('بدون رقم هوية') && rosterTxt.includes('برقم ليس هوية/إقامة'), 'roster: duplicates / missing / invalid reported');
+check(rosterTxt.includes('3 مراجعاً بلا رقم هوية/إقامة') && rosterTxt.includes('رقم حدود'), 'roster: people without an ID/iqama are listed, not dropped (border number recognised)');
+check(rosterTxt.includes('9 غير سعودي'), 'roster: nationality line counts every non-Saudi, including the border-number one');
 check(!rosterTxt.includes(ids[5]), 'preview masks IDs by default');
 await page.screenshot({ path: out + '/1-roster.png', fullPage: true });
 await page.click('#chiAdd');
 await page.waitForFunction(() => document.querySelector('#chiStatus').textContent.includes('حُفظ'));
 check(await page.isDisabled('#chiStart'), 'start disabled while not configured');
-check((await page.textContent('#chiKpis')).includes('12'), 'dashboard counts 12 visitors');
+check((await page.textContent('#chiKpis .kpi:first-child .v')).trim() === '15', 'dashboard counts 15 visitors (12 checkable + 3 without ID)');
 await page.screenshot({ path: out + '/2-not-configured.png', fullPage: true });
 check(verifyCalls === 0, 'no verification request sent while not configured');
 
@@ -98,23 +100,26 @@ await page.click('#nav [data-view=chi]');
 await page.waitForSelector('#chiBody:not([hidden])');
 check(!(await page.isVisible('#chiLock')), 'reopens automatically after reload — no passphrase prompt');
 await page.waitForSelector('#chiConn.ok');
-check((await page.textContent('#chiKpis')).includes('12'), 'records persisted across reload');
-// nationality filter (derived from the ID first digit: 1=Saudi, 2=non-Saudi). 4 citizens, 8 residents in the fixture.
+check((await page.textContent('#chiKpis .kpi:first-child .v')).trim() === '15', 'records persisted across reload');
+// nationality filter (file column first, else the ID: 1=Saudi; 2 iqama / 3-4 border = non-Saudi).
+// fixture: 4 Saudis, 8 iqama holders + 1 border number = 9 non-Saudis, 2 rows with no usable number/nationality.
 await page.selectOption('#chiNat', 'citizen');
 check((await page.locator('#chiTable tbody tr').count()) === 4, 'nationality filter shows Saudis only (prefix 1)');
 await page.selectOption('#chiNat', 'resident');
-check((await page.locator('#chiTable tbody tr').count()) === 8, 'nationality filter shows non-Saudis only (prefix 2)');
+check((await page.locator('#chiTable tbody tr').count()) === 9, 'nationality filter shows every non-Saudi (iqama and border number)');
 await page.selectOption('#chiNat', 'all');
-check((await page.locator('#chiTable tbody tr').count()) === 12, 'nationality filter shows all when not selected');
+check((await page.locator('#chiTable tbody tr').count()) === 15, 'nationality filter shows all when not selected (12 checkable + 3 without ID)');
 await page.fill('#chiAccess', 'test-access');
 await page.click('#chiStart');
 await page.waitForFunction(() => document.querySelector('#chiRunMsg').textContent.includes('اكتمل'), null, { timeout: 60000 });
 await page.screenshot({ path: out + '/3-done.png', fullPage: true });
 const s = await page.evaluate(() => window.ChiCore.stats(window.ChiUI.state.records));
 origLog('stats', JSON.stringify(s));
-check(s.total === 12 && s.succeeded === 11 && s.failed === 1, '11 succeeded, 1 failed after retries');
+check(s.total === 15 && s.succeeded === 11 && s.failed === 1 && s.unverifiable === 3, '11 succeeded, 1 failed after retries, 3 not checkable');
+check(s.completion === 91.7, 'completion counts only checkable numbers (11/12)');
 check(tries[flaky] === 2 && tries[down] === 3, 'transient error retried once; persistent error tried 3 times');
 check(Object.keys(tries).length === 12, 'each ID queried once (duplicate row not re-queried)');
+check(Object.keys(tries).every((id) => ids.includes(id)), 'nothing but real IDs/iqamas was sent (no border number, no internal key)');
 check(!serverLogs.some((l) => ids.some((id) => l.includes(id))), 'server logs never contain a full ID');
 
 // filters
@@ -126,6 +131,21 @@ await page.waitForSelector('dialog[open]');
 check((await page.textContent('#dlgBody')).includes('TEST-EXTRA'), 'details dialog shows extra fields from the response');
 await page.screenshot({ path: out + '/4-dialog.png' });
 await page.click('#dlgClose');
+// details show file number, age and visit source from the visitors file (search also finds the file number)
+await page.click('#chiFilters [data-f=all]');
+await page.fill('#chiSearch', 'M500');
+check((await page.locator('#chiTable tbody tr').count()) === 1, 'search finds a patient by file number');
+await page.click('#chiTable tbody tr:first-child .chi-rowact button:last-child');
+await page.waitForSelector('dialog[open] .chi-facts');
+{ const t = await page.textContent('.chi-facts'); check(t.includes('M500') && t.includes('30') && t.includes('طوارئ') && t.includes('غير سعودي'), 'details show file number, age, visit source (طوارئ) and nationality'); }
+await page.screenshot({ path: out + '/4b-facts.png' });
+await page.click('#dlgClose');
+await page.fill('#chiSearch', 'M599');
+await page.click('#chiTable tbody tr:first-child .chi-rowact button:last-child');
+await page.waitForSelector('dialog[open] .chi-facts');
+{ const t = await page.textContent('#dlgBody'); check(t.includes('لا يمكن الاستعلام آلياً') && t.includes('M599') && t.includes('غير سعودي'), 'border-number patient: listed, explained, never auto-queried'); }
+await page.click('#dlgClose');
+await page.fill('#chiSearch', '');
 await page.click('#chiFilters [data-f=all]'); // export follows the active filter
 
 // second run: nothing left except the failed one (resume behaviour), no duplicate queries for done IDs
@@ -168,7 +188,8 @@ await dl.saveAs(out + '/export.xlsx');
 const ex = XLSX.readFile(out + '/export.xlsx');
 const rows = XLSX.utils.sheet_to_json(ex.Sheets['نتائج التحقق'], { header: 1 });
 check(rows[0].join('|') === 'اسم المراجع|رقم الهوية / الإقامة|شركة التأمين|رقم الوثيقة|حالة التأمين|تاريخ البداية|تاريخ الانتهاء|نتيجة الاستعلام|تاريخ التحقق|مصدر البيانات', 'export header columns');
-check(rows.length === 13 && rows.slice(1).every((r) => ids.includes(String(r[1]))), 'export has 12 rows with full IDs');
+check(rows.length === 16 && rows.slice(1).filter((r) => ids.includes(String(r[1]))).length === 12, 'export has the 12 checkable rows with full IDs');
+check(rows.some((r) => String(r[1]) === '3123456789' && r[7] === 'لا يمكن الاستعلام آلياً'), 'export lists the border-number patient with its real number and status');
 const nf = rows.find((r) => r[7] === 'لا يوجد تأمين');
 check(nf && !nf[2] && !nf[3], 'not-found rows have empty insurer/policy (nothing invented)');
 check(rows.filter((r) => r[7] === 'فشل الاستعلام').length === 0, 'the failed row is now the manual entry');
@@ -193,7 +214,7 @@ await page.click('#chiLockBtn');
 check(!(await page.isVisible('#chiBody')) && (await page.locator('#chiTable tr').count()) === 0, 'hiding clears data from the page');
 await page.click('#chiLock button');
 await page.waitForSelector('#chiBody:not([hidden])');
-check((await page.textContent('#chiKpis')).includes('12'), 'show-data reopens without a passphrase');
+check((await page.textContent('#chiKpis .kpi:first-child .v')).trim() === '15', 'show-data reopens without a passphrase');
 
 // legacy passphrase store → one-time migration to no-passphrase, keeping the data
 await page.evaluate(async () => { await window.ChiStore.wipe(); await window.ChiStore.create('old-pass-1234'); await window.ChiStore.put({ id: 'A1', name: 'legacy-rec', result: null }); window.ChiStore.lock(); });
