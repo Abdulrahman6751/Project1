@@ -1,0 +1,344 @@
+/* «استعلام بالجلسات» page: read ID numbers from an Excel file, then for each number ask the lookup service
+   for a session and its CAPTCHA image, show the image to the employee, send the text they type, keep the
+   result, and move on to the next number. The employee solves every CAPTCHA; nothing here solves one.
+   Results live in this page's memory only (no storage); the export is the only copy. */
+(function () {
+  'use strict';
+  const C = window.ChiCore, E = window.PatientEngine;
+  const $ = (s, r = document) => r.querySelector(s);
+  if (!$('#v-cq') || !C || !E) return;
+
+  const DEFAULT_URL = 'https://captcha-service-production-969c41dd.up.railway.app';
+  const URL_KEY = 'nsp-cq-url';
+  const TIMEOUT_MS = 60000;
+  const STOP_AFTER_NET_ERRORS = 3; // the service is down: pause instead of failing every remaining number
+  const fmtN = (n) => Number(n || 0).toLocaleString('ar-SA-u-nu-latn');
+  const fmtDT = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('en-GB', { hour12: false }).replace(',', ''); };
+  function el(tag, attrs = {}, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+      else if (k === 'class') n.className = v;
+      else n.setAttribute(k, v === true ? '' : v);
+    }
+    for (const k of kids.flat(Infinity)) if (k !== undefined && k !== null && k !== false && k !== '') n.append(k.nodeType ? k : String(k));
+    return n;
+  }
+  const keep = (n) => { n.setAttribute('data-keep', ''); return n; };
+  const data = (v) => keep(el('bdi', {}, v));
+
+  const STATUS = { pending: 'بالانتظار', running: 'جارٍ الاستعلام', success: 'تم', failed: 'خطأ', skipped: 'تم التخطي', invalid: 'رقم غير صالح' };
+  const st = {
+    fileName: '', items: [], idx: -1, running: false, busy: false,
+    session: null,          // { sid } for the number on screen
+    netErrors: 0, exported: true, seq: 0, // seq: drops a late answer after pause/resume or a new image
+  };
+
+  /* ---------------- service ---------------- */
+  function baseUrl() {
+    let u = ($('#cqUrl').value || '').trim().replace(/\/+$/, '').replace(/\/(start|finish)-query$/, '');
+    return u;
+  }
+  function urlOk() {
+    try { const u = new URL(baseUrl()); return u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1'; } catch (e) { return false; }
+  }
+  class ServiceError extends Error { constructor(msg, net) { super(msg); this.net = !!net; } }
+  async function post(path, body) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+    let res;
+    try {
+      res = await fetch(baseUrl() + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
+    } catch (e) {
+      throw new ServiceError(e.name === 'AbortError' ? 'انتهت مهلة الاتصال بالخدمة' : 'تعذّر الاتصال بالخدمة (تحقق من الرابط أو من سماح الخدمة بالطلبات من هذا الموقع)', true);
+    } finally { clearTimeout(timer); }
+    let json = null;
+    try { json = await res.json(); } catch (e) { /* not JSON */ }
+    if (json && typeof json === 'object' && json.error) throw new ServiceError(String(json.error));
+    if (!res.ok) throw new ServiceError(`ردّت الخدمة بالحالة ${res.status}`, res.status >= 500 || res.status === 429);
+    if (!json || typeof json !== 'object') throw new ServiceError('رد غير صالح من الخدمة');
+    return json;
+  }
+  /** captcha_b64 → a data: URL for an image only (raw base64 or an existing data:image/… URL). */
+  function captchaSrc(b64) {
+    const s = String(b64 || '').trim();
+    if (/^data:image\/(png|jpe?g|gif|webp|bmp|svg\+xml);base64,[A-Za-z0-9+/=\s]+$/.test(s)) return s.replace(/\s+/g, '');
+    const raw = s.replace(/\s+/g, '');
+    if (!raw || !/^[A-Za-z0-9+/]+=*$/.test(raw)) return '';
+    const mime = raw.startsWith('/9j/') ? 'jpeg' : raw.startsWith('R0lG') ? 'gif' : raw.startsWith('UklG') ? 'webp' : raw.startsWith('Qk') ? 'bmp' : 'png';
+    return `data:image/${mime};base64,${raw}`;
+  }
+  const resultText = (r) => (r === null || r === undefined ? '' : typeof r === 'string' ? r : JSON.stringify(r, null, 2));
+
+  /* ---------------- file ---------------- */
+  async function onFile(file) {
+    const status = $('#cqStatus');
+    if (st.running) { status.className = 'status err'; status.textContent = 'أوقف الاستعلام الجاري أولاً قبل رفع ملف جديد.'; return; }
+    if (!st.exported && st.items.some((x) => x.status === 'success' || x.status === 'failed') && !confirm('توجد نتائج لم تُصدَّر بعد وستُمسح. متابعة؟')) return;
+    status.className = 'status'; status.textContent = 'جاري قراءة الملف...';
+    try {
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+      const book = E.readWorkbook(XLSX, wb);
+      const R = C.buildRoster(book, E);
+      const noId = R.sheets.filter((s) => s.idCol < 0 && s.headers.length);
+      st.fileName = file.name;
+      st.items = [
+        ...R.people.map((p) => ({ id: p.id, name: p.names[0] || '', rows: p.sources.length, status: 'pending', result: '', error: '', at: '' })),
+        ...R.others.map((p) => ({ id: C.displayId(p), name: p.names[0] || '', rows: p.sources.length, status: 'invalid', result: '', error: 'ليس رقم هوية وطنية أو إقامة صالحاً (فارغ أو رقم حدود أو جواز أو ناقص)', at: '' })),
+      ];
+      st.idx = -1; st.session = null; st.exported = true; st.netErrors = 0;
+      status.textContent = '';
+      if (!R.people.length) {
+        status.className = 'status err';
+        status.textContent = noId.length ? 'لم يُعثر على عمود «رقم الهوية» في الملف.' : 'لا توجد أرقام هوية أو إقامة صالحة في الملف.';
+      }
+      renderPreview(R);
+      $('#cqRun').hidden = true;
+      renderResults();
+    } catch (e) {
+      status.className = 'status err';
+      status.textContent = 'تعذّرت قراءة الملف: ' + (e.message || e);
+    }
+  }
+
+  function renderPreview(R) {
+    const box = $('#cqPreview');
+    const valid = st.items.filter((x) => x.status !== 'invalid');
+    const invalid = st.items.length - valid.length;
+    const cols = R.sheets.filter((s) => s.idCols && s.idCols.length).flatMap((s) => s.idCols.map((i) => String(s.headers[i] || ''))) ;
+    const SHOW = 50;
+    box.hidden = false;
+    box.replaceChildren(
+      el('div', { class: 'chi-roster-h' },
+        el('div', {},
+          el('h3', {}, 'معاينة قبل البدء'),
+          el('p', { class: 'muted' }, data(st.fileName), ` — ${fmtN(R.counts.rows)} صفاً، ${fmtN(valid.length)} رقماً فريداً سيُستعلم عنه`,
+            invalid ? ` · ${fmtN(invalid)} لا يُستعلم عنه (رقم غير صالح أو فارغ)` : '',
+            R.counts.duplicateRows ? ` · ${fmtN(R.counts.duplicateRows)} صفاً مكرراً دُمج` : ''),
+          cols.length ? el('p', { class: 'chi-natline' }, 'أعمدة الرقم المقروءة: ', cols.map((c, i) => [i ? '، ' : '', keep(el('b', {}, el('bdi', {}, c)))])) : ''),
+        el('div', { class: 'chi-roster-act' },
+          el('button', { class: 'btn primary', type: 'button', id: 'cqStart', onclick: start }, el('span', {}, 'بدء')))),
+      el('p', { class: 'muted', id: 'cqStartHint' }),
+      el('div', { class: 'tscroll' }, el('table', { class: 'dt' },
+        el('thead', {}, el('tr', {}, ['#', 'الاسم', 'رقم الهوية / الإقامة', 'الصفوف', 'الحالة'].map((h) => el('th', {}, h)))),
+        el('tbody', {}, st.items.slice(0, SHOW).map((x, i) => el('tr', {},
+          el('td', { class: 'num' }, i + 1), el('td', {}, data(x.name || '—')), el('td', { class: 'num' }, data(x.id || '—')),
+          el('td', { class: 'num' }, fmtN(x.rows)), el('td', {}, x.status === 'invalid' ? el('span', { class: 'pill cq-s-invalid' }, STATUS.invalid) : 'سيُستعلم عنه')))))),
+      st.items.length > SHOW ? el('p', { class: 'muted' }, `تُعرض أول ${fmtN(SHOW)} صفاً من ${fmtN(st.items.length)}.`) : '');
+    syncStart();
+  }
+
+  function syncStart() {
+    const b = $('#cqStart'); if (!b) return;
+    const pending = st.items.some((x) => x.status === 'pending');
+    const why = !pending ? 'لا توجد أرقام بانتظار الاستعلام.' : !urlOk() ? 'أدخل رابط خدمة صحيحاً (https).' : !$('#cqAgree').checked ? 'فعّل الإقرار في «تنبيه حماية البيانات» أولاً.' : '';
+    b.disabled = !!why || st.running;
+    $('#cqStartHint').textContent = st.running ? '' : why;
+  }
+
+  /* ---------------- run ---------------- */
+  const pendingLeft = () => st.items.filter((x) => x.status === 'pending' || x.status === 'running').length;
+
+  function start() {
+    syncStart();
+    if ($('#cqStart').disabled) return;
+    st.running = true; st.netErrors = 0;
+    $('#cqRun').hidden = false; $('#cqPause').hidden = false; $('#cqSkip').hidden = false;
+    $('#cqPause').textContent = 'إيقاف مؤقت';
+    syncStart();
+    $('#cqRun').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    next();
+  }
+
+  function pause(msg) {
+    st.running = false;
+    if (st.idx >= 0 && st.items[st.idx] && st.items[st.idx].status === 'running') st.items[st.idx].status = 'pending';
+    st.session = null; st.busy = false; st.seq++;
+    showCaptcha(null);
+    $('#cqPause').textContent = 'متابعة';
+    setMsg(msg || 'الاستعلام متوقف مؤقتاً — اضغط «متابعة» للإكمال من حيث توقفت.', !!msg);
+    renderProgress(); renderResults(); syncStart();
+  }
+
+  function next() {
+    if (!st.running) return;
+    const i = st.items.findIndex((x) => x.status === 'pending');
+    if (i < 0) return finish();
+    st.idx = i;
+    st.items[i].status = 'running';
+    renderProgress(); renderResults();
+    requestCaptcha();
+  }
+
+  function finish() {
+    st.running = false; st.session = null; st.idx = -1;
+    showCaptcha(null);
+    $('#cqNow').textContent = '';
+    $('#cqNowTitle').textContent = 'اكتمل الاستعلام';
+    $('#cqPause').hidden = true; $('#cqSkip').hidden = true;
+    const ok = st.items.filter((x) => x.status === 'success').length, bad = st.items.filter((x) => x.status === 'failed').length;
+    setMsg(`انتهى: ${fmtN(ok)} نتيجة، ${fmtN(bad)} خطأ. صدّر النتائج قبل إغلاق الصفحة.`);
+    renderProgress(); renderResults(); syncStart();
+  }
+
+  async function requestCaptcha() {
+    const item = st.items[st.idx];
+    if (!item || !st.running) return;
+    st.session = null; st.busy = true;
+    const my = ++st.seq;
+    $('#cqPause').hidden = false; $('#cqSkip').hidden = false;
+    $('#cqNowTitle').textContent = 'الرقم الحالي';
+    $('#cqNow').replaceChildren(data(item.id), ...(item.name ? [' — ', data(item.name)] : []));
+    showCaptcha(null, 'جاري طلب صورة التحقق...');
+    try {
+      const r = await post('/start-query', { id_number: item.id });
+      if (my !== st.seq || !st.running) return;
+      const src = captchaSrc(r.captcha_b64);
+      if (!r.session_id || !src) throw new ServiceError('رد الخدمة لا يحتوي على جلسة أو صورة تحقق صالحة');
+      st.netErrors = 0;
+      st.session = { sid: String(r.session_id) };
+      showCaptcha(src);
+      setMsg('');
+    } catch (e) {
+      if (my !== st.seq || !st.running) return;
+      fail(item, e);
+    } finally { if (my === st.seq) st.busy = false; }
+  }
+
+  async function submitAnswer(ev) {
+    ev.preventDefault();
+    const item = st.items[st.idx];
+    const text = $('#cqAnswer').value.trim();
+    if (!item || !st.session || st.busy || !text) { if (!text) $('#cqAnswer').focus(); return; }
+    st.busy = true;
+    const my = st.seq;
+    $('#cqSend').disabled = true; $('#cqAnswer').disabled = true;
+    setMsg('جاري إرسال الحل...');
+    try {
+      const r = await post('/finish-query', { session_id: st.session.sid, captcha_text: text });
+      if (my !== st.seq) return;
+      if (!('result' in r)) throw new ServiceError('رد الخدمة لا يحتوي على نتيجة');
+      st.netErrors = 0;
+      Object.assign(item, { status: 'success', result: resultText(r.result), error: '', at: new Date().toISOString() });
+      st.exported = false;
+      setMsg('حُفظت النتيجة — الرقم التالي...');
+      st.session = null;
+      next();
+    } catch (e) {
+      if (my !== st.seq) return;
+      fail(item, e);
+    } finally {
+      if (my === st.seq) st.busy = false;
+      $('#cqSend').disabled = false; $('#cqAnswer').disabled = false;
+    }
+  }
+
+  function fail(item, e) {
+    Object.assign(item, { status: 'failed', error: e.message || String(e), at: new Date().toISOString() });
+    st.exported = false; st.session = null;
+    if (e.net && ++st.netErrors >= STOP_AFTER_NET_ERRORS) {
+      renderResults();
+      return pause(`توقف الاستعلام بعد ${fmtN(st.netErrors)} أخطاء اتصال متتالية: ${item.error}`);
+    }
+    setMsg(`خطأ في الرقم ${item.id}: ${item.error} — الانتقال للرقم التالي.`, true);
+    next();
+  }
+
+  function skip() {
+    const item = st.items[st.idx];
+    if (!item || !st.running) return;
+    Object.assign(item, { status: 'skipped', error: 'تخطاه المستخدم', at: new Date().toISOString() });
+    st.session = null; st.busy = false; st.exported = false; st.seq++;
+    setMsg('');
+    next();
+  }
+
+  function showCaptcha(src, waitText) {
+    const img = $('#cqImg'), wrap = $('#cqImgWrap');
+    $('#cqAnswer').value = '';
+    $('#cqCaptchaBox').hidden = !st.running;
+    if (src) {
+      img.src = src; img.hidden = false; wrap.dataset.wait = '';
+      $('#cqForm').hidden = false;
+      setTimeout(() => $('#cqAnswer').focus(), 0);
+    } else {
+      img.removeAttribute('src'); img.hidden = true; wrap.dataset.wait = waitText || '';
+      $('#cqForm').hidden = true;
+    }
+  }
+  function setMsg(text, err) { const m = $('#cqRunMsg'); m.className = 'chi-status' + (err ? ' err' : ''); m.textContent = text; }
+
+  /* ---------------- progress & results ---------------- */
+  function renderProgress() {
+    const q = st.items.filter((x) => x.status !== 'invalid');
+    const done = q.filter((x) => x.status === 'success' || x.status === 'failed' || x.status === 'skipped').length;
+    const pct = q.length ? Math.round((done / q.length) * 100) : 0;
+    $('#cqBar').style.width = pct + '%';
+    $('#cqBar').parentElement.setAttribute('aria-valuenow', pct);
+    const ok = q.filter((x) => x.status === 'success').length, bad = q.filter((x) => x.status === 'failed').length;
+    $('#cqProgTxt').textContent = `${fmtN(done)} / ${fmtN(q.length)} (${pct}%) — متبقٍ ${fmtN(pendingLeft())} · نتائج ${fmtN(ok)} · أخطاء ${fmtN(bad)}`;
+  }
+
+  function renderResults() {
+    const box = $('#cqResults');
+    const touched = st.items.some((x) => x.status !== 'pending' && x.status !== 'invalid');
+    box.hidden = !st.items.length || (!touched && !st.running);
+    if (box.hidden) return;
+    const failed = st.items.filter((x) => x.status === 'failed' || x.status === 'skipped').length;
+    $('#cqRetry').hidden = !failed || st.running;
+    $('#cqInfo').textContent = `${fmtN(st.items.length)} رقم`;
+    $('#cqTable').replaceChildren(el('div', { class: 'tscroll' }, el('table', { class: 'dt cq-dt' },
+      el('thead', {}, el('tr', {}, ['#', 'رقم الهوية / الإقامة', 'الاسم', 'الحالة', 'النتيجة / الخطأ', 'وقت الاستعلام'].map((h) => el('th', {}, h)))),
+      el('tbody', {}, st.items.map((x, i) => el('tr', { class: i === st.idx && st.running ? 'cq-now' : undefined },
+        el('td', { class: 'num' }, i + 1),
+        el('td', { class: 'num' }, data(x.id || '—')),
+        el('td', {}, data(x.name || '—')),
+        el('td', {}, el('span', { class: 'pill cq-s-' + x.status }, STATUS[x.status])),
+        el('td', { class: 'cq-res' }, x.status === 'success' ? data(x.result || '—') : x.error ? el('span', { class: 'cq-err' }, data(x.error)) : ''),
+        el('td', { class: 'num' }, data(fmtDT(x.at)))))))));
+  }
+
+  function retryFailed() {
+    if (st.running) return;
+    st.items.forEach((x) => { if (x.status === 'failed' || x.status === 'skipped') Object.assign(x, { status: 'pending', error: '' }); });
+    $('#cqPause').hidden = false; $('#cqSkip').hidden = false;
+    renderProgress(); renderResults(); syncStart();
+    start();
+  }
+
+  function exportXlsx() {
+    if (!st.items.length) return;
+    const rows = st.items.map((x) => ({
+      'رقم الهوية': x.id, 'الاسم': x.name, 'الحالة': STATUS[x.status],
+      'النتيجة': x.status === 'success' ? x.result : '', 'الخطأ': x.status === 'success' ? '' : x.error, 'وقت الاستعلام': fmtDT(x.at),
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [{ wch: 14 }, { wch: 30 }, { wch: 14 }, { wch: 60 }, { wch: 40 }, { wch: 20 }];
+    const wb = XLSX.utils.book_new();
+    wb.Workbook = { Views: [{ RTL: true }] };
+    XLSX.utils.book_append_sheet(wb, ws, 'النتائج');
+    const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '-');
+    XLSX.writeFile(wb, `استعلام أرقام الهوية - ${stamp}.xlsx`, { compression: true });
+    st.exported = true;
+  }
+
+  /* ---------------- wiring ---------------- */
+  let saved = '';
+  try { saved = localStorage.getItem(URL_KEY) || ''; } catch (e) { /* private mode */ }
+  $('#cqUrl').value = saved || DEFAULT_URL;
+  $('#cqUrl').addEventListener('input', () => { try { localStorage.setItem(URL_KEY, $('#cqUrl').value.trim()); } catch (e) { /* ignore */ } syncStart(); });
+  $('#cqAgree').addEventListener('change', syncStart);
+  $('#cqFile').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) onFile(f); e.target.value = ''; });
+  const drop = $('#cqDrop');
+  ['dragover', 'dragenter'].forEach((n) => drop.addEventListener(n, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((n) => drop.addEventListener(n, () => drop.classList.remove('over')));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) onFile(f); });
+  $('#cqForm').addEventListener('submit', submitAnswer);
+  $('#cqSkip').addEventListener('click', skip);
+  $('#cqNewImg').addEventListener('click', () => { if (st.running && !st.busy) requestCaptcha(); });
+  $('#cqPause').addEventListener('click', () => { if (st.running) pause(); else { $('#cqPause').textContent = 'إيقاف مؤقت'; start(); } });
+  $('#cqRetry').addEventListener('click', retryFailed);
+  $('#cqExport').addEventListener('click', exportXlsx);
+  window.addEventListener('beforeunload', (e) => { if (!st.exported) { e.preventDefault(); e.returnValue = ''; } });
+})();

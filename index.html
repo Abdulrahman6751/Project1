@@ -61,10 +61,11 @@
       <button type="button" data-view="report" disabled><svg class="i"><use href="#i-report"/></svg><span>التقارير والتصدير</span></button>
       <div class="nav-group">التأمين الصحي</div>
       <button type="button" data-view="chi"><svg class="i"><use href="#i-shield"/></svg><span>التحقق من التأمين الصحي</span></button>
+      <button type="button" data-view="cq"><svg class="i"><use href="#i-id"/></svg><span>استعلام بالجلسات (كابتشا)</span></button>
     </nav>
     <div class="side-card">
       <div class="side-card-h"><svg class="i sm"><use href="#i-lock"/></svg><b>معالجة محلية 100%</b></div>
-      <p>التحليل يتم بالكامل داخل متصفحك على جهازك — لا يُرسل أي ملف أو بيانات مرضى إلى أي خادم. التحقق من التأمين وحده يرسل رقم الهوية إلى ربط المجلس الرسمي.</p>
+      <p>التحليل يتم بالكامل داخل متصفحك على جهازك — لا يُرسل أي ملف أو بيانات مرضى إلى أي خادم. التحقق من التأمين يرسل رقم الهوية إلى ربط المجلس الرسمي، والاستعلام بالجلسات يرسله إلى خدمة الاستعلام المحددة في صفحته.</p>
     </div>
   </aside>
 
@@ -192,6 +193,74 @@
         </div>
       </section>
 
+      <!-- ------------------------------ session lookup: the employee solves each CAPTCHA ------------------------------ -->
+      <section class="view" id="v-cq">
+        <div class="page-h">
+          <h1>استعلام أرقام الهوية بالجلسات</h1>
+          <p>ارفع ملف Excel فيه أرقام الهوية / الإقامة، ثم اضغط «بدء». لكل رقم تظهر صورة التحقق، فتكتب الحل وتضغط «إرسال»، فتُحفظ النتيجة وينتقل الاستعلام إلى الرقم التالي تلقائياً.</p>
+        </div>
+        <div class="upload-grid">
+          <section class="card upload">
+            <label class="drop" id="cqDrop" for="cqFile">
+              <input type="file" id="cqFile" accept=".xlsx,.xlsm,.xls,.xlsb,.csv,.ods">
+              <span class="drop-icon" aria-hidden="true"><svg class="i"><use href="#i-id"/></svg></span>
+              <strong>ارفع ملف أرقام الهوية</strong>
+              <span class="muted">xlsx أو csv — يُكتشف عمود «رقم الهوية» تلقائياً، وتُقرأ أعمدة الإقامة والحدود أيضاً</span>
+              <span class="btn primary drop-btn"><svg class="i sm"><use href="#i-xls"/></svg>اختيار ملف من الجهاز</span>
+            </label>
+            <div id="cqStatus" class="status" role="status" aria-live="polite"></div>
+          </section>
+          <aside class="card opts cq-settings">
+            <h3>خدمة الاستعلام</h3>
+            <label class="cq-field"><span>رابط الخدمة</span><input type="url" id="cqUrl" dir="ltr" spellcheck="false"></label>
+            <div class="warn cq-consent">
+              <strong><svg class="i sm"><use href="#i-alert"/></svg>تنبيه حماية البيانات</strong>
+              <p>تُرسل أرقام الهوية من هذه الصفحة إلى الخدمة أعلاه (خارج المنصة). تأكد أن تشغيل هذه الخدمة واستضافتها معتمدان لدى الجهة ومتوافقان مع نظام حماية البيانات الشخصية، بما في ذلك مكان استضافة البيانات. النتائج تبقى في ذاكرة هذه الصفحة فقط وتُمسح عند إغلاقها.</p>
+              <label class="chi-chk"><input type="checkbox" id="cqAgree"> أُقر بأن إرسال الأرقام إلى هذه الخدمة مصرّح به</label>
+            </div>
+          </aside>
+        </div>
+
+        <section class="card" id="cqPreview" hidden></section>
+
+        <section class="card cq-run" id="cqRun" hidden>
+          <div class="cq-run-h">
+            <div>
+              <h3 id="cqNowTitle">الرقم الحالي</h3>
+              <p class="muted" id="cqNow"></p>
+            </div>
+            <div class="cq-run-act">
+              <button class="btn" type="button" id="cqSkip">تخطي هذا الرقم</button>
+              <button class="btn" type="button" id="cqPause">إيقاف مؤقت</button>
+            </div>
+          </div>
+          <div class="chi-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="تقدّم الاستعلام"><span id="cqBar"></span></div>
+          <p class="muted" id="cqProgTxt"></p>
+          <div class="cq-captcha" id="cqCaptchaBox">
+            <div class="cq-img" id="cqImgWrap"><img id="cqImg" alt="صورة التحقق"></div>
+            <form id="cqForm" class="cq-form" autocomplete="off">
+              <label for="cqAnswer">اكتب الحروف أو الأرقام الظاهرة في الصورة</label>
+              <div class="cq-form-row">
+                <input id="cqAnswer" type="text" dir="ltr" inputmode="text" autocomplete="off" spellcheck="false" required>
+                <button class="btn primary" type="submit" id="cqSend"><svg class="i sm"><use href="#i-send"/></svg><span>إرسال</span></button>
+              </div>
+              <button class="btn small" type="button" id="cqNewImg">صورة أخرى</button>
+            </form>
+          </div>
+          <p class="chi-status" id="cqRunMsg" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="card" id="cqResults" hidden>
+          <div class="tbar">
+            <h3>النتائج</h3>
+            <span class="info" id="cqInfo"></span>
+            <button class="btn small" type="button" id="cqRetry" hidden>إعادة محاولة الأخطاء</button>
+            <button class="btn small primary" type="button" id="cqExport"><svg class="i sm"><use href="#i-download"/></svg><span>تصدير Excel</span></button>
+          </div>
+          <div id="cqTable"></div>
+        </section>
+      </section>
+
       <section id="results" hidden>
         <!-- ------------------------------ dashboard ------------------------------ -->
         <section class="view" id="v-dash">
@@ -305,5 +374,6 @@
 <script src="js/chi-core.js"></script>
 <script src="js/chi-store.js"></script>
 <script src="js/chi-ui.js"></script>
+<script src="js/cq-ui.js"></script>
 </body>
 </html>
