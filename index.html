@@ -213,9 +213,19 @@
           <aside class="card opts cq-settings">
             <h3>خدمة الاستعلام</h3>
             <label class="cq-field"><span>رابط الخدمة</span><input type="url" id="cqUrl" dir="ltr" spellcheck="false"></label>
+            <div class="cq-auth" id="cqAuth">
+              <h3>دخول الموظف</h3>
+              <form id="cqLogin" class="cq-login" autocomplete="on">
+                <input type="email" id="cqEmail" dir="ltr" placeholder="البريد الإلكتروني" autocomplete="username" required>
+                <input type="password" id="cqPass" dir="ltr" placeholder="كلمة المرور" autocomplete="current-password" required>
+                <button class="btn primary" type="submit" id="cqLoginBtn">دخول</button>
+              </form>
+              <div class="cq-who" id="cqWho" hidden><span>مسجّل الدخول: <b><bdi id="cqWhoEmail" data-keep></bdi></b></span><button class="btn small" type="button" id="cqLogout">خروج</button></div>
+              <p class="chi-status" id="cqAuthMsg" role="status" aria-live="polite"></p>
+            </div>
             <div class="warn cq-consent">
               <strong><svg class="i sm"><use href="#i-alert"/></svg>تنبيه حماية البيانات</strong>
-              <p>تُرسل أرقام الهوية من هذه الصفحة إلى الخدمة أعلاه (خارج المنصة). تأكد أن تشغيل هذه الخدمة واستضافتها معتمدان لدى الجهة ومتوافقان مع نظام حماية البيانات الشخصية، بما في ذلك مكان استضافة البيانات. النتائج تبقى في ذاكرة هذه الصفحة فقط وتُمسح عند إغلاقها.</p>
+              <p>تُرسل أرقام الهوية من هذه الصفحة إلى الخدمة أعلاه، وتُحفظ النتائج في قاعدة بيانات المنصة (Supabase) ليراها الموظفون المسجّلون. كلاهما خارج جهازك. تأكد أن تشغيلهما واستضافتهما معتمدان لدى الجهة ومتوافقان مع نظام حماية البيانات الشخصية، بما في ذلك مكان استضافة البيانات.</p>
               <label class="chi-chk"><input type="checkbox" id="cqAgree"> أُقر بأن إرسال الأرقام إلى هذه الخدمة مصرّح به</label>
             </div>
           </aside>
@@ -255,9 +265,22 @@
             <h3>النتائج</h3>
             <span class="info" id="cqInfo"></span>
             <button class="btn small" type="button" id="cqRetry" hidden>إعادة محاولة الأخطاء</button>
+            <button class="btn small" type="button" id="cqResave" hidden>إعادة الحفظ</button>
             <button class="btn small primary" type="button" id="cqExport"><svg class="i sm"><use href="#i-download"/></svg><span>تصدير Excel</span></button>
           </div>
           <div id="cqTable"></div>
+        </section>
+
+        <section class="card" id="cqHist">
+          <div class="tbar">
+            <h3>سجل الاستعلامات السابقة</h3>
+            <input type="search" id="cqHistQ" class="cq-histq" dir="ltr" inputmode="numeric" placeholder="ابحث برقم الهوية">
+            <button class="btn small" type="button" id="cqHistRefresh">تحديث</button>
+            <span class="info" id="cqHistInfo"></span>
+          </div>
+          <p class="muted" id="cqHistMsg"></p>
+          <div id="cqHistTable"></div>
+          <button class="btn small" type="button" id="cqHistMore" hidden>تحميل المزيد</button>
         </section>
       </section>
 
@@ -374,6 +397,7 @@
 <script src="js/chi-core.js"></script>
 <script src="js/chi-store.js"></script>
 <script src="js/chi-ui.js"></script>
+<script src="vendor/supabase.js"></script>
 <script src="js/cq-ui.js"></script>
 </body>
 </html>

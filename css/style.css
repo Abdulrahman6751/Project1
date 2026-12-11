@@ -439,3 +439,14 @@ table.dt.chi-dt td:nth-child(10) { white-space: normal; min-width: 76px; }
 table.dt.cq-dt td.cq-res { max-width: 520px; font-size: 12.5px; }
 .cq-err { color: var(--bad, #dc2626); }
 table.dt.cq-dt tr.cq-now td { background: var(--brand-50); }
+
+.cq-auth { margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line-2); }
+.cq-auth h3 { margin: 0 0 10px; }
+.cq-login { display: grid; gap: 8px; }
+.cq-login input, .cq-histq { font: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); }
+.cq-histq { padding: 6px 10px; font-size: 13px; min-width: 200px; }
+.cq-who { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13.5px; }
+.pill.cq-sv-saved { background: var(--ok-bg); color: var(--ok); }
+.pill.cq-sv-unsaved { background: var(--bad-bg); color: var(--bad); }
+.pill.cq-sv-saving { background: var(--line-2); color: var(--ink-3); }
+#cqHistMore { margin-top: 12px; }

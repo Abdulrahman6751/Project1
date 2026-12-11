@@ -1,7 +1,9 @@
 /* «استعلام بالجلسات» page: read ID numbers from an Excel file, then for each number ask the lookup service
    for a session and its CAPTCHA image, show the image to the employee, send the text they type, keep the
    result, and move on to the next number. The employee solves every CAPTCHA; nothing here solves one.
-   Results live in this page's memory only (no storage); the export is the only copy. */
+   A wrong answer is not an error: the service sends a new image and the same number is asked again.
+   Every final result (success or error) is saved at once to Supabase (table insurance_results, signed-in
+   employees only — RLS «authenticated»), and the history section reads it back for every employee. */
 (function () {
   'use strict';
   const C = window.ChiCore, E = window.PatientEngine;
@@ -12,6 +14,15 @@
   const URL_KEY = 'nsp-cq-url';
   const TIMEOUT_MS = 60000;
   const STOP_AFTER_NET_ERRORS = 3; // the service is down: pause instead of failing every remaining number
+  // Supabase project of the platform. The publishable key is public by design; access is decided by RLS
+  // (insurance_results: authenticated users only), so nothing is readable before an employee signs in.
+  const SB_URL = 'https://eqtsihgozsuhbmhcpubh.supabase.co';
+  const SB_KEY = 'sb_publishable_MM5b7FwN5JWEZ5b0zEyuQw_l-epIX04';
+  const TABLE = 'insurance_results';
+  const HIST_PAGE = 100;
+  const sb = window.supabase && window.supabase.createClient
+    ? window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'nsp-cq-auth' } })
+    : null;
   const fmtN = (n) => Number(n || 0).toLocaleString('ar-SA-u-nu-latn');
   const fmtDT = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('en-GB', { hour12: false }).replace(',', ''); };
   function el(tag, attrs = {}, ...kids) {
@@ -29,10 +40,13 @@
   const data = (v) => keep(el('bdi', {}, v));
 
   const STATUS = { pending: 'بالانتظار', running: 'جارٍ الاستعلام', success: 'تم', failed: 'خطأ', skipped: 'تم التخطي', invalid: 'رقم غير صالح' };
+  const SAVE = { saving: 'جارٍ الحفظ', saved: 'محفوظ', unsaved: 'لم يُحفظ' };
   const st = {
     fileName: '', items: [], idx: -1, running: false, busy: false,
     session: null,          // { sid } for the number on screen
     netErrors: 0, exported: true, seq: 0, // seq: drops a late answer after pause/resume or a new image
+    user: null,
+    hist: { rows: [], q: '', more: false, loading: false },
   };
 
   /* ---------------- service ---------------- */
@@ -43,7 +57,7 @@
   function urlOk() {
     try { const u = new URL(baseUrl()); return u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1'; } catch (e) { return false; }
   }
-  class ServiceError extends Error { constructor(msg, net) { super(msg); this.net = !!net; } }
+  class ServiceError extends Error { constructor(msg, net, body) { super(msg); this.net = !!net; this.body = body || null; } }
   async function post(path, body) {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
@@ -55,8 +69,8 @@
     } finally { clearTimeout(timer); }
     let json = null;
     try { json = await res.json(); } catch (e) { /* not JSON */ }
-    if (json && typeof json === 'object' && json.error) throw new ServiceError(String(json.error));
-    if (!res.ok) throw new ServiceError(`ردّت الخدمة بالحالة ${res.status}`, res.status >= 500 || res.status === 429);
+    if (json && typeof json === 'object' && json.error) throw new ServiceError(String(json.error), false, json);
+    if (!res.ok) throw new ServiceError(`ردّت الخدمة بالحالة ${res.status}`, res.status >= 500 || res.status === 429, json);
     if (!json || typeof json !== 'object') throw new ServiceError('رد غير صالح من الخدمة');
     return json;
   }
@@ -75,7 +89,7 @@
   async function onFile(file) {
     const status = $('#cqStatus');
     if (st.running) { status.className = 'status err'; status.textContent = 'أوقف الاستعلام الجاري أولاً قبل رفع ملف جديد.'; return; }
-    if (!st.exported && st.items.some((x) => x.status === 'success' || x.status === 'failed') && !confirm('توجد نتائج لم تُصدَّر بعد وستُمسح. متابعة؟')) return;
+    if (st.items.some((x) => x.save === 'unsaved' || x.save === 'saving') && !confirm('توجد نتائج لم تُحفظ في قاعدة البيانات بعد وستُمسح من الصفحة. متابعة؟')) return;
     status.className = 'status'; status.textContent = 'جاري قراءة الملف...';
     try {
       const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
@@ -132,7 +146,7 @@
   function syncStart() {
     const b = $('#cqStart'); if (!b) return;
     const pending = st.items.some((x) => x.status === 'pending');
-    const why = !pending ? 'لا توجد أرقام بانتظار الاستعلام.' : !urlOk() ? 'أدخل رابط خدمة صحيحاً (https).' : !$('#cqAgree').checked ? 'فعّل الإقرار في «تنبيه حماية البيانات» أولاً.' : '';
+    const why = !pending ? 'لا توجد أرقام بانتظار الاستعلام.' : !sb ? 'تعذّر تحميل مكتبة قاعدة البيانات — أعد تحميل الصفحة.' : !st.user ? 'سجّل الدخول أولاً — النتائج تُحفظ في قاعدة البيانات باسم حسابك.' : !urlOk() ? 'أدخل رابط خدمة صحيحاً (https).' : !$('#cqAgree').checked ? 'فعّل الإقرار في «تنبيه حماية البيانات» أولاً.' : '';
     b.disabled = !!why || st.running;
     $('#cqStartHint').textContent = st.running ? '' : why;
   }
@@ -178,7 +192,8 @@
     $('#cqNowTitle').textContent = 'اكتمل الاستعلام';
     $('#cqPause').hidden = true; $('#cqSkip').hidden = true;
     const ok = st.items.filter((x) => x.status === 'success').length, bad = st.items.filter((x) => x.status === 'failed').length;
-    setMsg(`انتهى: ${fmtN(ok)} نتيجة، ${fmtN(bad)} خطأ. صدّر النتائج قبل إغلاق الصفحة.`);
+    const unsaved = st.items.filter((x) => x.save === 'unsaved').length;
+    setMsg(`انتهى: ${fmtN(ok)} نتيجة، ${fmtN(bad)} خطأ.` + (unsaved ? ` تعذّر حفظ ${fmtN(unsaved)} في قاعدة البيانات — اضغط «إعادة الحفظ».` : ' كل النتائج محفوظة في قاعدة البيانات.'), !!unsaved);
     renderProgress(); renderResults(); syncStart();
   }
 
@@ -222,11 +237,22 @@
       st.netErrors = 0;
       Object.assign(item, { status: 'success', result: resultText(r.result), error: '', at: new Date().toISOString() });
       st.exported = false;
-      setMsg('حُفظت النتيجة — الرقم التالي...');
+      setMsg('تم الاستعلام — الرقم التالي...');
       st.session = null;
+      saveItem(item);
       next();
     } catch (e) {
       if (my !== st.seq) return;
+      // Wrong CAPTCHA: the reply carries a new image — show it and ask again for the SAME number (not an error).
+      const fresh = e.body && captchaSrc(e.body.captcha_b64);
+      if (fresh) {
+        if (e.body.session_id) st.session = { sid: String(e.body.session_id) };
+        item.tries = (item.tries || 1) + 1;
+        st.busy = false;
+        showCaptcha(fresh);
+        setMsg(`${e.message} — أدخل الرمز الظاهر في الصورة الجديدة (المحاولة ${fmtN(item.tries)}).`, true);
+        return;
+      }
       fail(item, e);
     } finally {
       if (my === st.seq) st.busy = false;
@@ -237,6 +263,7 @@
   function fail(item, e) {
     Object.assign(item, { status: 'failed', error: e.message || String(e), at: new Date().toISOString() });
     st.exported = false; st.session = null;
+    saveItem(item);
     if (e.net && ++st.netErrors >= STOP_AFTER_NET_ERRORS) {
       renderResults();
       return pause(`توقف الاستعلام بعد ${fmtN(st.netErrors)} أخطاء اتصال متتالية: ${item.error}`);
@@ -289,19 +316,120 @@
     $('#cqRetry').hidden = !failed || st.running;
     $('#cqInfo').textContent = `${fmtN(st.items.length)} رقم`;
     $('#cqTable').replaceChildren(el('div', { class: 'tscroll' }, el('table', { class: 'dt cq-dt' },
-      el('thead', {}, el('tr', {}, ['#', 'رقم الهوية / الإقامة', 'الاسم', 'الحالة', 'النتيجة / الخطأ', 'وقت الاستعلام'].map((h) => el('th', {}, h)))),
+      el('thead', {}, el('tr', {}, ['#', 'رقم الهوية / الإقامة', 'الاسم', 'الحالة', 'النتيجة / الخطأ', 'وقت الاستعلام', 'قاعدة البيانات'].map((h) => el('th', {}, h)))),
       el('tbody', {}, st.items.map((x, i) => el('tr', { class: i === st.idx && st.running ? 'cq-now' : undefined },
         el('td', { class: 'num' }, i + 1),
         el('td', { class: 'num' }, data(x.id || '—')),
         el('td', {}, data(x.name || '—')),
         el('td', {}, el('span', { class: 'pill cq-s-' + x.status }, STATUS[x.status])),
         el('td', { class: 'cq-res' }, x.status === 'success' ? data(x.result || '—') : x.error ? el('span', { class: 'cq-err' }, data(x.error)) : ''),
-        el('td', { class: 'num' }, data(fmtDT(x.at)))))))));
+        el('td', { class: 'num' }, data(fmtDT(x.at))),
+        el('td', {}, x.save ? el('span', { class: 'pill cq-sv-' + x.save, title: x.saveErr || undefined }, SAVE[x.save]) : '')))))));
+    $('#cqResave').hidden = !st.items.some((x) => x.save === 'unsaved');
+  }
+
+  /* ---------------- database ---------------- */
+  const dbErr = (e) => {
+    const m = String((e && (e.message || e.error_description || e.msg)) || e || '');
+    if (/row-level security|permission denied|JWT|not authorized/i.test(m)) return 'لا توجد صلاحية — سجّل الدخول من جديد';
+    if (/Failed to fetch|NetworkError|network/i.test(m)) return 'تعذّر الاتصال بقاعدة البيانات';
+    return m || 'خطأ غير معروف';
+  };
+  /** Save one final result (success or final error) right away. Unsaved ones stay marked and can be re-sent. */
+  async function saveItem(item) {
+    if (!sb || (item.status !== 'success' && item.status !== 'failed')) return;
+    item.save = 'saving'; item.saveErr = '';
+    renderResults();
+    const row = { id_number: item.id, status: item.status, result: item.status === 'success' ? item.result : null, error: item.status === 'failed' ? item.error : null };
+    try {
+      const { data: ins, error } = await sb.from(TABLE).insert(row).select('id_number,status,result,error,created_at').single();
+      if (error) throw error;
+      item.save = 'saved';
+      histPrepend(ins || Object.assign({ created_at: new Date().toISOString() }, row));
+    } catch (e) {
+      item.save = 'unsaved'; item.saveErr = dbErr(e);
+      if (!st.running) setMsg('تعذّر حفظ بعض النتائج: ' + item.saveErr, true);
+    }
+    renderResults();
+  }
+  function resaveAll() { st.items.filter((x) => x.save === 'unsaved').forEach(saveItem); }
+
+  /* ---------------- history (all employees) ---------------- */
+  const HIST_STATUS = { success: 'تم', failed: 'خطأ' };
+  function histMatches(r) { return !st.hist.q || String(r.id_number || '').includes(st.hist.q); }
+  function histPrepend(r) { if (!st.user || !histMatches(r)) return; st.hist.rows.unshift(r); renderHist(); }
+  async function loadHist(append) {
+    if (!sb || !st.user) { st.hist.rows = []; renderHist(); return; }
+    if (st.hist.loading) return;
+    st.hist.loading = true;
+    $('#cqHistMsg').textContent = 'جاري التحميل...';
+    const from = append ? st.hist.rows.length : 0;
+    try {
+      let q = sb.from(TABLE).select('id_number,status,result,error,created_at').order('created_at', { ascending: false }).range(from, from + HIST_PAGE - 1);
+      if (st.hist.q) q = q.ilike('id_number', `%${st.hist.q}%`);
+      const { data: rows, error } = await q;
+      if (error) throw error;
+      st.hist.rows = append ? st.hist.rows.concat(rows) : rows;
+      st.hist.more = rows.length === HIST_PAGE;
+      $('#cqHistMsg').textContent = '';
+    } catch (e) {
+      $('#cqHistMsg').textContent = 'تعذّر تحميل السجل: ' + dbErr(e);
+    } finally { st.hist.loading = false; }
+    renderHist();
+  }
+  function renderHist() {
+    const box = $('#cqHistTable');
+    $('#cqHistMore').hidden = !st.user || !st.hist.more;
+    $('#cqHistRefresh').disabled = !st.user;
+    $('#cqHistQ').disabled = !st.user;
+    if (!st.user) { $('#cqHistInfo').textContent = ''; $('#cqHistMsg').textContent = 'سجّل الدخول لعرض الاستعلامات السابقة.'; box.replaceChildren(); return; }
+    $('#cqHistInfo').textContent = `${fmtN(st.hist.rows.length)} سجل` + (st.hist.more ? '+' : '');
+    if (!st.hist.rows.length) { box.replaceChildren(el('p', { class: 'muted' }, st.hist.q ? 'لا توجد نتائج لهذا الرقم.' : 'لا توجد استعلامات محفوظة بعد.')); return; }
+    box.replaceChildren(el('div', { class: 'tscroll' }, el('table', { class: 'dt cq-dt' },
+      el('thead', {}, el('tr', {}, ['رقم الهوية / الإقامة', 'الحالة', 'النتيجة / الخطأ', 'وقت الاستعلام'].map((h) => el('th', {}, h)))),
+      el('tbody', {}, st.hist.rows.map((r) => el('tr', {},
+        el('td', { class: 'num' }, data(r.id_number || '—')),
+        el('td', {}, el('span', { class: 'pill cq-s-' + (r.status === 'success' ? 'success' : 'failed') }, HIST_STATUS[r.status] || data(r.status || '—'))),
+        el('td', { class: 'cq-res' }, r.status === 'success' ? data(r.result || '—') : el('span', { class: 'cq-err' }, data(r.error || r.result || '—'))),
+        el('td', { class: 'num' }, data(fmtDT(r.created_at)))))))));
+  }
+
+  /* ---------------- sign-in ---------------- */
+  const authMsg = (text, err) => { const m = $('#cqAuthMsg'); m.className = 'chi-status' + (err ? ' err' : ''); m.textContent = text; };
+  function setUser(u) {
+    const changed = (st.user && st.user.id) !== (u && u.id);
+    st.user = u || null;
+    $('#cqLogin').hidden = !!st.user;
+    $('#cqWho').hidden = !st.user;
+    $('#cqWhoEmail').textContent = st.user ? (st.user.email || '') : '';
+    if (!st.user && st.running) pause('انتهت جلسة الدخول — سجّل الدخول ثم اضغط «متابعة».');
+    syncStart();
+    if (changed) { st.hist.rows = []; loadHist(); } else renderHist();
+  }
+  async function login(ev) {
+    ev.preventDefault();
+    if (!sb) return authMsg('تعذّر تحميل مكتبة قاعدة البيانات — أعد تحميل الصفحة.', true);
+    $('#cqLoginBtn').disabled = true; authMsg('جاري الدخول...');
+    try {
+      const { data: d, error } = await sb.auth.signInWithPassword({ email: $('#cqEmail').value.trim(), password: $('#cqPass').value });
+      if (error) throw error;
+      $('#cqPass').value = '';
+      authMsg('');
+      setUser(d.user);
+    } catch (e) {
+      const m = String(e.message || e);
+      authMsg(/invalid login|invalid credentials/i.test(m) ? 'البريد أو كلمة المرور غير صحيحة.' : /email not confirmed/i.test(m) ? 'لم يُؤكَّد البريد الإلكتروني لهذا الحساب بعد.' : 'تعذّر الدخول: ' + dbErr(e), true);
+    } finally { $('#cqLoginBtn').disabled = false; }
+  }
+  async function logout() {
+    if (st.running) pause();
+    try { await sb.auth.signOut(); } catch (e) { /* local session is cleared anyway */ }
+    setUser(null);
   }
 
   function retryFailed() {
     if (st.running) return;
-    st.items.forEach((x) => { if (x.status === 'failed' || x.status === 'skipped') Object.assign(x, { status: 'pending', error: '' }); });
+    st.items.forEach((x) => { if (x.status === 'failed' || x.status === 'skipped') Object.assign(x, { status: 'pending', error: '', save: undefined, saveErr: '', tries: 0 }); });
     $('#cqPause').hidden = false; $('#cqSkip').hidden = false;
     renderProgress(); renderResults(); syncStart();
     start();
@@ -340,5 +468,20 @@
   $('#cqPause').addEventListener('click', () => { if (st.running) pause(); else { $('#cqPause').textContent = 'إيقاف مؤقت'; start(); } });
   $('#cqRetry').addEventListener('click', retryFailed);
   $('#cqExport').addEventListener('click', exportXlsx);
-  window.addEventListener('beforeunload', (e) => { if (!st.exported) { e.preventDefault(); e.returnValue = ''; } });
+  $('#cqResave').addEventListener('click', resaveAll);
+  $('#cqLogin').addEventListener('submit', login);
+  $('#cqLogout').addEventListener('click', logout);
+  $('#cqHistRefresh').addEventListener('click', () => loadHist());
+  $('#cqHistMore').addEventListener('click', () => loadHist(true));
+  let histTimer = 0;
+  $('#cqHistQ').addEventListener('input', () => {
+    clearTimeout(histTimer);
+    histTimer = setTimeout(() => { st.hist.q = C.normalizeId($('#cqHistQ').value) || $('#cqHistQ').value.replace(/\D/g, ''); loadHist(); }, 350);
+  });
+  // results are in the database now: warn only if something could not be saved (or is being saved)
+  window.addEventListener('beforeunload', (e) => { if (st.items.some((x) => x.save === 'unsaved' || x.save === 'saving')) { e.preventDefault(); e.returnValue = ''; } });
+  if (sb) {
+    sb.auth.getSession().then(({ data: d }) => setUser(d && d.session ? d.session.user : null)).catch(() => setUser(null));
+    sb.auth.onAuthStateChange((_ev, session) => setUser(session ? session.user : null));
+  } else { authMsg('تعذّر تحميل مكتبة قاعدة البيانات.', true); renderHist(); }
 })();
