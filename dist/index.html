@@ -4750,7 +4750,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     fileName: '', items: [], idx: -1, running: false, busy: false,
     session: null,          // { sid } for the number on screen
     netErrors: 0, exported: true, seq: 0, // seq: drops a late answer after pause/resume or a new image
-    user: null,
+    user: null, staff: null,  // staff: true/false from public.is_staff(), null while unknown
     hist: { rows: [], q: '', more: false, loading: false },
   };
 
@@ -4851,7 +4851,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   function syncStart() {
     const b = $('#cqStart'); if (!b) return;
     const pending = st.items.some((x) => x.status === 'pending');
-    const why = !pending ? 'لا توجد أرقام بانتظار الاستعلام.' : !sb ? 'تعذّر تحميل مكتبة قاعدة البيانات — أعد تحميل الصفحة.' : !st.user ? 'سجّل الدخول أولاً — النتائج تُحفظ في قاعدة البيانات باسم حسابك.' : !urlOk() ? 'أدخل رابط خدمة صحيحاً (https).' : !$('#cqAgree').checked ? 'فعّل الإقرار في «تنبيه حماية البيانات» أولاً.' : '';
+    const why = !pending ? 'لا توجد أرقام بانتظار الاستعلام.' : !sb ? 'تعذّر تحميل مكتبة قاعدة البيانات — أعد تحميل الصفحة.' : !st.user ? 'سجّل الدخول أولاً — النتائج تُحفظ في قاعدة البيانات باسم حسابك.' : st.staff === false ? 'حسابك غير مفعّل لهذه الصفحة — اطلب من المسؤول إضافته لقائمة الموظفين.' : !urlOk() ? 'أدخل رابط خدمة صحيحاً (https).' : !$('#cqAgree').checked ? 'فعّل الإقرار في «تنبيه حماية البيانات» أولاً.' : '';
     b.disabled = !!why || st.running;
     $('#cqStartHint').textContent = st.running ? '' : why;
   }
@@ -5036,7 +5036,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   /* ---------------- database ---------------- */
   const dbErr = (e) => {
     const m = String((e && (e.message || e.error_description || e.msg)) || e || '');
-    if (/row-level security|permission denied|JWT|not authorized/i.test(m)) return 'لا توجد صلاحية — سجّل الدخول من جديد';
+    if (/row-level security|permission denied|JWT|not authorized/i.test(m)) return 'لا توجد صلاحية — تأكد أن حسابك مفعّل وسجّل الدخول من جديد';
     if (/Failed to fetch|NetworkError|network/i.test(m)) return 'تعذّر الاتصال بقاعدة البيانات';
     return m || 'خطأ غير معروف';
   };
@@ -5064,7 +5064,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   function histMatches(r) { return !st.hist.q || String(r.id_number || '').includes(st.hist.q); }
   function histPrepend(r) { if (!st.user || !histMatches(r)) return; st.hist.rows.unshift(r); renderHist(); }
   async function loadHist(append) {
-    if (!sb || !st.user) { st.hist.rows = []; renderHist(); return; }
+    if (!sb || !st.user || st.staff === false) { st.hist.rows = []; renderHist(); return; }
     if (st.hist.loading) return;
     st.hist.loading = true;
     $('#cqHistMsg').textContent = 'جاري التحميل...';
@@ -5088,6 +5088,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     $('#cqHistRefresh').disabled = !st.user;
     $('#cqHistQ').disabled = !st.user;
     if (!st.user) { $('#cqHistInfo').textContent = ''; $('#cqHistMsg').textContent = 'سجّل الدخول لعرض الاستعلامات السابقة.'; box.replaceChildren(); return; }
+    if (st.staff === false) { $('#cqHistInfo').textContent = ''; $('#cqHistMsg').textContent = 'حسابك غير مفعّل لعرض السجل.'; box.replaceChildren(); return; }
     $('#cqHistInfo').textContent = `${fmtN(st.hist.rows.length)} سجل` + (st.hist.more ? '+' : '');
     if (!st.hist.rows.length) { box.replaceChildren(el('p', { class: 'muted' }, st.hist.q ? 'لا توجد نتائج لهذا الرقم.' : 'لا توجد استعلامات محفوظة بعد.')); return; }
     box.replaceChildren(el('div', { class: 'tscroll' }, el('table', { class: 'dt cq-dt' },
@@ -5109,7 +5110,18 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     $('#cqWhoEmail').textContent = st.user ? (st.user.email || '') : '';
     if (!st.user && st.running) pause('انتهت جلسة الدخول — سجّل الدخول ثم اضغط «متابعة».');
     syncStart();
-    if (changed) { st.hist.rows = []; loadHist(); } else renderHist();
+    if (changed) { st.staff = null; st.hist.rows = []; checkStaff().then(() => loadHist()); } else renderHist();
+  }
+  /** Is this account on the staff list (public.is_staff)? Without it the database returns nothing and refuses saves. */
+  async function checkStaff() {
+    if (!sb || !st.user) return;
+    try {
+      const { data: ok, error } = await sb.rpc('is_staff');
+      if (error) throw error;
+      st.staff = ok === true;
+    } catch (e) { st.staff = null; } // unknown (older database without the function): let RLS decide
+    if (st.staff === false) authMsg('حسابك غير مفعّل لهذه الصفحة — اطلب من المسؤول إضافته لقائمة الموظفين.', true);
+    syncStart();
   }
   async function login(ev) {
     ev.preventDefault();
