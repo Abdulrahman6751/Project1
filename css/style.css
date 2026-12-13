@@ -45,7 +45,7 @@ h1, h2, h3 { line-height: 1.3; }
 
 /* ---------- shell ---------- */
 .app { display: grid; grid-template-columns: 276px minmax(0, 1fr); min-height: 100vh; }
-.side { position: sticky; top: 0; height: 100vh; overflow-y: auto; display: flex; flex-direction: column; padding: 22px 16px 18px; color: #fff;
+.side { position: sticky; top: 0; height: 100vh; overflow-y: auto; overflow-x: hidden; min-width: 0; display: flex; flex-direction: column; padding: 22px 16px 18px; color: #fff;
   background: radial-gradient(120% 60% at 100% 0%, #2C4C80 0%, transparent 60%), linear-gradient(180deg, #172C52, #0B1730); }
 :root[data-theme=dark] .side { background: radial-gradient(120% 60% at 100% 0%, #1A3160 0%, transparent 60%), linear-gradient(180deg, #0D1A33, #070F1E); border-inline-start: 1px solid #1A2942; }
 .brand { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 6px 8px 18px; margin-bottom: 6px; border-bottom: 1px solid rgba(255, 255, 255, .08); }
@@ -56,7 +56,25 @@ h1, h2, h3 { line-height: 1.3; }
 .brand-title { margin-top: 12px; font-size: 19px; font-weight: 700; color: #fff; line-height: 1.35; letter-spacing: -.2px; }
 .nav { display: flex; flex-direction: column; gap: 2px; }
 .nav-group { font-size: 12px; color: #93AACB; margin: 16px 12px 6px; }
-.nav button { font: inherit; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 0; border-radius: 10px; background: none; color: #CBD6E7; font-weight: 500; text-align: start; cursor: pointer; position: relative; white-space: nowrap; transition: background .2s var(--ease), color .2s; }
+.nav button > span:not(.badge) { min-width: 0; overflow-wrap: anywhere; }
+.nav button > svg { flex: none; }
+/* the sidebar scrolls only up and down, with a thin bar that matches it */
+.side { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .22) transparent; }
+.side::-webkit-scrollbar { width: 6px; height: 0; }
+.side::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .22); border-radius: 6px; }
+.side::-webkit-scrollbar-track { background: transparent; }
+/* short screens (a laptop at 125–150% zoom): tighter sidebar, the side note is left out */
+@media (max-height: 820px) and (min-width: 861px) {
+  .side { padding-top: 14px; padding-bottom: 12px; }
+  .brand { padding-bottom: 12px; }
+  .brand-title { margin-top: 8px; font-size: 17px; }
+  .nav-group { margin: 10px 12px 4px; }
+  .nav button { padding: 8px 12px; }
+  .side-card { display: none; }
+}
+/* nothing on the page scrolls sideways; wide tables scroll inside their own box */
+.app { overflow-x: clip; }
+.nav button { font: inherit; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 0; border-radius: 10px; background: none; color: #CBD6E7; font-weight: 500; text-align: start; cursor: pointer; position: relative; white-space: normal; line-height: 1.35; min-width: 0; transition: background .2s var(--ease), color .2s; }
 .nav button:hover:not(:disabled) { background: rgba(255, 255, 255, .06); color: #fff; }
 .nav button.on { background: rgba(255, 255, 255, .11); color: #fff; }
 .nav button.on::before { content: ""; position: absolute; inset-inline-start: -16px; top: 10px; bottom: 10px; width: 4px; border-radius: 0 4px 4px 0; background: var(--brand-300); }
