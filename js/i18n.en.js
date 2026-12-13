@@ -83,6 +83,7 @@ window.I18N_EN = {
     'لا يمكن الاستعلام آلياً': 'Cannot be checked automatically',
     'اضغط لنسخ الرقم': 'Click to copy the number',
     'نسخ': 'Copy',
+    'إعادة استعلام': 'Query again',
     'الاستعلام اليدوي (المستقر):': 'Manual lookup (stable):',
     'ارفع ملف Excel فيه أرقام الهوية / الإقامة، ثم اضغط «بدء». لكل رقم تظهر صورة التحقق، فتكتب الحل وتضغط Enter، فتُحفظ النتيجة وينتقل الاستعلام إلى الرقم التالي تلقائياً.': 'Upload an Excel file of ID / iqama numbers, then press «Start». For each number the CAPTCHA image appears: type the answer and press Enter; the result is saved and the lookup moves on to the next number automatically.',
     'اكتب الحروف أو الأرقام الظاهرة في الصورة ثم اضغط Enter': 'Type the letters or digits shown in the image, then press Enter',

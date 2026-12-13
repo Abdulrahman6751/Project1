@@ -252,6 +252,21 @@ const rows2 = XLSX.utils.sheet_to_json(XLSX.readFile(xp2).Sheets['النتائج
 check(rows2.length === 1 && String(rows2[0]['رقم الهوية']) === ids[1], 'export follows the filter');
 await page.click('#cqFilter [data-f="all"]');
 
+// «إعادة استعلام» on one error row: only that number is queried again
+const againIn = (box, id) => page.evaluate(([box, id]) => { const tr = [...document.querySelectorAll(box + ' tbody tr')].find((r) => [...r.children].some((c) => c.textContent === id) && r.querySelector('.cq-again')); if (!tr) return false; tr.querySelector('.cq-again').click(); return true; }, [box, id]);
+check((await page.$$eval('#cqTable .cq-again', (b) => b.length)) === 2, 'each error row (and only those) has «إعادة استعلام»');
+let sb0 = (await ext()).start.length;
+check(await againIn('#cqTable', ids[3]), 'the error row of the refused number has the button');
+await page.waitForFunction((n) => window.__ext.seen.start.length > n, sb0);
+await page.waitForFunction(() => document.querySelector('#cqNowTitle').textContent.includes('اكتمل'));
+check((await ext()).start.slice(sb0).join() === ids[3], 'per-row «إعادة استعلام» queries only that number');
+// and from the history
+sb0 = (await ext()).start.length;
+check(await againIn('#cqHistTable', ids[3]), 'the history error row has the button');
+await page.waitForFunction((n) => window.__ext.seen.start.length > n, sb0);
+await page.waitForFunction(() => document.querySelector('#cqNowTitle').textContent.includes('اكتمل'));
+check((await ext()).start.slice(sb0).join() === ids[3], '«إعادة استعلام» in the history queries that number again');
+
 // database down: the result is kept on the page, marked «لم يُحفظ», and «إعادة الحفظ» sends it later
 dbDown = true;
 await page.click('#cqRetry');

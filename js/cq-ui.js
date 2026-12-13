@@ -373,10 +373,14 @@
     setMsg('');
   }
 
+  /** Why a run cannot start now ('' when it can). */
+  function startBlocker() {
+    const pending = st.items.some((x) => x.status === 'pending');
+    return !pending ? 'لا توجد أرقام بانتظار الاستعلام.' : !sb ? 'تعذّر تحميل مكتبة قاعدة البيانات — أعد تحميل الصفحة.' : !st.user ? 'سجّل الدخول أولاً — النتائج تُحفظ في قاعدة البيانات باسم حسابك.' : st.staff === false ? 'حسابك غير مفعّل لهذه الصفحة — اطلب من المسؤول إضافته لقائمة الموظفين.' : '';
+  }
   function syncStart() {
     const b = $('#cqStart'); if (!b) return;
-    const pending = st.items.some((x) => x.status === 'pending');
-    const why = !pending ? 'لا توجد أرقام بانتظار الاستعلام.' : !sb ? 'تعذّر تحميل مكتبة قاعدة البيانات — أعد تحميل الصفحة.' : !st.user ? 'سجّل الدخول أولاً — النتائج تُحفظ في قاعدة البيانات باسم حسابك.' : st.staff === false ? 'حسابك غير مفعّل لهذه الصفحة — اطلب من المسؤول إضافته لقائمة الموظفين.' : '';
+    const why = startBlocker();
     b.disabled = !!why || st.running;
     const cb = $('#cqCancel'); if (cb) cb.hidden = st.running;
     const h = $('#cqStartHint');
@@ -392,7 +396,8 @@
 
   function start() {
     syncStart();
-    if ($('#cqStart').disabled) return;
+    const why = st.running ? 'running' : startBlocker();
+    if (why) { if (why !== 'running' && !$('#cqStart')) setMsg(why, true); return; }
     st.running = true; st.netErrors = 0;
     $('#cqRun').hidden = false; $('#cqPause').hidden = false; $('#cqSkip').hidden = false;
     $('#cqPause').textContent = 'إيقاف مؤقت';
@@ -556,7 +561,8 @@
         // insurance once there is a result; before that the run state (waiting / running / skipped / invalid)
         el('td', {}, m.kind === 'pending' || x.status === 'skipped' || x.status === 'invalid' ? el('span', { class: 'pill cq-s-' + x.status }, STATUS[x.status]) : insPill(m.kind)),
         cols.map((k) => el('td', { class: 'cq-fv' }, data(fieldOf(m, k)))),
-        el('td', { class: 'cq-res' }, m.note ? el('span', { class: m.kind === 'error' ? 'cq-err' : undefined }, data(m.note)) : ''),
+        el('td', { class: 'cq-res' }, m.note ? el('span', { class: m.kind === 'error' ? 'cq-err' : undefined }, data(m.note)) : '',
+          (x.status === 'failed' || x.status === 'skipped') ? el('button', { class: 'btn small cq-again', type: 'button', onclick: () => requery(x) }, 'إعادة استعلام') : ''),
         el('td', { class: 'cq-when' }, x.at ? el('span', { class: 'num', title: fmtDT(x.at) }, data(fmtShort(x.at))) : '',
           x.save ? el('span', { class: 'pill cq-sv-' + x.save, title: x.saveErr || undefined }, SAVE[x.save]) : '')))))));
     $('#cqResave').hidden = !st.items.some((x) => x.save === 'unsaved');
@@ -633,7 +639,8 @@
         el('td', { class: 'num' }, data(r.id_number || '—')),
         el('td', {}, insPill(m.kind)),
         cols.map((k) => el('td', { class: 'cq-fv' }, data(fieldOf(m, k)))),
-        el('td', { class: 'cq-res' }, m.note ? el('span', { class: m.kind === 'error' ? 'cq-err' : undefined }, data(m.note)) : ''),
+        el('td', { class: 'cq-res' }, m.note ? el('span', { class: m.kind === 'error' ? 'cq-err' : undefined }, data(m.note)) : '',
+          r.status !== 'success' && C.normalizeId(r.id_number) ? el('button', { class: 'btn small cq-again', type: 'button', onclick: () => requeryId(C.normalizeId(r.id_number)) }, 'إعادة استعلام') : ''),
         el('td', { class: 'num' }, data(fmtDT(r.created_at)))))))));
   }
 
@@ -681,6 +688,28 @@
     setUser(null);
   }
 
+  /** «إعادة استعلام» on one row that ended in an error: it goes back in the queue (next in line if a run is going). */
+  function requery(x) {
+    if (x.status !== 'failed' && x.status !== 'skipped') return;
+    Object.assign(x, { status: 'pending', error: '', save: undefined, saveErr: '', tries: 0, at: '' });
+    st.exported = false;
+    renderProgress(); renderResults(); syncStart();
+    if (st.running) { setMsg(`أُضيف ${x.id} لإعادة الاستعلام.`); return; }
+    $('#cqPause').hidden = false; $('#cqSkip').hidden = false;
+    $('#cqPause').textContent = 'إيقاف مؤقت';
+    start();
+    if (!st.running && $('#cqStartHint')) $('#cqStartHint').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  /** From the history: put that number in the current list (or back in the queue if it is already there). */
+  function requeryId(id) {
+    let x = st.items.find((i) => i.id === id);
+    if (x && (x.status === 'pending' || x.status === 'running')) return setMsg(`الرقم ${id} بانتظار الاستعلام بالفعل.`);
+    if (!x) { x = { id, name: '', rows: 0, status: 'failed', result: '', error: '', at: '' }; st.items.push(x); }
+    else if (x.status === 'success') x.status = 'failed';
+    if (!st.fileName) st.fileName = 'إعادة استعلام من السجل';
+    $('#cqResults').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    requery(x);
+  }
   function retryFailed() {
     if (st.running) return;
     st.items.forEach((x) => { if (x.status === 'failed' || x.status === 'skipped') Object.assign(x, { status: 'pending', error: '', save: undefined, saveErr: '', tries: 0 }); });
