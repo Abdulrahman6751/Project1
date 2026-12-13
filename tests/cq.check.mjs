@@ -1,4 +1,4 @@
-// Browser check of «استعلام بالجلسات» (not part of `npm test`):  node tests/cq.check.mjs <outdir>
+// Browser check of «التحقق من التأمين الصحي (كابتشا)» (not part of `npm test`):  node tests/cq.check.mjs <outdir>
 // The CHI Helper extension is replaced by a TEST-ONLY fake injected into the page: it answers the page's
 // window.postMessage calls with a fixed image and checks the typed text against a fixture value.
 // Supabase (auth + insurance_results) is mocked with page.route. No real extension, CAPTCHA, database or ID data.
@@ -31,7 +31,7 @@ let dbDown = false, isStaff = false, lastLoginEmail = '';
 const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = b64u({ alg: 'HS256', typ: 'JWT' }) + '.' + b64u({ sub: 'u1', role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 }) + '.sig';
 // fake extension (runs in the page before the app): same message names and same-window posting as the real one
-const FAKE_EXT = ({ png, png2, rejectId, htmlId }) => {
+const FAKE_EXT = ({ png, png2, rejectId, htmlId, chiId }) => {
   window.CQ_EXT_TIMEOUTS = { captcha: 1500, result: 1500 };
   const X = window.__ext = { mode: 'ok', delay: 20, seen: { start: [], submit: [] }, current: null };
   window.addEventListener('message', (ev) => {
@@ -52,10 +52,12 @@ const FAKE_EXT = ({ png, png2, rejectId, htmlId }) => {
         return setTimeout(() => window.postMessage({ type: 'CAPTCHA_READY_TO_UI', b64: png2 }, '*'), X.delay + 150);
       }
       if (d.text !== 'ok123') return reply({ type: 'CAPTCHA_READY_TO_UI', b64: png2, error: 'رمز خاطئ' });
-      const r = 'RESULT-FOR-' + X.current;
-      reply({ type: 'RESULT_READY_TO_UI', result: X.current === htmlId
-        ? `<table><tr><th>شركة التأمين</th><td>TEST-INS</td></tr><tr><th>الحالة</th><td>${r}</td></tr></table><img src=x onerror="window.__pwned=1"><script>window.__pwned=1</script>`
-        : r });
+      // synthetic results: CHI-style «label» / «value» lines, a «no insurance» HTML message, and an HTML table
+      const chi = ['البيانات الشخصية', 'رقم بطاقة الأحوال / الإقامة', X.current, 'الجنس', 'Male / ذكر', 'نوع المشترك', 'مشترك أساسي / Main',
+        'رقم المشترك', 'TEST-0001', 'بيانات التغطية', 'شركة التأمين', 'TEST-INS'].join('\n');
+      reply({ type: 'RESULT_READY_TO_UI', result: X.current === chiId ? chi
+        : X.current === htmlId ? '<div>ليس لديك تأمين صحي او تم ادخال رقم هوية/ اقامة خاطئ</div><img src=x onerror="window.__pwned=1"><script>window.__pwned=1</script>'
+        : `<table><tr><th>شركة التأمين</th><td>TEST-INS</td></tr><tr><th>رقم الوثيقة</th><td>R-${X.current}</td></tr></table>` });
     }
   });
 };
@@ -65,7 +67,8 @@ const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 }, acceptDownloads: true });
 const page = await ctx.newPage();
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-await page.addInitScript(FAKE_EXT, { png: PNG, png2: PNG2, rejectId: ids[3], htmlId: ids[1] });
+page.on('dialog', (d) => d.accept());
+await page.addInitScript(FAKE_EXT, { png: PNG, png2: PNG2, rejectId: ids[3], htmlId: ids[1], chiId: ids[0] });
 await ctx.route(SB + '/**', async (route) => {
   const req = route.request(), url = new URL(req.url());
   const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'content-type': 'application/json' };
@@ -98,6 +101,8 @@ await ctx.route(SB + '/**', async (route) => {
 await page.goto('file://' + new URL('../dist/index.html', import.meta.url).pathname);
 await page.click('#nav [data-view="cq"]');
 check(await page.isVisible('#v-cq'), 'session lookup page opens from the sidebar');
+check((await page.textContent('#nav [data-view="cq"]')).includes('التحقق من التأمين الصحي (كابتشا)') && (await page.textContent('#v-cq h1')).includes('التحقق من التأمين الصحي (كابتشا)'), 'the page is named «التحقق من التأمين الصحي (كابتشا)»');
+check(!(await page.$('#cqAgree')) && !(await page.$('.cq-consent')), 'no data-protection acknowledgment box');
 check((await page.textContent('.cq-ext-banner')).includes('يجب تثبيت إضافة CHI Helper على متصفح Chrome'), 'the page warns that the CHI Helper extension is required');
 await page.setInputFiles('#cqFile', xlsxPath);
 await page.waitForSelector('#cqPreview:not([hidden]) #cqStart');
@@ -105,7 +110,6 @@ const prev = await page.textContent('#cqPreview');
 check(prev.includes('4 رقماً فريداً') && prev.includes('1 لا يُستعلم عنه'), 'preview: 4 unique numbers, the empty one listed as not queried');
 check(prev.includes('رقم الهوية'), 'preview names the «رقم الهوية» column');
 check((await page.textContent('#cqHistMsg')).includes('سجّل الدخول'), 'history asks to sign in first (nothing readable before login)');
-await page.check('#cqAgree');
 check(await page.isDisabled('#cqStart') && (await page.textContent('#cqStartHint')).includes('سجّل الدخول'), 'start is disabled until the employee signs in');
 await page.fill('#cqEmail', 'staff@test.local'); await page.fill('#cqPass', 'wrong'); await page.click('#cqLoginBtn');
 await page.waitForFunction(() => document.querySelector('#cqAuthMsg').textContent.includes('غير صحيحة'));
@@ -124,10 +128,7 @@ await page.waitForSelector('#cqWho:not([hidden])');
 check(lastLoginEmail === 'testuser@staff.local' && (await page.textContent('#cqWhoEmail')) === 'testuser', 'sign-in with a username (no email): sent as username@staff.local, shown as the username');
 await page.waitForFunction(() => document.querySelector('#cqHistTable').textContent.includes('OLDER-RESULT'));
 check(true, 'after sign-in the history shows earlier lookups from the database');
-await page.uncheck('#cqAgree');
-check(await page.isDisabled('#cqStart'), 'start is disabled until the data-protection acknowledgment is ticked');
-await page.check('#cqAgree');
-check(!(await page.isDisabled('#cqStart')), 'start enabled after sign-in and the acknowledgment');
+check(!(await page.isDisabled('#cqStart')), 'start enabled after sign-in (no acknowledgment needed)');
 await page.screenshot({ path: out + '/1-preview.png', fullPage: true });
 
 await page.click('#cqStart');
@@ -150,8 +151,9 @@ check((await ext()).submit[0] === 'ok123', 'SUBMIT_CAPTCHA_FROM_UI carries the t
 // 2nd number: two wrong answers → new image each time, SAME number, no error; then the right one
 await page.waitForFunction((id) => document.querySelector('#cqNow').textContent.includes(id), ids[1]);
 await page.waitForSelector('#cqImg:not([hidden])');
-check(!(await page.isHidden('#cqLast')) && (await page.textContent('#cqLastBody')) === 'RESULT-FOR-' + ids[0] && (await page.textContent('#cqLastId')).includes(ids[0]),
-  'the result of the number just finished is shown to the employee while the next one runs');
+const lastTxt = await page.textContent('#cqLastBody');
+check(!(await page.isHidden('#cqLast')) && lastTxt.includes('الجنس') && lastTxt.includes('TEST-0001') && (await page.textContent('#cqLastId')).includes(ids[0]) && (await page.$('#cqLastBody.cq-fields')),
+  'the result of the number just finished is shown to the employee (as label / value fields) while the next one runs');
 await page.waitForSelector('#cqLastSave .cq-sv-saved');
 check(true, 'the shown result is marked «محفوظ» once saved');
 const startsBefore = (await ext()).start.length;
@@ -173,20 +175,42 @@ await page.fill('#cqAnswer', 'fatal'); await page.click('#cqSend');
 // 4th number: service error on start → finish
 await page.waitForFunction(() => document.querySelector('#cqNowTitle').textContent.includes('اكتمل'));
 const tbl = await page.textContent('#cqTable');
-check(tbl.includes('RESULT-FOR-' + ids[0]), 'result saved for the solved number');
-check(tbl.includes('RESULT-FOR-' + ids[1]), 'the number with wrong answers got its real result');
-check(tbl.includes('شركة التأمين | TEST-INS') && !tbl.includes('<table') && !(await page.evaluate(() => window.__pwned)), 'an HTML table result becomes plain text; nothing in it runs');
+const heads = await page.$$eval('#cqTable thead th', (t) => t.map((x) => x.textContent));
+const rowOf = (id) => page.$$eval('#cqTable tbody tr', (trs, id) => { const tr = trs.find((r) => r.children[1].textContent === id); return tr ? [...tr.children].map((c) => c.textContent) : null; }, id);
+const r0 = await rowOf(ids[0]), r1 = await rowOf(ids[1]);
+check(['الجنس', 'نوع المشترك', 'رقم المشترك', 'شركة التأمين', 'التأمين'].every((h) => heads.includes(h)), 'each field of the result gets its own column');
+check(!heads.includes('رقم بطاقة الأحوال / الإقامة'), 'the ID field of the result is not repeated as a column');
+check(r0 && r0[heads.indexOf('الجنس')] === 'Male / ذكر' && r0[heads.indexOf('رقم المشترك')] === 'TEST-0001' && r0[heads.indexOf('التأمين')] === 'مؤمَّن', 'the solved number shows its values under the right columns, marked «مؤمَّن»');
+check(r1 && r1[heads.indexOf('التأمين')] === 'بدون تأمين' && r1[heads.indexOf('ملاحظة')].includes('ليس لديك تأمين'), 'the number with wrong answers got its real result: «بدون تأمين» with the message');
+check(!tbl.includes('<div') && !(await page.evaluate(() => window.__pwned)), 'an HTML result becomes plain text; nothing in it runs');
+// insurance filter
+await page.click('#cqFilter [data-f="none"]');
+let ft = await page.textContent('#cqTable');
+check(ft.includes(ids[1]) && !ft.includes(ids[0]) && !ft.includes(ids[2]), 'filter «بدون تأمين» shows only the uninsured');
+await page.click('#cqFilter [data-f="insured"]');
+ft = await page.textContent('#cqTable');
+check(ft.includes(ids[0]) && !ft.includes(ids[1]), 'filter «مع تأمين» shows only the insured');
+await page.click('#cqFilter [data-f="error"]');
+ft = await page.textContent('#cqTable');
+check(ft.includes(ids[2]) && ft.includes(ids[3]) && !ft.includes(ids[0]), 'filter «أخطاء» shows only errors');
+await page.click('#cqFilter [data-f="all"]');
 check(tbl.includes('انتهت الجلسة'), 'a final finish-query error is recorded and the run moved on');
-check((await page.$eval('#cqLast', (e) => e.className)).includes('bad') && (await page.textContent('#cqLastBody')) === 'الخدمة رفضت الرقم', 'a final error is shown in the last-result box (red)');
+check((await page.$eval('#cqLast', (e) => e.className)).includes('bad') && (await page.textContent('#cqLastBody')).includes('الخدمة رفضت الرقم'), 'a final error is shown in the last-result box (red)');
 check(tbl.includes('الخدمة رفضت الرقم'), 'start-query error shown and the run moved on');
 await page.waitForFunction(() => !document.querySelector('#cqTable').textContent.includes('جارٍ الحفظ'));
 const saved = dbRows.filter((r) => ids.includes(r.id_number));
 check(saved.length === 4 && saved.filter((r) => r.status === 'success').length === 2 && saved.filter((r) => r.status === 'failed').length === 2,
   'every final result (2 successes, 2 errors) was saved to insurance_results');
-check(saved.find((r) => r.id_number === ids[0]).result === 'RESULT-FOR-' + ids[0] && saved.find((r) => r.id_number === ids[2]).error === 'انتهت الجلسة', 'saved rows carry result / error');
+check(saved.find((r) => r.id_number === ids[0]).result.includes('TEST-0001') && saved.find((r) => r.id_number === ids[2]).error === 'انتهت الجلسة', 'saved rows carry result / error');
 check(!dbRows.some((r) => r.error === 'رمز خاطئ'), 'wrong answers are never saved');
 check((await page.$$eval('#cqTable .cq-sv-saved', (e) => e.length)) === 4, 'each finished row is marked «محفوظ»');
-check((await page.textContent('#cqHistTable')).includes('RESULT-FOR-' + ids[0]), 'history shows the new results at once');
+check((await page.textContent('#cqHistTable')).includes('TEST-0001'), 'history shows the new results at once, in columns');
+const hh = await page.$$eval('#cqHistTable thead th', (t) => t.map((x) => x.textContent));
+check(!hh.includes('OLDER-RESULT') && (await page.textContent('#cqHistTable')).includes('غير محدد'), 'a one-line result with no labels is «غير محدد», not a column');
+await page.click('#cqHistFilter [data-f="none"]');
+ft = await page.textContent('#cqHistTable');
+check(ft.includes(ids[1]) && !ft.includes(ids[0]) && !ft.includes('OLDER-RESULT'), 'history filter «بدون تأمين»');
+await page.click('#cqHistFilter [data-f="all"]');
 // history search
 await page.fill('#cqHistQ', ids[0]);
 await page.waitForFunction((id) => { const t = document.querySelector('#cqHistTable').textContent; return t.includes(id) && !t.includes('OLDER-RESULT'); }, ids[0]);
@@ -201,8 +225,15 @@ await page.screenshot({ path: out + '/3-done.png', fullPage: true });
 const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#cqExport')]);
 const xp = out + '/export.xlsx'; await dl.saveAs(xp);
 const rows = XLSX.utils.sheet_to_json(XLSX.readFile(xp).Sheets['النتائج']);
-check(rows.length === 5 && Object.keys(rows[0]).includes('رقم الهوية') && Object.keys(rows[0]).includes('النتيجة') && Object.keys(rows[0]).includes('الخطأ'), 'export has every number with ID / result / error columns');
-check(rows.find((r) => String(r['رقم الهوية']) === ids[0])['النتيجة'] === 'RESULT-FOR-' + ids[0], 'export carries the result');
+const keys = Object.keys(rows[0]);
+check(rows.length === 5 && ['رقم الهوية', 'التأمين', 'الجنس', 'رقم المشترك', 'ملاحظة'].every((k) => keys.includes(k)), 'export has every number, with one column per result field');
+check(rows.find((r) => String(r['رقم الهوية']) === ids[0])['رقم المشترك'] === 'TEST-0001', 'export carries the field values');
+await page.click('#cqFilter [data-f="none"]');
+const [dl2] = await Promise.all([page.waitForEvent('download'), page.click('#cqExport')]);
+const xp2 = out + '/export-none.xlsx'; await dl2.saveAs(xp2);
+const rows2 = XLSX.utils.sheet_to_json(XLSX.readFile(xp2).Sheets['النتائج']);
+check(rows2.length === 1 && String(rows2[0]['رقم الهوية']) === ids[1], 'export follows the filter');
+await page.click('#cqFilter [data-f="all"]');
 
 // database down: the result is kept on the page, marked «لم يُحفظ», and «إعادة الحفظ» sends it later
 dbDown = true;
@@ -218,6 +249,14 @@ dbDown = false;
 await page.click('#cqResave');
 await page.waitForFunction(() => !document.querySelector('#cqTable .cq-sv-unsaved'));
 check(true, '«إعادة الحفظ» saves it once the database is back');
+const heads2 = await page.$$eval('#cqTable thead th', (t) => t.map((x) => x.textContent));
+check(heads2.includes('رقم الوثيقة') && (await page.textContent('#cqTable')).includes('R-' + ids[2]), 'an HTML table result is read into columns too');
+await page.screenshot({ path: out + '/3b-columns.png', fullPage: true });
+
+// cancel the uploaded file
+check(await page.isVisible('#cqCancel'), '«إلغاء الملف» is offered');
+await page.click('#cqCancel');
+check(await page.isHidden('#cqPreview') && await page.isHidden('#cqResults') && await page.isHidden('#cqRun') && (await page.textContent('#cqStatus')).includes('أُلغي الملف'), 'cancelling the file clears the preview and results');
 
 // extension stops answering → pauses after 3 timeouts instead of failing everything
 await page.evaluate(() => { window.__ext.mode = 'silent'; });
@@ -234,11 +273,10 @@ await p2.addInitScript(() => { window.CQ_EXT_TIMEOUTS = { captcha: 1200, result:
 await p2.goto('file://' + new URL('../dist/index.html', import.meta.url).pathname);
 await p2.click('#nav [data-view="cq"]');
 await p2.setInputFiles('#cqFile', xlsxPath);
-await p2.check('#cqAgree');
 await p2.waitForSelector('#cqPreview #cqStart:not([disabled])', { timeout: 10000 });
 await p2.click('#cqStart');
 await p2.waitForFunction(() => document.querySelector('#cqRunMsg').textContent.includes('لم ترد إضافة CHI Helper'), null, { timeout: 10000 });
-check((await p2.textContent('#cqPause')).includes('متابعة') && (await p2.$$eval('#cqTable .cq-s-failed', (e) => e.length)) === 0, 'without the extension the run pauses with an install message and records no errors');
+check((await p2.textContent('#cqPause')).includes('متابعة') && (await p2.$$eval('#cqTable .cq-s-failed, #cqTable .cq-ins-error', (e) => e.length)) === 0, 'without the extension the run pauses with an install message and records no errors');
 
 console.log('errors:', errors.length ? errors : 'none');
 await browser.close();

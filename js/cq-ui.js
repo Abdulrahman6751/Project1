@@ -1,4 +1,4 @@
-/* «استعلام بالجلسات» page: read ID numbers from an Excel file, then for each number ask the CHI Helper
+/* «التحقق من التأمين الصحي (كابتشا)» page: read ID numbers from an Excel file, then for each number ask the CHI Helper
    Chrome extension (window.postMessage, same window) to open the lookup and send back its CAPTCHA image,
    show the image to the employee, pass on the text they type, keep the result, and move on to the next
    number. The employee solves every CAPTCHA; nothing here solves one.
@@ -34,6 +34,7 @@
     ? window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'nsp-cq-auth' } })
     : null;
   const fmtN = (n) => Number(n || 0).toLocaleString('ar-SA-u-nu-latn');
+  const fmtShort = (iso) => { const d = new Date(iso); if (isNaN(d)) return ''; const p = (n) => String(n).padStart(2, '0'); return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`; };
   const fmtDT = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('en-GB', { hour12: false }).replace(',', ''); };
   function el(tag, attrs = {}, ...kids) {
     const n = document.createElement(tag);
@@ -58,7 +59,8 @@
     extSeen: false,         // the extension has answered at least once since the page opened
     netErrors: 0, exported: true, seq: 0, // seq: drops a late answer after pause/resume or a new image
     user: null, staff: null,  // staff: true/false from public.is_staff(), null while unknown
-    hist: { rows: [], q: '', more: false, loading: false },
+    filter: 'all',          // results table: all | insured | none | error
+    hist: { rows: [], q: '', more: false, loading: false, filter: 'all' },
   };
 
   /* ---------------- channel: CHI Helper extension ---------------- */
@@ -161,6 +163,72 @@
     return doc.body.textContent.split('\n').map(clean).filter(Boolean).join('\n');
   }
 
+  /* ---------------- result → columns ---------------- */
+  // The CHI page lists «label» then «value» on separate lines, under section headings such as
+  // «البيانات الشخصية» and «بيانات التغطية». «label | value» (from an HTML table) and «label: value» are read too.
+  const NO_INS = /ليس لديك تأمين|لا يوجد (لديك )?تأمين|لا توجد بيانات تأمين|غير مؤمن|no (active )?insurance/i;
+  const HEADING = /^(ال)?بيانات\s+(ال)?(شخصية|التغطية|الوثيقة|التأمين|المشترك)$|^(personal|coverage|policy|insurance)\s+(data|details|information)$/i;
+  const parsed = new Map();
+  /** → { kind: 'insured'|'none'|'unknown', fields: [[label, value]], note } */
+  function parseResult(text) {
+    const key = String(text || '');
+    if (parsed.has(key)) return parsed.get(key);
+    const lines = key.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    let out;
+    const noLine = lines.find((l) => NO_INS.test(l));
+    if (noLine) out = { kind: 'none', fields: [], note: noLine };
+    else {
+      const fields = [], seen = {};
+      const add = (k, v) => {
+        k = String(k).replace(/[:：]\s*$/, '').trim(); if (!k) return;
+        seen[k] = (seen[k] || 0) + 1;
+        fields.push([seen[k] > 1 ? `${k} (${seen[k]})` : k, String(v).trim()]);
+      };
+      let label = null;
+      const extra = []; // a line left without a value (a heading not in the list, or plain text): kept as a note
+      const flush = () => { if (label !== null) { extra.push(label); label = null; } };
+      for (const l of lines) {
+        if (HEADING.test(l)) { flush(); continue; }
+        const cells = l.split(' | ');
+        if (cells.length === 2) { flush(); add(cells[0], cells[1]); continue; }
+        const m = label === null && /^([^:：]{2,40})[:：]\s*(.+)$/.exec(l);
+        if (m && /[A-Za-z؀-ۿ]/.test(m[1])) { add(m[1], m[2]); continue; }
+        if (label === null) label = l; else { add(label, l); label = null; }
+      }
+      flush();
+      out = fields.some((f) => f[1]) ? { kind: 'insured', fields, note: extra.join(' · ') } : { kind: 'unknown', fields: [], note: key.trim() };
+    }
+    parsed.set(key, out);
+    return out;
+  }
+  const INS = { insured: 'مؤمَّن', none: 'بدون تأمين', unknown: 'غير محدد', error: 'خطأ', pending: '—' };
+  const FILTERS = [['all', 'الكل'], ['insured', 'مع تأمين'], ['none', 'بدون تأمين'], ['error', 'أخطاء']];
+  /** One table row model for both tables: { id, name, kind, fields, note, ... } */
+  function rowModel(status, result, error) {
+    if (status === 'success') { const p = parseResult(result); return { kind: p.kind, fields: p.fields, note: p.note }; }
+    if (status === 'failed' || status === 'skipped' || status === 'invalid') return { kind: 'error', fields: [], note: error || result || '' };
+    return { kind: 'pending', fields: [], note: '' };
+  }
+  const passes = (f, kind) => f === 'all' || f === kind;
+  /** Field columns: every label in order of first appearance; the ID field is left out when it only repeats the ID column. */
+  function fieldCols(rows) {
+    const cols = [], dupId = {};
+    for (const r of rows) for (const [k, v] of r.m.fields) {
+      if (!cols.includes(k)) { cols.push(k); dupId[k] = true; }
+      if (dupId[k] && C.normalizeId(v) !== r.id) dupId[k] = false;
+    }
+    return cols.filter((k) => !dupId[k]);
+  }
+  const fieldOf = (m, k) => { const f = m.fields.find((x) => x[0] === k); return f ? f[1] : ''; };
+  function filterBar(cur, rows, onPick) {
+    const n = (f) => rows.filter((r) => passes(f, r.m.kind)).length;
+    return el('div', { class: 'cq-filter', role: 'group', 'aria-label': 'عرض النتائج' },
+      el('span', { class: 'muted' }, 'عرض:'),
+      FILTERS.map(([f, t]) => el('button', { type: 'button', class: 'btn small' + (cur === f ? ' primary' : ''), 'aria-pressed': cur === f ? 'true' : 'false', 'data-f': f, onclick: () => onPick(f) },
+        t, ' ', el('span', { class: 'cq-fn' }, `(${fmtN(n(f))})`))));
+  }
+  const insPill = (kind) => el('span', { class: 'pill cq-ins-' + kind }, INS[kind]);
+
   /* ---------------- file ---------------- */
   async function onFile(file) {
     const status = $('#cqStatus');
@@ -209,6 +277,7 @@
             R.counts.duplicateRows ? ` · ${fmtN(R.counts.duplicateRows)} صفاً مكرراً دُمج` : ''),
           cols.length ? el('p', { class: 'chi-natline' }, 'أعمدة الرقم المقروءة: ', cols.map((c, i) => [i ? '، ' : '', keep(el('b', {}, el('bdi', {}, c)))])) : ''),
         el('div', { class: 'chi-roster-act' },
+          el('button', { class: 'btn', type: 'button', id: 'cqCancel', onclick: cancelFile }, el('span', {}, 'إلغاء الملف')),
           el('button', { class: 'btn primary', type: 'button', id: 'cqStart', onclick: start }, el('span', {}, 'بدء')))),
       el('div', { class: 'warn cq-hint', id: 'cqStartHint', role: 'status', hidden: true }),
       el('div', { class: 'tscroll' }, el('table', { class: 'dt' },
@@ -220,15 +289,30 @@
     syncStart();
   }
 
+  /** Drop the uploaded file and everything read from it (results already saved stay in the database). */
+  function cancelFile() {
+    if (st.running && !confirm('الاستعلام جارٍ الآن. إيقافه وإلغاء الملف؟')) return;
+    if (st.items.some((x) => x.save === 'unsaved' || x.save === 'saving') && !confirm('توجد نتائج لم تُحفظ في قاعدة البيانات بعد وستُمسح من الصفحة. متابعة؟')) return;
+    clearWait();
+    Object.assign(st, { running: false, busy: false, session: null, items: [], idx: -1, fileName: '', last: null, netErrors: 0, exported: true, filter: 'all' });
+    st.seq++;
+    ['#cqPreview', '#cqRun', '#cqResults', '#cqLast'].forEach((s) => { $(s).hidden = true; });
+    $('#cqPreview').replaceChildren();
+    $('#cqTable').replaceChildren();
+    const status = $('#cqStatus'); status.className = 'status'; status.textContent = 'أُلغي الملف — يمكنك رفع ملف آخر.';
+    setMsg('');
+  }
+
   function syncStart() {
     const b = $('#cqStart'); if (!b) return;
     const pending = st.items.some((x) => x.status === 'pending');
-    const why = !pending ? 'لا توجد أرقام بانتظار الاستعلام.' : !sb ? 'تعذّر تحميل مكتبة قاعدة البيانات — أعد تحميل الصفحة.' : !st.user ? 'سجّل الدخول أولاً — النتائج تُحفظ في قاعدة البيانات باسم حسابك.' : st.staff === false ? 'حسابك غير مفعّل لهذه الصفحة — اطلب من المسؤول إضافته لقائمة الموظفين.' : !$('#cqAgree').checked ? 'فعّل الإقرار في «تنبيه حماية البيانات» أولاً.' : '';
+    const why = !pending ? 'لا توجد أرقام بانتظار الاستعلام.' : !sb ? 'تعذّر تحميل مكتبة قاعدة البيانات — أعد تحميل الصفحة.' : !st.user ? 'سجّل الدخول أولاً — النتائج تُحفظ في قاعدة البيانات باسم حسابك.' : st.staff === false ? 'حسابك غير مفعّل لهذه الصفحة — اطلب من المسؤول إضافته لقائمة الموظفين.' : '';
     b.disabled = !!why || st.running;
+    const cb = $('#cqCancel'); if (cb) cb.hidden = st.running;
     const h = $('#cqStartHint');
     h.hidden = st.running || !why;
     // say plainly why «بدء» is not available, with a shortcut to the box that fixes it
-    const goto = !st.user || st.staff === false ? ['#cqAuth', '#cqEmail', 'الذهاب لتسجيل الدخول'] : !$('#cqAgree').checked ? ['.cq-consent', '#cqAgree', 'الذهاب للإقرار'] : null;
+    const goto = !st.user || st.staff === false ? ['#cqAuth', '#cqEmail', 'الذهاب لتسجيل الدخول'] : null;
     h.replaceChildren(el('strong', {}, 'زر «بدء» غير متاح بعد'), el('span', {}, why),
       goto ? el('button', { class: 'btn small', type: 'button', onclick: () => { $(goto[0]).scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => $(goto[1]).focus(), 300); } }, goto[2]) : '');
   }
@@ -350,7 +434,10 @@
     $('#cqLast').className = 'cq-last' + (item.status === 'success' ? '' : ' bad');
     $('#cqLastTitle').textContent = item.status === 'success' ? 'نتيجة الرقم السابق' : 'خطأ في الرقم السابق';
     $('#cqLastId').replaceChildren(data(item.id), ...(item.name ? [' — ', data(item.name)] : []));
-    $('#cqLastBody').textContent = item.status === 'success' ? (item.result || '—') : item.error;
+    const m = rowModel(item.status, item.result, item.error), body = $('#cqLastBody');
+    body.className = 'cq-last-body' + (m.kind === 'insured' ? ' cq-fields' : '');
+    if (m.kind === 'insured') body.replaceChildren(...m.fields.map(([k, v]) => el('div', {}, el('span', { class: 'muted' }, data(k)), el('b', {}, data(v || '—')))));
+    else body.replaceChildren(el('div', { class: 'cq-last-note' }, insPill(m.kind), ' ', data(m.note || '—')));
     renderLastSave();
   }
   function renderLastSave() {
@@ -378,16 +465,22 @@
     const failed = st.items.filter((x) => x.status === 'failed' || x.status === 'skipped').length;
     $('#cqRetry').hidden = !failed || st.running;
     $('#cqInfo').textContent = `${fmtN(st.items.length)} رقم`;
-    $('#cqTable').replaceChildren(el('div', { class: 'tscroll' }, el('table', { class: 'dt cq-dt' },
-      el('thead', {}, el('tr', {}, ['#', 'رقم الهوية / الإقامة', 'الاسم', 'الحالة', 'النتيجة / الخطأ', 'وقت الاستعلام', 'قاعدة البيانات'].map((h) => el('th', {}, h)))),
-      el('tbody', {}, st.items.map((x, i) => el('tr', { class: i === st.idx && st.running ? 'cq-now' : undefined },
+    const rows = st.items.map((x, i) => ({ x, i, id: x.id, m: rowModel(x.status, x.result, x.error) }));
+    $('#cqFilter').replaceChildren(filterBar(st.filter, rows, (f) => { st.filter = f; renderResults(); }));
+    const shown = rows.filter((r) => passes(st.filter, r.m.kind));
+    const cols = fieldCols(rows);
+    $('#cqTable').replaceChildren(!shown.length ? el('p', { class: 'muted' }, 'لا توجد أرقام بهذا التصنيف.') : el('div', { class: 'tscroll' }, el('table', { class: 'dt cq-dt' },
+      el('thead', {}, el('tr', {}, ['#', 'رقم الهوية / الإقامة', 'الاسم', 'التأمين', ...cols, 'ملاحظة', 'الوقت / الحفظ'].map((h) => el('th', {}, data(h))))),
+      el('tbody', {}, shown.map(({ x, i, m }) => el('tr', { class: i === st.idx && st.running ? 'cq-now' : undefined },
         el('td', { class: 'num' }, i + 1),
         el('td', { class: 'num' }, data(x.id || '—')),
         el('td', {}, data(x.name || '—')),
-        el('td', {}, el('span', { class: 'pill cq-s-' + x.status }, STATUS[x.status])),
-        el('td', { class: 'cq-res' }, x.status === 'success' ? data(x.result || '—') : x.error ? el('span', { class: 'cq-err' }, data(x.error)) : ''),
-        el('td', { class: 'num' }, data(fmtDT(x.at))),
-        el('td', {}, x.save ? el('span', { class: 'pill cq-sv-' + x.save, title: x.saveErr || undefined }, SAVE[x.save]) : '')))))));
+        // insurance once there is a result; before that the run state (waiting / running / skipped / invalid)
+        el('td', {}, m.kind === 'pending' || x.status === 'skipped' || x.status === 'invalid' ? el('span', { class: 'pill cq-s-' + x.status }, STATUS[x.status]) : insPill(m.kind)),
+        cols.map((k) => el('td', { class: 'cq-fv' }, data(fieldOf(m, k)))),
+        el('td', { class: 'cq-res' }, m.note ? el('span', { class: m.kind === 'error' ? 'cq-err' : undefined }, data(m.note)) : ''),
+        el('td', { class: 'cq-when' }, x.at ? el('span', { class: 'num', title: fmtDT(x.at) }, data(fmtShort(x.at))) : '',
+          x.save ? el('span', { class: 'pill cq-sv-' + x.save, title: x.saveErr || undefined }, SAVE[x.save]) : '')))))));
     $('#cqResave').hidden = !st.items.some((x) => x.save === 'unsaved');
     renderLastSave();
   }
@@ -446,16 +539,23 @@
     $('#cqHistMore').hidden = !st.user || !st.hist.more;
     $('#cqHistRefresh').disabled = !st.user;
     $('#cqHistQ').disabled = !st.user;
+    if (!st.user || st.staff === false) $('#cqHistFilter').replaceChildren();
     if (!st.user) { $('#cqHistInfo').textContent = ''; $('#cqHistMsg').textContent = 'سجّل الدخول لعرض الاستعلامات السابقة.'; box.replaceChildren(); return; }
     if (st.staff === false) { $('#cqHistInfo').textContent = ''; $('#cqHistMsg').textContent = 'حسابك غير مفعّل لعرض السجل.'; box.replaceChildren(); return; }
     $('#cqHistInfo').textContent = `${fmtN(st.hist.rows.length)} سجل` + (st.hist.more ? '+' : '');
-    if (!st.hist.rows.length) { box.replaceChildren(el('p', { class: 'muted' }, st.hist.q ? 'لا توجد نتائج لهذا الرقم.' : 'لا توجد استعلامات محفوظة بعد.')); return; }
+    if (!st.hist.rows.length) { $('#cqHistFilter').replaceChildren(); box.replaceChildren(el('p', { class: 'muted' }, st.hist.q ? 'لا توجد نتائج لهذا الرقم.' : 'لا توجد استعلامات محفوظة بعد.')); return; }
+    const rows = st.hist.rows.map((r) => ({ r, id: r.id_number, m: rowModel(r.status === 'success' ? 'success' : 'failed', r.result, r.error) }));
+    $('#cqHistFilter').replaceChildren(filterBar(st.hist.filter, rows, (f) => { st.hist.filter = f; renderHist(); }));
+    const shown = rows.filter((x) => passes(st.hist.filter, x.m.kind));
+    const cols = fieldCols(rows);
+    if (!shown.length) { box.replaceChildren(el('p', { class: 'muted' }, 'لا توجد سجلات بهذا التصنيف.')); return; }
     box.replaceChildren(el('div', { class: 'tscroll' }, el('table', { class: 'dt cq-dt' },
-      el('thead', {}, el('tr', {}, ['رقم الهوية / الإقامة', 'الحالة', 'النتيجة / الخطأ', 'وقت الاستعلام'].map((h) => el('th', {}, h)))),
-      el('tbody', {}, st.hist.rows.map((r) => el('tr', {},
+      el('thead', {}, el('tr', {}, ['رقم الهوية / الإقامة', 'التأمين', ...cols, 'ملاحظة', 'وقت الاستعلام'].map((h) => el('th', {}, data(h))))),
+      el('tbody', {}, shown.map(({ r, m }) => el('tr', {},
         el('td', { class: 'num' }, data(r.id_number || '—')),
-        el('td', {}, el('span', { class: 'pill cq-s-' + (r.status === 'success' ? 'success' : 'failed') }, HIST_STATUS[r.status] || data(r.status || '—'))),
-        el('td', { class: 'cq-res' }, r.status === 'success' ? data(r.result || '—') : el('span', { class: 'cq-err' }, data(r.error || r.result || '—'))),
+        el('td', {}, insPill(m.kind)),
+        cols.map((k) => el('td', { class: 'cq-fv' }, data(fieldOf(m, k)))),
+        el('td', { class: 'cq-res' }, m.note ? el('span', { class: m.kind === 'error' ? 'cq-err' : undefined }, data(m.note)) : ''),
         el('td', { class: 'num' }, data(fmtDT(r.created_at)))))))));
   }
 
@@ -513,23 +613,27 @@
 
   function exportXlsx() {
     if (!st.items.length) return;
-    const rows = st.items.map((x) => ({
-      'رقم الهوية': x.id, 'الاسم': x.name, 'الحالة': STATUS[x.status],
-      'النتيجة': x.status === 'success' ? x.result : '', 'الخطأ': x.status === 'success' ? '' : x.error, 'وقت الاستعلام': fmtDT(x.at),
-    }));
+    // the rows shown under the current filter, one column per result field
+    const all = st.items.map((x) => ({ x, id: x.id, m: rowModel(x.status, x.result, x.error) }));
+    const shown = all.filter((r) => passes(st.filter, r.m.kind));
+    if (!shown.length) return;
+    const cols = fieldCols(all);
+    const rows = shown.map(({ x, m }) => Object.assign(
+      { 'رقم الهوية': x.id, 'الاسم': x.name, 'التأمين': INS[m.kind] },
+      Object.fromEntries(cols.map((k) => [k, fieldOf(m, k)])),
+      { 'ملاحظة': m.note, 'الحالة': STATUS[x.status], 'وقت الاستعلام': fmtDT(x.at) }));
     const ws = XLSX.utils.json_to_sheet(rows);
-    ws['!cols'] = [{ wch: 14 }, { wch: 30 }, { wch: 14 }, { wch: 60 }, { wch: 40 }, { wch: 20 }];
+    ws['!cols'] = [{ wch: 14 }, { wch: 30 }, { wch: 12 }, ...cols.map(() => ({ wch: 22 })), { wch: 50 }, { wch: 12 }, { wch: 20 }];
     const wb = XLSX.utils.book_new();
     wb.Workbook = { Views: [{ RTL: true }] };
     XLSX.utils.book_append_sheet(wb, ws, 'النتائج');
     const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '-');
-    XLSX.writeFile(wb, `استعلام أرقام الهوية - ${stamp}.xlsx`, { compression: true });
+    XLSX.writeFile(wb, `التحقق من التأمين الصحي - ${stamp}.xlsx`, { compression: true });
     st.exported = true;
   }
 
   /* ---------------- wiring ---------------- */
   try { localStorage.removeItem('nsp-cq-url'); } catch (e) { /* the old service URL is no longer used */ }
-  $('#cqAgree').addEventListener('change', syncStart);
   $('#cqFile').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) onFile(f); e.target.value = ''; });
   const drop = $('#cqDrop');
   ['dragover', 'dragenter'].forEach((n) => drop.addEventListener(n, (e) => { e.preventDefault(); drop.classList.add('over'); }));

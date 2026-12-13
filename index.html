@@ -61,11 +61,11 @@
       <button type="button" data-view="report" disabled><svg class="i"><use href="#i-report"/></svg><span>التقارير والتصدير</span></button>
       <div class="nav-group">التأمين الصحي</div>
       <button type="button" data-view="chi"><svg class="i"><use href="#i-shield"/></svg><span>التحقق من التأمين الصحي</span></button>
-      <button type="button" data-view="cq"><svg class="i"><use href="#i-id"/></svg><span>استعلام بالجلسات (كابتشا)</span></button>
+      <button type="button" data-view="cq"><svg class="i"><use href="#i-id"/></svg><span>التحقق من التأمين الصحي (كابتشا)</span></button>
     </nav>
     <div class="side-card">
       <div class="side-card-h"><svg class="i sm"><use href="#i-lock"/></svg><b>معالجة محلية 100%</b></div>
-      <p>التحليل يتم بالكامل داخل متصفحك على جهازك — لا يُرسل أي ملف أو بيانات مرضى إلى أي خادم. التحقق من التأمين يرسل رقم الهوية إلى ربط المجلس الرسمي، والاستعلام بالجلسات يرسله عبر إضافة CHI Helper في متصفحك إلى موقع المجلس.</p>
+      <p>التحليل يتم بالكامل داخل متصفحك على جهازك — لا يُرسل أي ملف أو بيانات مرضى إلى أي خادم. التحقق من التأمين يرسل رقم الهوية إلى ربط المجلس الرسمي، والتحقق بالكابتشا يرسله عبر إضافة CHI Helper في متصفحك إلى موقع المجلس.</p>
     </div>
   </aside>
 
@@ -196,7 +196,7 @@
       <!-- ------------------------------ session lookup: the employee solves each CAPTCHA ------------------------------ -->
       <section class="view" id="v-cq">
         <div class="page-h">
-          <h1>استعلام أرقام الهوية بالجلسات</h1>
+          <h1>التحقق من التأمين الصحي (كابتشا)</h1>
           <p>ارفع ملف Excel فيه أرقام الهوية / الإقامة، ثم اضغط «بدء». لكل رقم تظهر صورة التحقق، فتكتب الحل وتضغط «إرسال»، فتُحفظ النتيجة وينتقل الاستعلام إلى الرقم التالي تلقائياً.</p>
         </div>
         <div class="warn cq-ext-banner" role="note"><strong>⚠️ يجب تثبيت إضافة CHI Helper على متصفح Chrome لكي تعمل هذه الصفحة.</strong></div>
@@ -225,11 +225,6 @@
               <div class="cq-who" id="cqWho" hidden><span>مسجّل الدخول: <b><bdi id="cqWhoEmail" data-keep></bdi></b></span><button class="btn small" type="button" id="cqLogout">خروج</button></div>
               <p class="chi-status" id="cqAuthMsg" role="status" aria-live="polite"></p>
             </div>
-            <div class="warn cq-consent">
-              <strong><svg class="i sm"><use href="#i-alert"/></svg>تنبيه حماية البيانات</strong>
-              <p>تُرسل أرقام الهوية من هذه الصفحة إلى إضافة CHI Helper في متصفحك، وهي تستعلم عنها من موقع المجلس. وتُحفظ النتائج في قاعدة بيانات المنصة (Supabase) ليراها الموظفون المسجّلون، وهي مستضافة خارج جهازك. تأكد أن استخدام الإضافة وحفظ النتائج معتمدان لدى الجهة ومتوافقان مع نظام حماية البيانات الشخصية.</p>
-              <label class="chi-chk"><input type="checkbox" id="cqAgree"> أُقر بأن إرسال الأرقام إلى هذه الخدمة مصرّح به</label>
-            </div>
           </aside>
         </div>
 
@@ -250,7 +245,7 @@
           <p class="muted" id="cqProgTxt"></p>
           <div class="cq-last" id="cqLast" hidden>
             <div class="cq-last-h"><b id="cqLastTitle">نتيجة الرقم السابق</b> <span class="muted" id="cqLastId" data-keep></span> <span id="cqLastSave"></span></div>
-            <pre class="cq-last-body" id="cqLastBody" data-keep></pre>
+            <div class="cq-last-body" id="cqLastBody"></div>
           </div>
           <div class="cq-captcha" id="cqCaptchaBox">
             <div class="cq-img" id="cqImgWrap"><img id="cqImg" alt="صورة التحقق"></div>
@@ -274,6 +269,7 @@
             <button class="btn small" type="button" id="cqResave" hidden>إعادة الحفظ</button>
             <button class="btn small primary" type="button" id="cqExport"><svg class="i sm"><use href="#i-download"/></svg><span>تصدير Excel</span></button>
           </div>
+          <div id="cqFilter"></div>
           <div id="cqTable"></div>
         </section>
 
@@ -285,6 +281,7 @@
             <span class="info" id="cqHistInfo"></span>
           </div>
           <p class="muted" id="cqHistMsg"></p>
+          <div id="cqHistFilter"></div>
           <div id="cqHistTable"></div>
           <button class="btn small" type="button" id="cqHistMore" hidden>تحميل المزيد</button>
         </section>
