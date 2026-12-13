@@ -41,7 +41,7 @@ const FAKE_EXT = ({ png, png2, rejectId, htmlId, chiId, realTimeouts }) => {
     if (d.type === 'START_QUERY_FROM_UI') {
       X.seen.start.push(d.idNumber); X.current = d.idNumber;
       if (X.mode === 'silent') return;
-      if (X.mode === 'hang') return setTimeout(() => window.postMessage({ type: 'EXTENSION_PROCESSING_TO_UI' }, '*'), 1000); // slow site
+      if (X.mode === 'hang') return reply({ type: 'CAPTCHA_READY_TO_UI', b64: png });
       if (X.mode === 'auto') { // the extension works on its own: processing notice, then the final result
         const id = d.idNumber;
         setTimeout(() => window.postMessage({ type: 'EXTENSION_PROCESSING_TO_UI' }, '*'), X.delay);
@@ -53,6 +53,7 @@ const FAKE_EXT = ({ png, png2, rejectId, htmlId, chiId, realTimeouts }) => {
     } else if (d.type === 'SUBMIT_CAPTCHA_FROM_UI') {
       X.seen.submit.push(d.text);
       if (X.mode === 'silent') return;
+      if (X.mode === 'hang') return setTimeout(() => window.postMessage({ type: 'EXTENSION_PROCESSING_TO_UI' }, '*'), 1000); // slow site: processing, then nothing
       if (d.text === 'fatal') return reply({ type: 'RESULT_READY_TO_UI', error: 'انتهت الجلسة' });
       if (d.text === 'nope2') { // variant: the wrong code comes as a result first, the new image in a second message
         reply({ type: 'RESULT_READY_TO_UI', error: 'رمز خاطئ' });
@@ -266,28 +267,33 @@ check(await page.isVisible('#cqCancel'), '«إلغاء الملف» is offered')
 await page.click('#cqCancel');
 check(await page.isHidden('#cqPreview') && await page.isHidden('#cqResults') && await page.isHidden('#cqRun') && (await page.textContent('#cqStatus')).includes('أُلغي الملف'), 'cancelling the file clears the preview and results');
 
-// automatic flow: no image, no input; loading message, then the processing message, then save and move on
-await page.evaluate(() => { window.__ext.mode = 'auto'; window.__ext.delay = 500; });
-check((await page.textContent('.cq-bg-banner')).includes('يرجى عدم إغلاق المتصفح أو التنقل لصفحة أخرى'), 'the page warns not to close the browser or leave the page');
+// manual flow: loading text while the image is requested; the input comes with the image, current ID and numbers left
+await page.evaluate(() => { window.__ext.mode = 'ok'; window.__ext.delay = 600; });
+check(!(await page.$('.cq-bg-banner')) && !(await page.textContent('#v-cq')).includes('المساعد الآلي'), 'no automatic-processing banner or wording');
+check((await page.textContent('#v-cq .page-h')).includes('الاستعلام اليدوي (المستقر)'), 'the page says «الاستعلام اليدوي (المستقر)»');
 await page.setInputFiles('#cqFile', xlsxPath);
 await page.waitForSelector('#cqPreview #cqStart:not([disabled])');
 await page.click('#cqStart');
-await page.waitForFunction(() => document.querySelector('#cqImgWrap').dataset.wait.startsWith('جاري معالجة الطلب بواسطة المساعد الآلي...'));
-check(await page.isHidden('#cqImg') && await page.isHidden('#cqForm') && (await page.$('#cqImgWrap.cq-loading')), 'after START: loading state with no CAPTCHA image and no input');
-check(/المهلة المتبقية \d+ ث/.test(await page.$eval('#cqImgWrap', (w) => w.dataset.wait)), 'a countdown of the time left is shown while waiting');
-await page.waitForFunction(() => document.querySelector('#cqImgWrap').dataset.wait.startsWith('جاري جلب النتيجة... (قد تستغرق العملية حتى 30 ثانية)'));
-check((await page.textContent('#cqRunMsg')) === '' && (await page.$('#cqImgWrap.cq-loading')), 'EXTENSION_PROCESSING_TO_UI turns the message to «جاري جلب النتيجة... (قد تستغرق العملية حتى 30 ثانية)» and keeps waiting');
-await page.locator('#cqRun').screenshot({ path: out + '/4-auto-loading.png' });
-await page.waitForFunction(() => document.querySelector('#cqNowTitle').textContent.includes('اكتمل'), null, { timeout: 20000 });
-await page.waitForFunction(() => !document.querySelector('#cqTable').textContent.includes('جارٍ الحفظ'));
-const autoSaved = dbRows.filter((r) => String(r.result || '').startsWith('البيانات الشخصية') && String(r.result).includes('AUTO-'));
-check(autoSaved.length === 3, 'each automatic result is saved to insurance_results and the run moves to the next number');
-const noIns = dbRows.find((r) => r.id_number === ids[3] && r.error === 'لا يوجد تأمين');
-check(noIns && noIns.status === 'failed', 'a RESULT_READY_TO_UI with an error («لا يوجد تأمين») is saved as failed');
-check((await page.textContent('#cqTable')).includes('AUTO-' + ids[0]) && (await rowOf(ids[3]))[3] === 'بدون تأمين', 'automatic results appear in the table; «لا يوجد تأمين» is shown as «بدون تأمين»');
-check((await ext()).submit.length === submitsBefore, 'nothing is typed or submitted in the automatic flow');
-await page.screenshot({ path: out + '/5-auto-done.png', fullPage: true });
-await page.evaluate(() => { window.__ext.delay = 20; });
+await page.waitForFunction(() => document.querySelector('#cqImgWrap').dataset.wait.startsWith('جاري طلب صورة التحقق من الإضافة...'));
+check(await page.isHidden('#cqForm') && /المهلة المتبقية \d+ ث/.test(await page.$eval('#cqImgWrap', (w) => w.dataset.wait)), 'while the image is requested: «جاري طلب صورة التحقق من الإضافة...» with a countdown');
+await page.waitForSelector('#cqImg:not([hidden])');
+const fnow = await page.textContent('#cqFormNow');
+check(fnow.includes(ids[0]) && fnow.includes('المتبقي بعده: 3') && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'cqAnswer', 'the input is ready (focused) with the image, the current ID and the numbers left');
+await page.fill('#cqAnswer', 'ok123'); await page.press('#cqAnswer', 'Enter');
+await page.waitForFunction((id) => document.querySelector('#cqFormNow').textContent.includes(id), ids[1]);
+check((await page.textContent('#cqFormNow')).includes('المتبقي بعده: 2'), 'Enter sends the code; the next number shows with one fewer left');
+await page.click('#cqPause');
+// a result that arrives without the employee's code is not taken
+await page.evaluate(() => { window.__ext.mode = 'auto'; window.__ext.delay = 200; });
+const before = dbRows.length;
+await page.click('#cqPause'); // resume
+await page.waitForTimeout(1200);
+check(dbRows.length === before && (await page.textContent('#cqNow')).includes(ids[1]), 'a RESULT_READY_TO_UI sent before any code was typed is ignored (nothing saved, same number)');
+await page.evaluate(() => { window.__ext.mode = 'ok'; window.__ext.delay = 20; });
+const cancelNow = page.click('#cqCancel').catch(() => {});
+await page.click('#cqPause').catch(() => {});
+await page.click('#cqCancel').catch(() => {});
+await cancelNow;
 
 // extension stops answering → pauses after 3 timeouts instead of failing everything
 await page.evaluate(() => { window.__ext.mode = 'silent'; });
@@ -332,11 +338,14 @@ await p3.click('#nav [data-view="cq"]');
 await p3.setInputFiles('#cqFile', xlsxPath);
 await p3.waitForSelector('#cqPreview #cqStart:not([disabled])', { timeout: 10000 });
 await p3.click('#cqStart');
-await p3.clock.runFor(2000); // processing notice arrives after 1 s → the full 120 s start again
-check((await p3.$eval('#cqImgWrap', (w) => w.dataset.wait)).includes('المهلة المتبقية 119 ث'), 'after EXTENSION_PROCESSING_TO_UI the wait restarts at 120 s and keeps going');
+for (let i = 0; i < 5; i++) await p3.clock.runFor(100); // let each posted message be handled between steps
+check(await p3.isVisible('#cqForm'), 'slow site: the image arrives and the employee types the code');
+await p3.fill('#cqAnswer', 'ok123'); await p3.press('#cqAnswer', 'Enter');
+for (let i = 0; i < 20; i++) await p3.clock.runFor(100); // processing notice arrives after 1 s → the full 120 s start again
+check(/جاري جلب النتيجة\.\.\. \(قد تستغرق العملية حتى 30 ثانية\) — المهلة المتبقية 1(19|20) ث/.test(await p3.textContent('#cqRunMsg')), 'after EXTENSION_PROCESSING_TO_UI: «جاري جلب النتيجة...» and the wait restarts at 120 s');
 await p3.clock.runFor(100000);
 const noErrYet = (await p3.$$eval('#cqTable .cq-ins-error', (e) => e.length)) === 0 && !(await p3.textContent('#cqRunMsg')).includes('لم تصل النتيجة');
-check(noErrYet && (await p3.textContent('#cqNow')).includes(ids[0]) && (await p3.$eval('#cqImgWrap', (w) => w.dataset.wait)).includes('المهلة المتبقية 19 ث'), 'no «لم تصل النتيجة» error at 101 s: still waiting on the same number');
+check(noErrYet && (await p3.textContent('#cqNow')).includes(ids[0]) && /المهلة المتبقية (19|20) ث/.test(await p3.textContent('#cqRunMsg')), 'no «لم تصل النتيجة» error at 101 s: still waiting on the same number');
 await p3.clock.runFor(20000);
 const afterMsg = await p3.textContent('#cqRunMsg') + ' ' + await p3.textContent('#cqTable');
 check(afterMsg.includes('لم تصل النتيجة'), '«لم تصل النتيجة» appears only once the 120 s have run out');

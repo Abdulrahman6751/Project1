@@ -2,11 +2,11 @@
    Chrome extension (window.postMessage, same window) to open the lookup and send back its CAPTCHA image,
    show the image to the employee, pass on the text they type, keep the result, and move on to the next
    number. The employee solves every CAPTCHA; nothing here solves one.
-   Messages:  page → extension  START_QUERY_FROM_UI {idNumber} · SUBMIT_CAPTCHA_FROM_UI {text}
-              extension → page  EXTENSION_PROCESSING_TO_UI · RESULT_READY_TO_UI {result | error}
-                                CAPTCHA_READY_TO_UI {b64} (only if the extension asks the employee for a code)
-   After START the page shows a loading state (no image, no input) until the result arrives; it then saves it
-   and moves to the next number. If a CAPTCHA_READY_TO_UI does come, the image is shown for the employee to type.
+   Manual lookup (the stable flow):
+     page → extension  START_QUERY_FROM_UI {idNumber}       extension → page  CAPTCHA_READY_TO_UI {b64}
+     page → extension  SUBMIT_CAPTCHA_FROM_UI {text}        extension → page  RESULT_READY_TO_UI {result | error}
+   A result is taken only after the employee has sent a code for that number; before that, only an error
+   (e.g. the number was refused) is accepted. EXTENSION_PROCESSING_TO_UI just restarts the wait.
    A new CAPTCHA_READY_TO_UI after an answer means a wrong code: the same number is asked again (not an error).
    Only messages from this window itself are accepted (the extension's content script posts here).
    Every final result (success or error) is saved at once to Supabase (table insurance_results, signed-in
@@ -18,7 +18,7 @@
   if (!$('#v-cq') || !C || !E) return;
 
   const MSG = { start: 'START_QUERY_FROM_UI', submit: 'SUBMIT_CAPTCHA_FROM_UI', captcha: 'CAPTCHA_READY_TO_UI', processing: 'EXTENSION_PROCESSING_TO_UI', connected: 'EXTENSION_CONNECTED', result: 'RESULT_READY_TO_UI' };
-  const LOADING = 'جاري معالجة الطلب بواسطة المساعد الآلي...', FETCHING = 'جاري جلب النتيجة... (قد تستغرق العملية حتى 30 ثانية)';
+  const LOADING = 'جاري طلب صورة التحقق من الإضافة...', FETCHING = 'جاري جلب النتيجة... (قد تستغرق العملية حتى 30 ثانية)';
   // waiting limits (a test may lower them through window.CQ_EXT_TIMEOUTS)
   // every request waits up to 120 s; «لم تصل النتيجة» appears only once that time has really run out
   const T = Object.assign({ captcha: 120000, result: 120000 }, window.CQ_EXT_TIMEOUTS || {});
@@ -72,17 +72,19 @@
   class ChannelError extends Error { constructor(msg, net) { super(msg); this.net = !!net; } }
   const toExt = (msg) => window.postMessage(msg, TARGET_ORIGIN);
   function clearWait() { if (st.wait) { clearTimeout(st.wait.timer); clearInterval(st.wait.tick); st.wait = null; } }
-  function waitFor(kind, item) {
+  function waitFor(kind, item, fetching) {
     clearWait();
     const my = st.seq, ms = T[kind] || T.result, end = Date.now() + ms;
     // countdown shown next to the loading text, checked every second
     const tick = setInterval(() => { if (st.wait && st.wait.my === my) showCountdown(end); }, 1000);
-    st.wait = { kind, item, my, end, tick, timer: setTimeout(() => onTimeout(kind, item, my), ms) };
+    st.wait = { kind, item, my, end, tick, fetching: kind === 'result' && fetching, timer: setTimeout(() => onTimeout(kind, item, my), ms) };
     showCountdown(end);
   }
   function showCountdown(end) {
-    const wrap = $('#cqImgWrap'); if (!wrap || !wrap.classList.contains('cq-loading')) return;
     const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+    // after the employee's code: the result wait is shown under the image
+    if (st.wait && st.wait.kind === 'result' && st.wait.fetching) return setMsg(`${FETCHING} — المهلة المتبقية ${fmtN(left)} ث`);
+    const wrap = $('#cqImgWrap'); if (!wrap || !wrap.classList.contains('cq-loading')) return;
     wrap.dataset.wait = `${wrap.dataset.base || ''} — المهلة المتبقية ${fmtN(left)} ث`;
   }
   function onTimeout(kind, item, my) {
@@ -95,8 +97,7 @@
   function onProcessing(d) {
     const w = st.wait, item = st.items[st.idx];
     if (!st.running || !w || !item || w.item !== item || !sameNumber(d, item)) return;
-    if (!st.session) { showCaptcha(null, FETCHING); setMsg(''); }
-    waitFor('result', item); // keep waiting: the full 120 s start again
+    waitFor(w.kind, item, true); // keep waiting: the full 120 s start again (after a code: «جاري جلب النتيجة...»)
   }
   function setExtSeen() {
     if (st.extSeen) return;
@@ -144,6 +145,7 @@
       setMsg(`${String(err)} — بانتظار صورة تحقق جديدة من الإضافة...`, true);
       return;
     }
+    if (w.kind !== 'result' && res !== undefined) return; // manual lookup: a result counts only after the employee's code
     clearWait();
     st.busy = false; st.session = null;
     if (err !== undefined && res === undefined) return fail(item, new ChannelError(String(err)));
@@ -407,7 +409,7 @@
     $('#cqNowTitle').textContent = 'الرقم الحالي';
     $('#cqNow').replaceChildren(data(item.id), ...(item.name ? [' — ', data(item.name)] : []));
     showCaptcha(null, LOADING);
-    waitFor('auto', item); // the extension answers with the result (or, if it needs the employee, a CAPTCHA image)
+    waitFor('captcha', item);
     toExt({ type: MSG.start, idNumber: item.id });
   }
 
@@ -446,6 +448,12 @@
     next();
   }
 
+  /** Next to the input: the number being asked and how many are left after it. */
+  function renderFormNow() {
+    const item = st.items[st.idx]; if (!item) return;
+    const left = st.items.filter((x) => x.status === 'pending').length;
+    $('#cqFormNow').replaceChildren(el('span', {}, 'رقم الهوية: ', el('b', {}, data(item.id))), el('span', {}, 'المتبقي بعده: ', el('b', {}, fmtN(left))));
+  }
   function showCaptcha(src, waitText) {
     const img = $('#cqImg'), wrap = $('#cqImgWrap');
     $('#cqAnswer').value = '';
@@ -454,6 +462,7 @@
     if (src) {
       img.src = src; img.hidden = false; wrap.dataset.wait = ''; wrap.classList.remove('cq-loading');
       $('#cqForm').hidden = false;
+      renderFormNow();
       setTimeout(() => $('#cqAnswer').focus(), 0);
     } else {
       img.removeAttribute('src'); img.hidden = true; wrap.dataset.wait = waitText || ''; wrap.dataset.base = waitText || '';

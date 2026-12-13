@@ -197,9 +197,8 @@
       <section class="view" id="v-cq">
         <div class="page-h">
           <h1>التحقق من التأمين الصحي (كابتشا)</h1>
-          <p>ارفع ملف Excel فيه أرقام الهوية / الإقامة، ثم اضغط «بدء». تعالج إضافة CHI Helper كل رقم وترجع النتيجة، فتُحفظ وينتقل الاستعلام إلى الرقم التالي تلقائياً.</p>
+          <p><b>الاستعلام اليدوي (المستقر):</b> ارفع ملف Excel فيه أرقام الهوية / الإقامة، ثم اضغط «بدء». لكل رقم تظهر صورة التحقق، فتكتب الحل وتضغط Enter، فتُحفظ النتيجة وينتقل الاستعلام إلى الرقم التالي تلقائياً.</p>
         </div>
-        <div class="warn cq-bg-banner" role="note"><strong>⚠️ يرجى عدم إغلاق المتصفح أو التنقل لصفحة أخرى، النظام يقوم بالمعالجة في الخلفية.</strong></div>
         <div class="warn cq-ext-banner" role="note"><strong>⚠️ يجب تثبيت إضافة CHI Helper على متصفح Chrome لكي تعمل هذه الصفحة.</strong></div>
         <div class="upload-grid">
           <section class="card upload">
@@ -251,7 +250,8 @@
           <div class="cq-captcha" id="cqCaptchaBox">
             <div class="cq-img" id="cqImgWrap"><img id="cqImg" alt="صورة التحقق"></div>
             <form id="cqForm" class="cq-form" autocomplete="off">
-              <label for="cqAnswer">اكتب الحروف أو الأرقام الظاهرة في الصورة</label>
+              <p class="cq-form-now" id="cqFormNow" data-keep></p>
+              <label for="cqAnswer">اكتب الحروف أو الأرقام الظاهرة في الصورة ثم اضغط Enter</label>
               <div class="cq-form-row">
                 <input id="cqAnswer" type="text" dir="ltr" inputmode="text" autocomplete="off" spellcheck="false" required>
                 <button class="btn primary" type="submit" id="cqSend"><svg class="i sm"><use href="#i-send"/></svg><span>إرسال</span></button>
