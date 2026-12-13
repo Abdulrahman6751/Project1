@@ -307,6 +307,17 @@ await p2.setInputFiles('#cqFile', xlsxPath);
 await p2.waitForSelector('#cqPreview #cqStart:not([disabled])', { timeout: 10000 });
 await p2.click('#cqStart');
 await p2.waitForFunction(() => document.querySelector('#cqRunMsg').textContent.includes('لم ترد إضافة CHI Helper'), null, { timeout: 10000 });
+// heartbeat: EXTENSION_CONNECTED turns the status green; none for 5 s turns it red
+check((await p2.$eval('#cqExtState', (e) => e.className)).includes('cq-sv-unsaved'), 'extension status starts red');
+await p2.evaluate(() => window.postMessage({ type: 'EXTENSION_CONNECTED' }, '*'));
+await p2.waitForFunction(() => document.querySelector('#cqExtState').textContent === 'الإضافة متصلة وجاهزة');
+check((await p2.$eval('#cqExtState', (e) => e.className)).includes('cq-sv-saved'), 'EXTENSION_CONNECTED: green «الإضافة متصلة وجاهزة»');
+await p2.evaluate(() => { window.__hb = setInterval(() => window.postMessage({ type: 'EXTENSION_CONNECTED' }, '*'), 2000); });
+await p2.waitForTimeout(6000);
+check((await p2.textContent('#cqExtState')) === 'الإضافة متصلة وجاهزة', 'stays green while a heartbeat arrives every 2 s');
+await p2.evaluate(() => clearInterval(window.__hb));
+await p2.waitForFunction(() => document.querySelector('#cqExtState').textContent === 'الإضافة غير متصلة', null, { timeout: 8000 });
+check((await p2.$eval('#cqExtState', (e) => e.className)).includes('cq-sv-unsaved'), 'no heartbeat for 5 s: red «الإضافة غير متصلة»');
 check((await p2.textContent('#cqPause')).includes('متابعة') && (await p2.$$eval('#cqTable .cq-s-failed, #cqTable .cq-ins-error', (e) => e.length)) === 0, 'without the extension the run pauses with an install message and records no errors');
 
 // real 120 s limit (fake clock): the extension says it is processing, then is slow — no error before 120 s

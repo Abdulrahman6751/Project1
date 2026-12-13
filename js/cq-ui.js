@@ -17,7 +17,7 @@
   const $ = (s, r = document) => r.querySelector(s);
   if (!$('#v-cq') || !C || !E) return;
 
-  const MSG = { start: 'START_QUERY_FROM_UI', submit: 'SUBMIT_CAPTCHA_FROM_UI', captcha: 'CAPTCHA_READY_TO_UI', processing: 'EXTENSION_PROCESSING_TO_UI', result: 'RESULT_READY_TO_UI' };
+  const MSG = { start: 'START_QUERY_FROM_UI', submit: 'SUBMIT_CAPTCHA_FROM_UI', captcha: 'CAPTCHA_READY_TO_UI', processing: 'EXTENSION_PROCESSING_TO_UI', connected: 'EXTENSION_CONNECTED', result: 'RESULT_READY_TO_UI' };
   const LOADING = 'جاري معالجة الطلب بواسطة المساعد الآلي...', FETCHING = 'جاري جلب النتيجة... (قد تستغرق العملية حتى 30 ثانية)';
   // waiting limits (a test may lower them through window.CQ_EXT_TIMEOUTS)
   // every request waits up to 120 s; «لم تصل النتيجة» appears only once that time has really run out
@@ -61,7 +61,7 @@
     fileName: '', items: [], idx: -1, running: false, busy: false,
     session: null,          // set while a CAPTCHA is on screen and waiting for the employee's answer
     wait: null,             // { kind: 'captcha'|'result', item, my, timer } — what the page expects from the extension
-    extSeen: false,         // the extension has answered at least once since the page opened
+    extSeen: false, pingTimer: 0, // pingTimer: set once the extension's heartbeat has been seen         // the extension has answered at least once since the page opened
     netErrors: 0, exported: true, seq: 0, // seq: drops a late answer after pause/resume or a new image
     user: null, staff: null,  // staff: true/false from public.is_staff(), null while unknown
     filter: 'all',          // results table: all | insured | none | error
@@ -101,7 +101,17 @@
   function setExtSeen() {
     if (st.extSeen) return;
     st.extSeen = true;
-    const b = $('#cqExtState'); if (b) { b.textContent = 'تعمل — وصل رد من الإضافة'; b.className = 'pill cq-sv-saved'; }
+    if (!st.pingTimer) extState(true, 'تعمل — وصل رد من الإضافة'); // no heartbeat yet: an answer still proves it is there
+  }
+  function extState(ok, text) { const b = $('#cqExtState'); if (b) { b.textContent = text; b.className = 'pill ' + (ok ? 'cq-sv-saved' : 'cq-sv-unsaved'); } }
+  /* Heartbeat: the extension posts { type: 'EXTENSION_CONNECTED' } every 2 s. Green while they keep coming;
+     red «الإضافة غير متصلة» when none has arrived for 5 s. */
+  const PING_GRACE = Number(window.CQ_PING_GRACE) || 5000;
+  function onPing() {
+    setExtSeen();
+    extState(true, 'الإضافة متصلة وجاهزة');
+    clearTimeout(st.pingTimer);
+    st.pingTimer = setTimeout(() => extState(false, 'الإضافة غير متصلة'), PING_GRACE);
   }
   const WRONG_CODE = /رمز\s*(التحقق\s*)?(خاطئ|غير صحيح)|خطأ في (الرمز|رمز التحقق)|wrong (captcha|code)|invalid captcha|incorrect captcha/i;
   const pick = (d, keys) => { for (const k of keys) if (d[k] !== undefined && d[k] !== null && d[k] !== '') return d[k]; return undefined; };
@@ -154,7 +164,8 @@
     if (TARGET_ORIGIN !== '*' && ev.origin !== location.origin) return;
     const d = ev.data;
     if (!d || typeof d !== 'object' || typeof d.type !== 'string') return;
-    if (d.type === MSG.captcha) { setExtSeen(); onCaptcha(d); }
+    if (d.type === MSG.connected) onPing();
+    else if (d.type === MSG.captcha) { setExtSeen(); onCaptcha(d); }
     else if (d.type === MSG.processing) { setExtSeen(); onProcessing(d); }
     else if (d.type === MSG.result) { setExtSeen(); onResult(d); }
   });
