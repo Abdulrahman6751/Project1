@@ -1,7 +1,7 @@
 // Browser check of «استعلام بالجلسات» (not part of `npm test`):  node tests/cq.check.mjs <outdir>
-// The lookup service is replaced by a TEST-ONLY mock (page.route): it returns a fixed image and checks the
-// typed text against a fixture value. Supabase (auth + insurance_results) is mocked the same way.
-// No real service, CAPTCHA, database or ID data is involved.
+// The CHI Helper extension is replaced by a TEST-ONLY fake injected into the page: it answers the page's
+// window.postMessage calls with a fixed image and checks the typed text against a fixture value.
+// Supabase (auth + insurance_results) is mocked with page.route. No real extension, CAPTCHA, database or ID data.
 import { readFileSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
@@ -24,43 +24,49 @@ XLSX.writeFile(wb, xlsxPath);
 
 // 1×1 PNG as the "captcha"
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
-const BASE = 'https://cq-mock.test';
 const SB = 'https://eqtsihgozsuhbmhcpubh.supabase.co';
 const PNG2 = PNG.replace('AAAAC0lEQVR42mNk', 'AAAAC0lEQVR42mNl'); // a "different" image for the wrong-answer reply
 const dbRows = [{ id_number: '1999999990', status: 'success', result: 'OLDER-RESULT', error: null, created_at: '2026-12-01T08:00:00Z' }];
 let dbDown = false, isStaff = false, lastLoginEmail = '';
 const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = b64u({ alg: 'HS256', typ: 'JWT' }) + '.' + b64u({ sub: 'u1', role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 }) + '.sig';
-const sessions = {}; let n = 0; const seen = { start: [], finish: [] };
-let downMode = false;
+// fake extension (runs in the page before the app): same message names and same-window posting as the real one
+const FAKE_EXT = ({ png, png2, rejectId, htmlId }) => {
+  window.CQ_EXT_TIMEOUTS = { captcha: 1500, result: 1500 };
+  const X = window.__ext = { mode: 'ok', delay: 20, seen: { start: [], submit: [] }, current: null };
+  window.addEventListener('message', (ev) => {
+    if (ev.source !== window) return;
+    const d = ev.data || {};
+    const reply = (m) => setTimeout(() => window.postMessage(m, '*'), X.delay);
+    if (d.type === 'START_QUERY_FROM_UI') {
+      X.seen.start.push(d.idNumber); X.current = d.idNumber;
+      if (X.mode === 'silent') return;
+      if (d.idNumber === rejectId) return reply({ type: 'RESULT_READY_TO_UI', error: 'الخدمة رفضت الرقم' });
+      reply({ type: 'CAPTCHA_READY_TO_UI', image: png });
+    } else if (d.type === 'SUBMIT_CAPTCHA_FROM_UI') {
+      X.seen.submit.push(d.text);
+      if (X.mode === 'silent') return;
+      if (d.text === 'fatal') return reply({ type: 'RESULT_READY_TO_UI', error: 'انتهت الجلسة' });
+      if (d.text === 'nope2') { // variant: the wrong code comes as a result first, the new image in a second message
+        reply({ type: 'RESULT_READY_TO_UI', error: 'رمز خاطئ' });
+        return setTimeout(() => window.postMessage({ type: 'CAPTCHA_READY_TO_UI', image: png2 }, '*'), X.delay + 150);
+      }
+      if (d.text !== 'ok123') return reply({ type: 'CAPTCHA_READY_TO_UI', image: png2, error: 'رمز خاطئ' });
+      const r = 'RESULT-FOR-' + X.current;
+      reply({ type: 'RESULT_READY_TO_UI', result: X.current === htmlId
+        ? `<table><tr><th>شركة التأمين</th><td>TEST-INS</td></tr><tr><th>الحالة</th><td>${r}</td></tr></table><img src=x onerror="window.__pwned=1"><script>window.__pwned=1</script>`
+        : r });
+    }
+  });
+};
+const ext = () => page.evaluate(() => window.__ext.seen);
 
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 }, acceptDownloads: true });
 const page = await ctx.newPage();
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-await page.route(BASE + '/**', async (route) => {
-  const req = route.request();
-  const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'content-type': 'application/json' };
-  if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-  if (downMode) return route.abort('connectionrefused');
-  const body = JSON.parse(req.postData() || '{}');
-  if (req.url().endsWith('/start-query')) {
-    seen.start.push(body.id_number);
-    if (body.id_number === ids[3]) return route.fulfill({ status: 200, headers, body: JSON.stringify({ error: 'الخدمة رفضت الرقم' }) });
-    const sid = 's' + (++n); sessions[sid] = body.id_number;
-    return route.fulfill({ status: 200, headers, body: JSON.stringify({ session_id: sid, captcha_b64: PNG }) });
-  }
-  if (req.url().endsWith('/finish-query')) {
-    seen.finish.push(body);
-    const id = sessions[body.session_id];
-    if (body.captcha_text === 'fatal') return route.fulfill({ status: 200, headers, body: JSON.stringify({ error: 'انتهت الجلسة' }) });
-    if (body.captcha_text !== 'ok123') return route.fulfill({ status: 400, headers, body: JSON.stringify({ error: 'رمز خاطئ', captcha_b64: PNG2 }) });
-    return route.fulfill({ status: 200, headers, body: JSON.stringify({ result: 'RESULT-FOR-' + id }) });
-  }
-  return route.fulfill({ status: 404, headers, body: '{}' });
-});
-
-await page.route(SB + '/**', async (route) => {
+await page.addInitScript(FAKE_EXT, { png: PNG, png2: PNG2, rejectId: ids[3], htmlId: ids[1] });
+await ctx.route(SB + '/**', async (route) => {
   const req = route.request(), url = new URL(req.url());
   const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'content-type': 'application/json' };
   if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -92,7 +98,7 @@ await page.route(SB + '/**', async (route) => {
 await page.goto('file://' + new URL('../dist/index.html', import.meta.url).pathname);
 await page.click('#nav [data-view="cq"]');
 check(await page.isVisible('#v-cq'), 'session lookup page opens from the sidebar');
-await page.fill('#cqUrl', BASE);
+check((await page.textContent('.cq-ext-banner')).includes('يجب تثبيت إضافة CHI Helper على متصفح Chrome'), 'the page warns that the CHI Helper extension is required');
 await page.setInputFiles('#cqFile', xlsxPath);
 await page.waitForSelector('#cqPreview:not([hidden]) #cqStart');
 const prev = await page.textContent('#cqPreview');
@@ -127,10 +133,20 @@ await page.screenshot({ path: out + '/1-preview.png', fullPage: true });
 await page.click('#cqStart');
 // 1st number: correct answer
 await page.waitForSelector('#cqImg:not([hidden])');
-check((await page.getAttribute('#cqImg', 'src')).startsWith('data:image/png;base64,'), 'captcha image shown from captcha_b64');
+check((await page.getAttribute('#cqImg', 'src')).startsWith('data:image/png;base64,'), 'captcha image from CAPTCHA_READY_TO_UI is shown');
+check((await ext()).start[0] === ids[0], 'START_QUERY_FROM_UI carries idNumber');
+check((await page.textContent('#cqExtState')).includes('تعمل'), 'extension status turns to «تعمل» after its first reply');
 check((await page.textContent('#cqNow')) === ids[0] + ' — A', 'current number and name shown');
 await page.screenshot({ path: out + '/2-captcha.png', fullPage: true });
+// a forged result from an embedded frame must be ignored (only this window's own messages count)
+await page.evaluate(() => { window.__ext.delay = 700; });
 await page.fill('#cqAnswer', 'ok123'); await page.press('#cqAnswer', 'Enter');
+await page.evaluate(() => { window.__forged = 0; window.addEventListener('message', (e) => { if (e.data && e.data.result === 'FORGED') window.__forged++; }); });
+await page.evaluate(() => { const f = document.createElement('iframe'); f.srcdoc = '<script>parent.postMessage({ type: "RESULT_READY_TO_UI", result: "FORGED" }, "*")<\/script>'; document.body.append(f); });
+await page.waitForTimeout(250);
+check((await page.evaluate(() => window.__forged)) === 1 && !(await page.textContent('#cqTable')).includes('FORGED') && (await page.textContent('#cqNow')).includes(ids[0]), 'a RESULT_READY_TO_UI posted from another frame arrives but is ignored');
+await page.evaluate(() => { window.__ext.delay = 20; });
+check((await ext()).submit[0] === 'ok123', 'SUBMIT_CAPTCHA_FROM_UI carries the typed text');
 // 2nd number: two wrong answers → new image each time, SAME number, no error; then the right one
 await page.waitForFunction((id) => document.querySelector('#cqNow').textContent.includes(id), ids[1]);
 await page.waitForSelector('#cqImg:not([hidden])');
@@ -138,16 +154,16 @@ check(!(await page.isHidden('#cqLast')) && (await page.textContent('#cqLastBody'
   'the result of the number just finished is shown to the employee while the next one runs');
 await page.waitForSelector('#cqLastSave .cq-sv-saved');
 check(true, 'the shown result is marked «محفوظ» once saved');
-const startsBefore = seen.start.length;
+const startsBefore = (await ext()).start.length;
 for (const attempt of [2, 3]) {
-  await page.fill('#cqAnswer', 'nope'); await page.click('#cqSend');
+  await page.fill('#cqAnswer', attempt === 2 ? 'nope' : 'nope2'); await page.click('#cqSend');
   await page.waitForFunction((n) => document.querySelector('#cqRunMsg').textContent.includes('المحاولة ' + n), attempt);
   check((await page.getAttribute('#cqImg', 'src')).includes('AAAAC0lEQVR42mNl') && (await page.textContent('#cqNow')).includes(ids[1]) && !(await page.isHidden('#cqForm')),
     `wrong answer #${attempt - 1}: the new image is shown for the same number`);
   check((await page.inputValue('#cqAnswer')) === '', `wrong answer #${attempt - 1}: the input is emptied for the new code`);
   if (attempt === 3) await page.locator('#cqRun').screenshot({ path: out + '/2b-wrong-code.png' });
 }
-check(seen.start.length === startsBefore, 'a wrong answer does not start a new query');
+check((await ext()).start.length === startsBefore, 'a wrong answer does not start a new query');
 check(!(await page.textContent('#cqTable')).includes('رمز خاطئ'), 'a wrong answer is not recorded as an error');
 await page.fill('#cqAnswer', 'ok123'); await page.click('#cqSend');
 // 3rd number: a final error from finish-query (no new image) → recorded and saved, moves on
@@ -159,6 +175,7 @@ await page.waitForFunction(() => document.querySelector('#cqNowTitle').textConte
 const tbl = await page.textContent('#cqTable');
 check(tbl.includes('RESULT-FOR-' + ids[0]), 'result saved for the solved number');
 check(tbl.includes('RESULT-FOR-' + ids[1]), 'the number with wrong answers got its real result');
+check(tbl.includes('شركة التأمين | TEST-INS') && !tbl.includes('<table') && !(await page.evaluate(() => window.__pwned)), 'an HTML table result becomes plain text; nothing in it runs');
 check(tbl.includes('انتهت الجلسة'), 'a final finish-query error is recorded and the run moved on');
 check((await page.$eval('#cqLast', (e) => e.className)).includes('bad') && (await page.textContent('#cqLastBody')) === 'الخدمة رفضت الرقم', 'a final error is shown in the last-result box (red)');
 check(tbl.includes('الخدمة رفضت الرقم'), 'start-query error shown and the run moved on');
@@ -175,8 +192,7 @@ await page.fill('#cqHistQ', ids[0]);
 await page.waitForFunction((id) => { const t = document.querySelector('#cqHistTable').textContent; return t.includes(id) && !t.includes('OLDER-RESULT'); }, ids[0]);
 check(true, 'history search by ID number');
 await page.fill('#cqHistQ', '');
-check(seen.start.length === 4 && !seen.start.includes(''), 'one start-query per valid number; the empty number is never sent');
-check(seen.finish.every((b) => b.session_id && 'captcha_text' in b), 'finish-query sends session_id and captcha_text');
+check((await ext()).start.length === 4 && !(await ext()).start.includes(''), 'one START_QUERY_FROM_UI per valid number; the empty number is never sent');
 check((await page.textContent('#cqProgTxt')).includes('4 / 4'), 'progress shows 4 / 4');
 check(await page.isVisible('#cqRetry'), 'retry-errors button offered');
 await page.screenshot({ path: out + '/3-done.png', fullPage: true });
@@ -203,13 +219,26 @@ await page.click('#cqResave');
 await page.waitForFunction(() => !document.querySelector('#cqTable .cq-sv-unsaved'));
 check(true, '«إعادة الحفظ» saves it once the database is back');
 
-// service down → pauses after 3 connection errors instead of failing everything
-downMode = true;
+// extension stops answering → pauses after 3 timeouts instead of failing everything
+await page.evaluate(() => { window.__ext.mode = 'silent'; });
 await page.setInputFiles('#cqFile', xlsxPath);
 await page.waitForSelector('#cqPreview #cqStart:not([disabled])');
 await page.click('#cqStart');
 await page.waitForFunction(() => document.querySelector('#cqRunMsg').textContent.includes('أخطاء اتصال متتالية'), null, { timeout: 20000 });
-check((await page.textContent('#cqPause')).includes('متابعة'), 'connection failures pause the run (resume button shown)');
+check((await page.textContent('#cqPause')).includes('متابعة'), 'an extension that stops answering pauses the run (resume button shown)');
+
+// extension not installed (fresh tab, no fake extension; the sign-in carries over) → pauses at once with a clear message
+const p2 = await ctx.newPage();
+p2.on('pageerror', (e) => errors.push('pageerror(p2): ' + e.message));
+await p2.addInitScript(() => { window.CQ_EXT_TIMEOUTS = { captcha: 1200, result: 1200 }; });
+await p2.goto('file://' + new URL('../dist/index.html', import.meta.url).pathname);
+await p2.click('#nav [data-view="cq"]');
+await p2.setInputFiles('#cqFile', xlsxPath);
+await p2.check('#cqAgree');
+await p2.waitForSelector('#cqPreview #cqStart:not([disabled])', { timeout: 10000 });
+await p2.click('#cqStart');
+await p2.waitForFunction(() => document.querySelector('#cqRunMsg').textContent.includes('لم ترد إضافة CHI Helper'), null, { timeout: 10000 });
+check((await p2.textContent('#cqPause')).includes('متابعة') && (await p2.$$eval('#cqTable .cq-s-failed', (e) => e.length)) === 0, 'without the extension the run pauses with an install message and records no errors');
 
 console.log('errors:', errors.length ? errors : 'none');
 await browser.close();

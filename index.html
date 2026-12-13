@@ -65,7 +65,7 @@
     </nav>
     <div class="side-card">
       <div class="side-card-h"><svg class="i sm"><use href="#i-lock"/></svg><b>معالجة محلية 100%</b></div>
-      <p>التحليل يتم بالكامل داخل متصفحك على جهازك — لا يُرسل أي ملف أو بيانات مرضى إلى أي خادم. التحقق من التأمين يرسل رقم الهوية إلى ربط المجلس الرسمي، والاستعلام بالجلسات يرسله إلى خدمة الاستعلام المحددة في صفحته.</p>
+      <p>التحليل يتم بالكامل داخل متصفحك على جهازك — لا يُرسل أي ملف أو بيانات مرضى إلى أي خادم. التحقق من التأمين يرسل رقم الهوية إلى ربط المجلس الرسمي، والاستعلام بالجلسات يرسله عبر إضافة CHI Helper في متصفحك إلى موقع المجلس.</p>
     </div>
   </aside>
 
@@ -199,6 +199,7 @@
           <h1>استعلام أرقام الهوية بالجلسات</h1>
           <p>ارفع ملف Excel فيه أرقام الهوية / الإقامة، ثم اضغط «بدء». لكل رقم تظهر صورة التحقق، فتكتب الحل وتضغط «إرسال»، فتُحفظ النتيجة وينتقل الاستعلام إلى الرقم التالي تلقائياً.</p>
         </div>
+        <div class="warn cq-ext-banner" role="note"><strong>⚠️ يجب تثبيت إضافة CHI Helper على متصفح Chrome لكي تعمل هذه الصفحة.</strong></div>
         <div class="upload-grid">
           <section class="card upload">
             <label class="drop" id="cqDrop" for="cqFile">
@@ -211,8 +212,9 @@
             <div id="cqStatus" class="status" role="status" aria-live="polite"></div>
           </section>
           <aside class="card opts cq-settings">
-            <h3>خدمة الاستعلام</h3>
-            <label class="cq-field"><span>رابط الخدمة</span><input type="url" id="cqUrl" dir="ltr" spellcheck="false"></label>
+            <h3>الاتصال</h3>
+            <p class="cq-ext-row"><span>إضافة CHI Helper:</span> <span class="pill" id="cqExtState">لم يصل رد منها بعد</span></p>
+            <p class="muted cq-ext-note">تتصل الإضافة بموقع المجلس من متصفحك مباشرة، وتصل حالتها هنا مع أول رقم.</p>
             <div class="cq-auth" id="cqAuth">
               <h3>دخول الموظف</h3>
               <form id="cqLogin" class="cq-login" autocomplete="on">
@@ -225,7 +227,7 @@
             </div>
             <div class="warn cq-consent">
               <strong><svg class="i sm"><use href="#i-alert"/></svg>تنبيه حماية البيانات</strong>
-              <p>تُرسل أرقام الهوية من هذه الصفحة إلى الخدمة أعلاه، وتُحفظ النتائج في قاعدة بيانات المنصة (Supabase) ليراها الموظفون المسجّلون. كلاهما خارج جهازك. تأكد أن تشغيلهما واستضافتهما معتمدان لدى الجهة ومتوافقان مع نظام حماية البيانات الشخصية، بما في ذلك مكان استضافة البيانات.</p>
+              <p>تُرسل أرقام الهوية من هذه الصفحة إلى إضافة CHI Helper في متصفحك، وهي تستعلم عنها من موقع المجلس. وتُحفظ النتائج في قاعدة بيانات المنصة (Supabase) ليراها الموظفون المسجّلون، وهي مستضافة خارج جهازك. تأكد أن استخدام الإضافة وحفظ النتائج معتمدان لدى الجهة ومتوافقان مع نظام حماية البيانات الشخصية.</p>
               <label class="chi-chk"><input type="checkbox" id="cqAgree"> أُقر بأن إرسال الأرقام إلى هذه الخدمة مصرّح به</label>
             </div>
           </aside>

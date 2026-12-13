@@ -1,7 +1,11 @@
-/* «استعلام بالجلسات» page: read ID numbers from an Excel file, then for each number ask the lookup service
-   for a session and its CAPTCHA image, show the image to the employee, send the text they type, keep the
-   result, and move on to the next number. The employee solves every CAPTCHA; nothing here solves one.
-   A wrong answer is not an error: the service sends a new image and the same number is asked again.
+/* «استعلام بالجلسات» page: read ID numbers from an Excel file, then for each number ask the CHI Helper
+   Chrome extension (window.postMessage, same window) to open the lookup and send back its CAPTCHA image,
+   show the image to the employee, pass on the text they type, keep the result, and move on to the next
+   number. The employee solves every CAPTCHA; nothing here solves one.
+   Messages:  page → extension  START_QUERY_FROM_UI {idNumber} · SUBMIT_CAPTCHA_FROM_UI {text}
+              extension → page  CAPTCHA_READY_TO_UI {image} · RESULT_READY_TO_UI {result | error}
+   A new CAPTCHA_READY_TO_UI after an answer means a wrong code: the same number is asked again (not an error).
+   Only messages from this window itself are accepted (the extension's content script posts here).
    Every final result (success or error) is saved at once to Supabase (table insurance_results, signed-in
    employees only — RLS «authenticated»), and the history section reads it back for every employee. */
 (function () {
@@ -10,10 +14,11 @@
   const $ = (s, r = document) => r.querySelector(s);
   if (!$('#v-cq') || !C || !E) return;
 
-  const DEFAULT_URL = 'https://captcha-service-production-969c41dd.up.railway.app';
-  const URL_KEY = 'nsp-cq-url';
-  const TIMEOUT_MS = 60000;
-  const STOP_AFTER_NET_ERRORS = 3; // the service is down: pause instead of failing every remaining number
+  const MSG = { start: 'START_QUERY_FROM_UI', submit: 'SUBMIT_CAPTCHA_FROM_UI', captcha: 'CAPTCHA_READY_TO_UI', result: 'RESULT_READY_TO_UI' };
+  // waiting limits (a test may lower them through window.CQ_EXT_TIMEOUTS)
+  const T = Object.assign({ captcha: 30000, result: 90000 }, window.CQ_EXT_TIMEOUTS || {});
+  const STOP_AFTER_NET_ERRORS = 3; // the extension stopped answering: pause instead of failing every remaining number
+  const TARGET_ORIGIN = /^https?:$/.test(location.protocol) ? location.origin : '*'; // file:// has no origin to name
   // Supabase project of the platform. The publishable key is public by design; access is decided by RLS
   // (insurance_results: authenticated users only), so nothing is readable before an employee signs in.
   const SB_URL = 'https://eqtsihgozsuhbmhcpubh.supabase.co';
@@ -48,37 +53,89 @@
   const SAVE = { saving: 'جارٍ الحفظ', saved: 'محفوظ', unsaved: 'لم يُحفظ' };
   const st = {
     fileName: '', items: [], idx: -1, running: false, busy: false,
-    session: null,          // { sid } for the number on screen
+    session: null,          // set while a CAPTCHA is on screen and waiting for the employee's answer
+    wait: null,             // { kind: 'captcha'|'result', item, my, timer } — what the page expects from the extension
+    extSeen: false,         // the extension has answered at least once since the page opened
     netErrors: 0, exported: true, seq: 0, // seq: drops a late answer after pause/resume or a new image
     user: null, staff: null,  // staff: true/false from public.is_staff(), null while unknown
     hist: { rows: [], q: '', more: false, loading: false },
   };
 
-  /* ---------------- service ---------------- */
-  function baseUrl() {
-    let u = ($('#cqUrl').value || '').trim().replace(/\/+$/, '').replace(/\/(start|finish)-query$/, '');
-    return u;
+  /* ---------------- channel: CHI Helper extension ---------------- */
+  class ChannelError extends Error { constructor(msg, net) { super(msg); this.net = !!net; } }
+  const toExt = (msg) => window.postMessage(msg, TARGET_ORIGIN);
+  function clearWait() { if (st.wait) { clearTimeout(st.wait.timer); st.wait = null; } }
+  function waitFor(kind, item) {
+    clearWait();
+    const my = st.seq;
+    st.wait = { kind, item, my, timer: setTimeout(() => onTimeout(kind, item, my), T[kind]) };
   }
-  function urlOk() {
-    try { const u = new URL(baseUrl()); return u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1'; } catch (e) { return false; }
+  function onTimeout(kind, item, my) {
+    if (!st.wait || st.wait.my !== my || st.wait.item !== item || !st.running) return;
+    st.wait = null;
+    if (!st.extSeen) return pause('لم ترد إضافة CHI Helper — تأكد أنها مثبتة ومفعّلة في Chrome وأن هذه الصفحة مفتوحة في Chrome، ثم اضغط «متابعة».');
+    fail(item, new ChannelError(kind === 'captcha' ? 'لم تصل صورة التحقق من الإضافة في الوقت المحدد' : 'لم تصل النتيجة من الإضافة في الوقت المحدد', true));
   }
-  class ServiceError extends Error { constructor(msg, net, body) { super(msg); this.net = !!net; this.body = body || null; } }
-  async function post(path, body) {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
-    let res;
-    try {
-      res = await fetch(baseUrl() + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
-    } catch (e) {
-      throw new ServiceError(e.name === 'AbortError' ? 'انتهت مهلة الاتصال بالخدمة' : 'تعذّر الاتصال بالخدمة (تحقق من الرابط أو من سماح الخدمة بالطلبات من هذا الموقع)', true);
-    } finally { clearTimeout(timer); }
-    let json = null;
-    try { json = await res.json(); } catch (e) { /* not JSON */ }
-    if (json && typeof json === 'object' && json.error) throw new ServiceError(String(json.error), false, json);
-    if (!res.ok) throw new ServiceError(`ردّت الخدمة بالحالة ${res.status}`, res.status >= 500 || res.status === 429, json);
-    if (!json || typeof json !== 'object') throw new ServiceError('رد غير صالح من الخدمة');
-    return json;
+  function setExtSeen() {
+    if (st.extSeen) return;
+    st.extSeen = true;
+    const b = $('#cqExtState'); if (b) { b.textContent = 'تعمل — وصل رد من الإضافة'; b.className = 'pill cq-sv-saved'; }
   }
+  const WRONG_CODE = /رمز\s*(التحقق\s*)?(خاطئ|غير صحيح)|خطأ في (الرمز|رمز التحقق)|wrong (captcha|code)|invalid captcha|incorrect captcha/i;
+  const pick = (d, keys) => { for (const k of keys) if (d[k] !== undefined && d[k] !== null && d[k] !== '') return d[k]; return undefined; };
+  const sameNumber = (d, item) => { const n = pick(d, ['idNumber', 'id_number', 'id']); return n === undefined || C.normalizeId(n) === item.id; };
+
+  function onCaptcha(d) {
+    const w = st.wait, item = st.items[st.idx];
+    if (!st.running || !w || !item || w.item !== item || !sameNumber(d, item)) return;
+    const src = captchaSrc(pick(d, ['captcha_b64', 'captcha', 'image', 'base64', 'img', 'data']));
+    clearWait();
+    if (!src) return fail(item, new ChannelError('وصلت صورة تحقق غير صالحة من الإضافة'));
+    st.netErrors = 0; st.busy = false; st.session = { at: Date.now() };
+    showCaptcha(src);
+    if (w.kind === 'result') {
+      // an image after an answer = wrong code: ask again for the SAME number, not an error
+      item.tries = (item.tries || 1) + 1;
+      setMsg(`${String(pick(d, ['error', 'message']) || 'رمز خاطئ')} — أدخل الرمز الظاهر في الصورة الجديدة (المحاولة ${fmtN(item.tries)}).`, true);
+    } else setMsg('');
+  }
+
+  function onResult(d) {
+    const w = st.wait, item = st.items[st.idx];
+    if (!st.running || !w || !item || w.item !== item || !sameNumber(d, item)) return;
+    const err = pick(d, ['error']);
+    const res = pick(d, ['result', 'html', 'text', 'data']);
+    if (err !== undefined && res === undefined && pick(d, ['captcha_b64', 'captcha', 'image']) !== undefined) return onCaptcha(d); // wrong code sent as a result
+    if (err !== undefined && res === undefined && WRONG_CODE.test(String(err))) {
+      // wrong code reported first, new image to follow in its own CAPTCHA_READY_TO_UI: keep waiting for it, same number
+      waitFor('result', item);
+      setMsg(`${String(err)} — بانتظار صورة تحقق جديدة من الإضافة...`, true);
+      return;
+    }
+    clearWait();
+    st.busy = false; st.session = null;
+    if (err !== undefined && res === undefined) return fail(item, new ChannelError(String(err)));
+    const text = resultText(res);
+    if (!text) return fail(item, new ChannelError('وصلت نتيجة فارغة من الإضافة'));
+    st.netErrors = 0;
+    Object.assign(item, { status: 'success', result: text, error: '', at: new Date().toISOString() });
+    st.exported = false;
+    setMsg('تم الاستعلام — الرقم التالي...');
+    showLast(item);
+    saveItem(item);
+    next();
+  }
+
+  window.addEventListener('message', (ev) => {
+    // only this window itself: the extension's content script posts here; frames and other sites are ignored
+    if (ev.source !== window) return;
+    if (TARGET_ORIGIN !== '*' && ev.origin !== location.origin) return;
+    const d = ev.data;
+    if (!d || typeof d !== 'object' || typeof d.type !== 'string') return;
+    if (d.type === MSG.captcha) { setExtSeen(); onCaptcha(d); }
+    else if (d.type === MSG.result) { setExtSeen(); onResult(d); }
+  });
+
   /** captcha_b64 → a data: URL for an image only (raw base64 or an existing data:image/… URL). */
   function captchaSrc(b64) {
     const s = String(b64 || '').trim();
@@ -88,7 +145,21 @@
     const mime = raw.startsWith('/9j/') ? 'jpeg' : raw.startsWith('R0lG') ? 'gif' : raw.startsWith('UklG') ? 'webp' : raw.startsWith('Qk') ? 'bmp' : 'png';
     return `data:image/${mime};base64,${raw}`;
   }
-  const resultText = (r) => (r === null || r === undefined ? '' : typeof r === 'string' ? r : JSON.stringify(r, null, 2));
+  /** The extension's result as plain text: an HTML table becomes «cell | cell» lines (never inserted as HTML). */
+  function resultText(r) {
+    if (r === null || r === undefined) return '';
+    if (typeof r !== 'string') return JSON.stringify(r, null, 2);
+    const s = r.trim();
+    if (!/<\s*(table|tr|td|th|div|span|p|br|li|b|strong)\b/i.test(s)) return s;
+    const doc = new DOMParser().parseFromString(s, 'text/html'); // inert document: no scripts run, nothing loads
+    doc.querySelectorAll('script,style,noscript,template').forEach((n) => n.remove());
+    const rows = [...doc.querySelectorAll('tr')];
+    const clean = (t) => t.replace(/[ \t\u00a0]+/g, ' ').trim();
+    if (rows.length) return rows.map((tr) => [...tr.querySelectorAll('th,td')].map((c) => clean(c.textContent)).filter(Boolean).join(' | ')).filter(Boolean).join('\n');
+    doc.querySelectorAll('br').forEach((b) => b.replaceWith('\n'));
+    doc.querySelectorAll('p,div,li').forEach((b) => b.append('\n'));
+    return doc.body.textContent.split('\n').map(clean).filter(Boolean).join('\n');
+  }
 
   /* ---------------- file ---------------- */
   async function onFile(file) {
@@ -152,12 +223,12 @@
   function syncStart() {
     const b = $('#cqStart'); if (!b) return;
     const pending = st.items.some((x) => x.status === 'pending');
-    const why = !pending ? 'لا توجد أرقام بانتظار الاستعلام.' : !sb ? 'تعذّر تحميل مكتبة قاعدة البيانات — أعد تحميل الصفحة.' : !st.user ? 'سجّل الدخول أولاً — النتائج تُحفظ في قاعدة البيانات باسم حسابك.' : st.staff === false ? 'حسابك غير مفعّل لهذه الصفحة — اطلب من المسؤول إضافته لقائمة الموظفين.' : !urlOk() ? 'أدخل رابط خدمة صحيحاً (https).' : !$('#cqAgree').checked ? 'فعّل الإقرار في «تنبيه حماية البيانات» أولاً.' : '';
+    const why = !pending ? 'لا توجد أرقام بانتظار الاستعلام.' : !sb ? 'تعذّر تحميل مكتبة قاعدة البيانات — أعد تحميل الصفحة.' : !st.user ? 'سجّل الدخول أولاً — النتائج تُحفظ في قاعدة البيانات باسم حسابك.' : st.staff === false ? 'حسابك غير مفعّل لهذه الصفحة — اطلب من المسؤول إضافته لقائمة الموظفين.' : !$('#cqAgree').checked ? 'فعّل الإقرار في «تنبيه حماية البيانات» أولاً.' : '';
     b.disabled = !!why || st.running;
     const h = $('#cqStartHint');
     h.hidden = st.running || !why;
     // say plainly why «بدء» is not available, with a shortcut to the box that fixes it
-    const goto = !st.user || st.staff === false ? ['#cqAuth', '#cqEmail', 'الذهاب لتسجيل الدخول'] : !urlOk() ? ['#cqUrl', '#cqUrl', 'الذهاب لرابط الخدمة'] : !$('#cqAgree').checked ? ['.cq-consent', '#cqAgree', 'الذهاب للإقرار'] : null;
+    const goto = !st.user || st.staff === false ? ['#cqAuth', '#cqEmail', 'الذهاب لتسجيل الدخول'] : !$('#cqAgree').checked ? ['.cq-consent', '#cqAgree', 'الذهاب للإقرار'] : null;
     h.replaceChildren(el('strong', {}, 'زر «بدء» غير متاح بعد'), el('span', {}, why),
       goto ? el('button', { class: 'btn small', type: 'button', onclick: () => { $(goto[0]).scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => $(goto[1]).focus(), 300); } }, goto[2]) : '');
   }
@@ -179,6 +250,7 @@
   function pause(msg) {
     st.running = false;
     if (st.idx >= 0 && st.items[st.idx] && st.items[st.idx].status === 'running') st.items[st.idx].status = 'pending';
+    clearWait();
     st.session = null; st.busy = false; st.seq++;
     showCaptcha(null);
     $('#cqPause').textContent = 'متابعة';
@@ -197,6 +269,7 @@
   }
 
   function finish() {
+    clearWait();
     st.running = false; st.session = null; st.idx = -1;
     showCaptcha(null);
     $('#cqNow').textContent = '';
@@ -208,68 +281,29 @@
     renderProgress(); renderResults(); syncStart();
   }
 
-  async function requestCaptcha() {
+  function requestCaptcha() {
     const item = st.items[st.idx];
     if (!item || !st.running) return;
     st.session = null; st.busy = true;
-    const my = ++st.seq;
+    ++st.seq;
     $('#cqPause').hidden = false; $('#cqSkip').hidden = false;
     $('#cqNowTitle').textContent = 'الرقم الحالي';
     $('#cqNow').replaceChildren(data(item.id), ...(item.name ? [' — ', data(item.name)] : []));
-    showCaptcha(null, 'جاري طلب صورة التحقق...');
-    try {
-      const r = await post('/start-query', { id_number: item.id });
-      if (my !== st.seq || !st.running) return;
-      const src = captchaSrc(r.captcha_b64);
-      if (!r.session_id || !src) throw new ServiceError('رد الخدمة لا يحتوي على جلسة أو صورة تحقق صالحة');
-      st.netErrors = 0;
-      st.session = { sid: String(r.session_id) };
-      showCaptcha(src);
-      setMsg('');
-    } catch (e) {
-      if (my !== st.seq || !st.running) return;
-      fail(item, e);
-    } finally { if (my === st.seq) st.busy = false; }
+    showCaptcha(null, 'جاري طلب صورة التحقق من الإضافة...');
+    waitFor('captcha', item);
+    toExt({ type: MSG.start, idNumber: item.id });
   }
 
-  async function submitAnswer(ev) {
+  function submitAnswer(ev) {
     ev.preventDefault();
     const item = st.items[st.idx];
     const text = $('#cqAnswer').value.trim();
     if (!item || !st.session || st.busy || !text) { if (!text) $('#cqAnswer').focus(); return; }
-    st.busy = true;
-    const my = st.seq;
+    st.busy = true; st.session = null;
     $('#cqSend').disabled = true; $('#cqAnswer').disabled = true;
     setMsg('جاري إرسال الحل...');
-    try {
-      const r = await post('/finish-query', { session_id: st.session.sid, captcha_text: text });
-      if (my !== st.seq) return;
-      if (!('result' in r)) throw new ServiceError('رد الخدمة لا يحتوي على نتيجة');
-      st.netErrors = 0;
-      Object.assign(item, { status: 'success', result: resultText(r.result), error: '', at: new Date().toISOString() });
-      st.exported = false;
-      setMsg('تم الاستعلام — الرقم التالي...');
-      st.session = null;
-      showLast(item);
-      saveItem(item);
-      next();
-    } catch (e) {
-      if (my !== st.seq) return;
-      // Wrong CAPTCHA: the reply carries a new image — show it and ask again for the SAME number (not an error).
-      const fresh = e.body && captchaSrc(e.body.captcha_b64);
-      if (fresh) {
-        if (e.body.session_id) st.session = { sid: String(e.body.session_id) };
-        item.tries = (item.tries || 1) + 1;
-        st.busy = false;
-        showCaptcha(fresh);
-        setMsg(`${e.message} — أدخل الرمز الظاهر في الصورة الجديدة (المحاولة ${fmtN(item.tries)}).`, true);
-        return;
-      }
-      fail(item, e);
-    } finally {
-      if (my === st.seq) st.busy = false;
-      $('#cqSend').disabled = false; $('#cqAnswer').disabled = false;
-    }
+    waitFor('result', item);
+    toExt({ type: MSG.submit, text });
   }
 
   function fail(item, e) {
@@ -289,6 +323,7 @@
     const item = st.items[st.idx];
     if (!item || !st.running) return;
     Object.assign(item, { status: 'skipped', error: 'تخطاه المستخدم', at: new Date().toISOString() });
+    clearWait();
     st.session = null; st.busy = false; st.exported = false; st.seq++;
     setMsg('');
     next();
@@ -298,6 +333,7 @@
     const img = $('#cqImg'), wrap = $('#cqImgWrap');
     $('#cqAnswer').value = '';
     $('#cqCaptchaBox').hidden = !st.running;
+    $('#cqSend').disabled = false; $('#cqAnswer').disabled = false;
     if (src) {
       img.src = src; img.hidden = false; wrap.dataset.wait = '';
       $('#cqForm').hidden = false;
@@ -492,10 +528,7 @@
   }
 
   /* ---------------- wiring ---------------- */
-  let saved = '';
-  try { saved = localStorage.getItem(URL_KEY) || ''; } catch (e) { /* private mode */ }
-  $('#cqUrl').value = saved || DEFAULT_URL;
-  $('#cqUrl').addEventListener('input', () => { try { localStorage.setItem(URL_KEY, $('#cqUrl').value.trim()); } catch (e) { /* ignore */ } syncStart(); });
+  try { localStorage.removeItem('nsp-cq-url'); } catch (e) { /* the old service URL is no longer used */ }
   $('#cqAgree').addEventListener('change', syncStart);
   $('#cqFile').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) onFile(f); e.target.value = ''; });
   const drop = $('#cqDrop');

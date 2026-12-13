@@ -459,3 +459,8 @@ table.dt.cq-dt tr.cq-now td { background: var(--brand-50); }
 .cq-hint { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
 .cq-hint[hidden] { display: none; }
 .cq-hint span { flex: 1; min-width: 200px; }
+
+.cq-ext-banner { margin-bottom: 18px; }
+.cq-ext-banner strong { color: var(--warn); font-size: 15px; }
+.cq-ext-row { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; font-size: 13.5px; font-weight: 600; }
+.cq-ext-note { margin: 0 0 14px; font-size: 12.5px; }
