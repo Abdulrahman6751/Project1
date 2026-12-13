@@ -507,6 +507,9 @@ table.dt.cq-dt .cq-selcol { width: 28px; min-width: 28px; padding-inline: 6px; }
 .btn.cq-del, .btn.cq-delbtn { color: var(--bad); border-color: var(--bad-bg); }
 .btn.cq-del:hover, .btn.cq-delbtn:hover { background: var(--bad-bg); }
 .pill.cq-sv-deleted { background: var(--line-2); color: var(--ink-3); }
+.pill.cq-sv-prev { background: var(--brand-50); color: var(--brand-600); }
+.btn.cq-pick { white-space: nowrap; }
+.cq-prevline:empty { display: none; }
 /* history soft delete + staff admin */
 .cq-histbulk { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 table.dt.cq-dt td.cq-acts { white-space: nowrap; }
@@ -2121,6 +2124,14 @@ window.I18N_EN = {
     'لا يمكن الاستعلام آلياً': 'Cannot be checked automatically',
     'اضغط لنسخ الرقم': 'Click to copy the number',
     'نسخ': 'Copy',
+    'استُعلم سابقاً': 'Queried earlier',
+    'استعلم الآن': 'Query now',
+    'اجعله التالي': 'Make it next',
+    'التالي': 'Next',
+    'استعلام من جديد': 'Query again',
+    'الاستعلام عن هذا الشخص قبل غيره': 'Query this person before the others',
+    'جاري التحقق من الأرقام المستعلم عنها سابقاً...': 'Checking which numbers were already queried...',
+    'كل أرقام الملف استُعلم عنها سابقاً — نتائجها في جدول النتائج.': 'Every number in the file was already queried — the results are in the results table.',
     'لوحة الإدارة': 'Admin panel',
     'الإدارة': 'Administration',
     'للمسؤول فقط: أرقام عامة، إعدادات صفحة الاستعلام لكل الموظفين، وإدارة حسابات الموظفين.': 'Admin only: overall figures, lookup-page settings for all staff, and staff accounts.',
@@ -4951,7 +4962,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const data = (v) => keep(el('bdi', {}, v));
 
   const STATUS = { pending: 'بالانتظار', running: 'جارٍ الاستعلام', success: 'تم', failed: 'خطأ', skipped: 'تم التخطي', invalid: 'رقم غير صالح' };
-  const SAVE = { saving: 'جارٍ الحفظ', saved: 'محفوظ', unsaved: 'لم يُحفظ', deleted: 'حُذف من السجل' };
+  const SAVE = { saving: 'جارٍ الحفظ', saved: 'محفوظ', unsaved: 'لم يُحفظ', deleted: 'حُذف من السجل', prev: 'استُعلم سابقاً' };
+  // a number with a saved successful result from the last PREV_DAYS days counts as done when a file is uploaded again
+  const PREV_DAYS = 30;
   const st = {
     fileName: '', items: [], idx: -1, running: false, busy: false,
     session: null,          // set while a CAPTCHA is on screen and waiting for the employee's answer
@@ -5218,9 +5231,11 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         status.className = 'status err';
         status.textContent = noId.length ? 'لم يُعثر على عمود «رقم الهوية» في الملف.' : 'لا توجد أرقام هوية أو إقامة صالحة في الملف.';
       }
+      st.R = R; st.prevChecked = false; st.prevChecking = false; st.next = null;
       renderPreview(R);
       $('#cqRun').hidden = true;
       renderResults();
+      markPrevious();
     } catch (e) {
       status.className = 'status err';
       status.textContent = 'تعذّرت قراءة الملف: ' + (e.message || e);
@@ -5241,17 +5256,87 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
             valid.some((x) => x.odd) ? ` (منها ${fmtN(valid.filter((x) => x.odd).length)} بصيغة غير معتادة، مثل رقم الحدود)` : '',
             invalid ? ` · ${fmtN(invalid)} لا يُستعلم عنه (خانة فارغة أو فيها حروف)` : '',
             R.counts.duplicateRows ? ` · ${fmtN(R.counts.duplicateRows)} صفاً مكرراً دُمج` : ''),
+          el('p', { class: 'muted cq-prevline', id: 'cqPrevLine' }),
           cols.length ? el('p', { class: 'chi-natline' }, 'أعمدة الرقم المقروءة: ', cols.map((c, i) => [i ? '، ' : '', keep(el('b', {}, el('bdi', {}, c)))])) : ''),
         el('div', { class: 'chi-roster-act' },
           el('button', { class: 'btn', type: 'button', id: 'cqCancel', onclick: cancelFile }, el('span', {}, 'إلغاء الملف')),
           el('button', { class: 'btn primary', type: 'button', id: 'cqStart', onclick: start }, el('span', {}, 'بدء')))),
       el('div', { class: 'warn cq-hint', id: 'cqStartHint', role: 'status', hidden: true }),
       el('div', { class: 'tscroll cq-prevscroll' }, el('table', { class: 'dt' },
-        el('thead', {}, el('tr', {}, ['#', 'الاسم', 'رقم الهوية / الإقامة', 'الصفوف', 'الحالة'].map((h) => el('th', {}, h)))),
-        el('tbody', {}, st.items.map((x, i) => el('tr', {},
-          el('td', { class: 'num' }, i + 1), el('td', {}, data(x.name || '—')), el('td', { class: 'num' }, data(x.id || '—')),
-          el('td', { class: 'num' }, fmtN(x.rows)), el('td', {}, x.status === 'invalid' ? el('span', { class: 'pill cq-s-invalid' }, STATUS.invalid) : x.odd ? 'سيُستعلم عنه (رقم بصيغة غير معتادة)' : 'سيُستعلم عنه')))))));
+        el('thead', {}, el('tr', {}, ['#', 'الاسم', 'رقم الهوية / الإقامة', 'الصفوف', 'الحالة', ''].map((h) => el('th', {}, h)))),
+        el('tbody', { id: 'cqPrevBody' }))));
+    syncPreview();
     syncStart();
+  }
+  /** Preview rows follow the run: state of each number and a «استعلم الآن» button to take anyone out of order. */
+  function syncPreview() {
+    const body = $('#cqPrevBody'); if (!body) return;
+    const ps = $('#cqPrevLine');
+    const prevN = st.items.filter((x) => x.prev).length;
+    if (ps) ps.textContent = !st.user ? '' : !st.prevChecked ? 'جاري التحقق من الأرقام المستعلم عنها سابقاً...'
+      : prevN ? `${fmtN(prevN)} رقماً استُعلم عنه سابقاً (آخر ${fmtN(PREV_DAYS)} يوماً) — لن يُعاد، ونتيجته في جدول النتائج.` : '';
+    const state = (x) => x.status === 'invalid' ? el('span', { class: 'pill cq-s-invalid' }, STATUS.invalid)
+      : x.prev ? el('span', { class: 'pill cq-sv-prev' }, SAVE.prev, x.at ? [' ', data(fmtShort(x.at))] : '')
+      : x.status === 'pending' ? (x.odd ? 'سيُستعلم عنه (رقم بصيغة غير معتادة)' : 'سيُستعلم عنه')
+      : el('span', { class: 'pill cq-s-' + x.status }, STATUS[x.status]);
+    body.replaceChildren(...st.items.map((x, i) => el('tr', { class: i === st.idx && st.running ? 'cq-now' : undefined },
+      el('td', { class: 'num' }, i + 1), el('td', {}, data(x.name || '—')), el('td', { class: 'num' }, data(x.id || '—')),
+      el('td', { class: 'num' }, fmtN(x.rows)), el('td', {}, state(x)), el('td', { class: 'cq-acts' }, nowBtn(x)))));
+  }
+  /** The per-row button: «استعلم الآن» (idle) / «التالي» (during a run) for a waiting number; «استعلام من جديد» for an earlier result. */
+  function nowBtn(x) {
+    if (x.status === 'pending') {
+      if (st.next === x) return el('span', { class: 'pill cq-s-running' }, 'التالي');
+      return el('button', { class: 'btn small cq-pick', type: 'button', title: 'الاستعلام عن هذا الشخص قبل غيره', onclick: () => queryNow(x) }, st.running ? 'اجعله التالي' : 'استعلم الآن');
+    }
+    if (x.prev) return el('button', { class: 'btn small cq-again', type: 'button', onclick: () => queryNow(x) }, 'استعلام من جديد');
+    return '';
+  }
+  /** Take one number out of order: now if nothing is running, otherwise right after the current one. */
+  function queryNow(x) {
+    if (!x || x.status === 'invalid' || x.status === 'running') return;
+    if (x.prev) {
+      if (!confirm(`الرقم ${x.id} استُعلم عنه سابقاً${x.at ? ' (' + fmtDT(x.at) + ')' : ''}. الاستعلام عنه من جديد؟`)) return;
+      Object.assign(x, { status: 'pending', prev: false, result: '', error: '', save: undefined, saveErr: '', tries: 0, at: '' });
+      st.exported = false;
+    }
+    if (x.status !== 'pending') return;
+    st.next = x;
+    if (st.running) { setMsg(`${x.id} هو التالي بعد الرقم الحالي.`); renderResults(); return; }
+    $('#cqPause').hidden = false; $('#cqSkip').hidden = false;
+    $('#cqPause').textContent = 'إيقاف مؤقت';
+    start();
+    if (!st.running) { st.next = null; renderResults(); if ($('#cqStartHint')) $('#cqStartHint').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  }
+  /** Numbers of this file that already have a saved successful result (any employee, last PREV_DAYS days)
+   *  are marked «استُعلم سابقاً» with that result, so a run that was stopped (or a page that was closed)
+   *  carries on with the rest when the file is uploaded again. */
+  async function markPrevious() {
+    if (!sb || !st.user || st.staff === false || st.running || st.prevChecked || !st.items.length) { syncPreview(); return; }
+    const items = st.items, want = [...new Set(items.filter((x) => x.status === 'pending').map((x) => x.id))];
+    st.prevChecking = true; syncStart(); syncPreview();
+    const since = new Date(Date.now() - PREV_DAYS * 864e5).toISOString(), found = new Map();
+    try {
+      for (let i = 0; i < want.length; i += 100) {
+        const { data: rows, error } = await sb.from(TABLE).select('id_number,result,created_at').in('id_number', want.slice(i, i + 100))
+          .eq('status', 'success').gte('created_at', since).order('created_at', { ascending: false });
+        if (error) throw error;
+        for (const r of rows || []) if (!found.has(r.id_number)) found.set(r.id_number, r);
+      }
+      if (st.items !== items) return; // another file was uploaded meanwhile
+      for (const x of items) {
+        const r = found.get(x.id);
+        if (r && x.status === 'pending') Object.assign(x, { status: 'success', prev: true, result: r.result || '', error: '', at: r.created_at, save: 'prev' });
+      }
+      st.prevChecked = true;
+    } catch (e) {
+      if (st.items !== items) return;
+      st.prevChecked = true;
+      $('#cqStatus').className = 'status err';
+      $('#cqStatus').textContent = 'تعذّر التحقق من الأرقام المستعلم عنها سابقاً (' + dbErr(e) + ') — سيُستعلم عن الكل.';
+    } finally {
+      if (st.items === items) { st.prevChecking = false; syncPreview(); renderResults(); syncStart(); }
+    }
   }
 
   /** Drop the uploaded file and everything read from it (results already saved stay in the database). */
@@ -5259,7 +5344,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (st.running && !confirm('الاستعلام جارٍ الآن. إيقافه وإلغاء الملف؟')) return;
     if (st.items.some((x) => x.save === 'unsaved' || x.save === 'saving') && !confirm('توجد نتائج لم تُحفظ في قاعدة البيانات بعد وستُمسح من الصفحة. متابعة؟')) return;
     clearWait();
-    Object.assign(st, { running: false, busy: false, session: null, items: [], idx: -1, fileName: '', last: null, netErrors: 0, exported: true, filter: 'all' });
+    Object.assign(st, { running: false, busy: false, session: null, items: [], idx: -1, fileName: '', last: null, netErrors: 0, exported: true, filter: 'all', next: null, R: null, prevChecking: false, prevChecked: false });
     st.seq++;
     ['#cqPreview', '#cqRun', '#cqResults', '#cqLast'].forEach((s) => { $(s).hidden = true; });
     $('#cqPreview').replaceChildren();
@@ -5271,7 +5356,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   /** Why a run cannot start now ('' when it can). */
   function startBlocker() {
     const pending = st.items.some((x) => x.status === 'pending');
-    return !pending ? 'لا توجد أرقام بانتظار الاستعلام.' : !sb ? 'تعذّر تحميل مكتبة قاعدة البيانات — أعد تحميل الصفحة.' : !st.user ? 'سجّل الدخول أولاً — النتائج تُحفظ في قاعدة البيانات باسم حسابك.' : st.staff === false ? 'حسابك غير مفعّل لهذه الصفحة — اطلب من المسؤول إضافته لقائمة الموظفين.' : '';
+    return st.prevChecking ? 'جاري التحقق من الأرقام المستعلم عنها سابقاً...'
+      : !pending ? (st.items.some((x) => x.prev) ? 'كل أرقام الملف استُعلم عنها سابقاً — نتائجها في جدول النتائج.' : 'لا توجد أرقام بانتظار الاستعلام.') : !sb ? 'تعذّر تحميل مكتبة قاعدة البيانات — أعد تحميل الصفحة.' : !st.user ? 'سجّل الدخول أولاً — النتائج تُحفظ في قاعدة البيانات باسم حسابك.' : st.staff === false ? 'حسابك غير مفعّل لهذه الصفحة — اطلب من المسؤول إضافته لقائمة الموظفين.' : '';
   }
   function syncStart() {
     const b = $('#cqStart'); if (!b) return;
@@ -5314,7 +5400,10 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 
   function next() {
     if (!st.running) return;
-    const i = st.items.findIndex((x) => x.status === 'pending');
+    // a number chosen with «استعلم الآن» / «اجعله التالي» goes first, then the file order
+    let i = st.next && st.next.status === 'pending' ? st.items.indexOf(st.next) : -1;
+    st.next = null;
+    if (i < 0) i = st.items.findIndex((x) => x.status === 'pending');
     if (i < 0) return finish();
     st.idx = i;
     st.items[i].status = 'running';
@@ -5457,11 +5546,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         el('td', {}, m.kind === 'pending' || x.status === 'skipped' || x.status === 'invalid' ? el('span', { class: 'pill cq-s-' + x.status }, STATUS[x.status]) : insPill(m.kind)),
         cols.map((k) => el('td', { class: 'cq-fv' }, data(fieldOf(m, k)))),
         el('td', { class: 'cq-res' }, m.note ? el('span', { class: m.kind === 'error' ? 'cq-err' : undefined }, data(m.note)) : '',
-          (x.status === 'failed' || x.status === 'skipped') ? el('button', { class: 'btn small cq-again', type: 'button', onclick: () => requery(x) }, 'إعادة استعلام') : ''),
+          (x.status === 'failed' || x.status === 'skipped') ? el('button', { class: 'btn small cq-again', type: 'button', onclick: () => requery(x) }, 'إعادة استعلام') : nowBtn(x)),
         el('td', { class: 'cq-when' }, x.at ? el('span', { class: 'num', title: fmtDT(x.at) }, data(fmtShort(x.at))) : '',
           x.save ? el('span', { class: 'pill cq-sv-' + x.save, title: x.saveErr || undefined }, SAVE[x.save]) : '')))))));
     $('#cqResave').hidden = !st.items.some((x) => x.save === 'unsaved');
     renderLastSave();
+    syncPreview();
   }
 
   /* ---------------- database ---------------- */
@@ -5762,7 +5852,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     $('#cqWhoEmail').textContent = st.user ? shownName(st.user.email) : '';
     if (!st.user && st.running) pause('انتهت جلسة الدخول — سجّل الدخول ثم اضغط «متابعة».');
     syncStart();
-    if (changed) { st.staff = null; st.admin = false; st.hist.rows = []; st.hist.sel.clear(); $('#cqAdminBadge').hidden = true; renderStaff(); renderAdmin(); checkStaff().then(() => loadHist()); } else renderHist();
+    if (changed) { st.staff = null; st.admin = false; st.hist.rows = []; st.hist.sel.clear(); $('#cqAdminBadge').hidden = true; renderStaff(); renderAdmin(); checkStaff().then(() => { loadHist(); markPrevious(); }); } else renderHist();
   }
   /** Is this account on the staff list (public.is_staff)? Without it the database returns nothing and refuses saves. */
   async function checkStaff() {
@@ -5804,7 +5894,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   /** «إعادة استعلام» on one row that ended in an error: it goes back in the queue (next in line if a run is going). */
   function requery(x) {
     if (x.status !== 'failed' && x.status !== 'skipped') return;
-    Object.assign(x, { status: 'pending', error: '', save: undefined, saveErr: '', tries: 0, at: '' });
+    Object.assign(x, { prev: false, status: 'pending', error: '', save: undefined, saveErr: '', tries: 0, at: '' });
     st.exported = false;
     renderProgress(); renderResults(); syncStart();
     if (st.running) { setMsg(`أُضيف ${x.id} لإعادة الاستعلام.`); return; }
@@ -5818,7 +5908,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     let x = st.items.find((i) => i.id === id);
     if (x && (x.status === 'pending' || x.status === 'running')) return setMsg(`الرقم ${id} بانتظار الاستعلام بالفعل.`);
     if (!x) { x = { id, name: '', rows: 0, status: 'failed', result: '', error: '', at: '' }; st.items.push(x); }
-    else if (x.status === 'success') x.status = 'failed';
+    else if (x.status === 'success') Object.assign(x, { status: 'failed', prev: false });
     if (!st.fileName) st.fileName = 'إعادة استعلام من السجل';
     $('#cqResults').scrollIntoView({ behavior: 'smooth', block: 'start' });
     requery(x);

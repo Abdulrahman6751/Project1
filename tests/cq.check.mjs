@@ -133,7 +133,10 @@ await ctx.route(SB + '/**', async (route) => {
     }
     let rows = dbRows.filter((r) => isAdmin || !r.hidden_at); // RLS: hidden records only for the admin
     const like = url.searchParams.get('id_number');
-    if (like) { const needle = like.replace(/^ilike\./, '').replace(/[%*]/g, ''); rows = rows.filter((r) => r.id_number.includes(needle)); }
+    if (like && like.startsWith('ilike.')) { const needle = like.replace(/^ilike\./, '').replace(/[%*]/g, ''); rows = rows.filter((r) => r.id_number.includes(needle)); }
+    if (like && like.startsWith('in.')) { const set = like.slice(4, -1).split(',').map((x) => x.replace(/"/g, '')); rows = rows.filter((r) => set.includes(r.id_number)); }
+    const stq = url.searchParams.get('status'); if (stq) rows = rows.filter((r) => r.status === stq.replace(/^eq\./, ''));
+    const since = url.searchParams.get('created_at'); if (since) rows = rows.filter((r) => r.created_at >= since.replace(/^gte\./, ''));
     return route.fulfill({ status: 200, headers, body: JSON.stringify(rows) });
   }
   return route.fulfill({ status: 404, headers, body: '{}' });
@@ -392,6 +395,30 @@ check(await page.isVisible('#cqCancel'), '«إلغاء الملف» is offered')
 await page.click('#cqCancel');
 check(await page.isHidden('#cqPreview') && await page.isHidden('#cqResults') && await page.isHidden('#cqRun') && (await page.textContent('#cqStatus')).includes('أُلغي الملف'), 'cancelling the file clears the preview and results');
 
+// uploading the file again: numbers with a saved result are not queried again; any person can be taken out of order
+const forget = () => { for (let i = dbRows.length - 1; i >= 0; i--) if (ids.includes(dbRows[i].id_number)) dbRows.splice(i, 1); };
+forget();
+dbRows.unshift({ id: 'row-prev', id_number: ids[0], status: 'success', result: ['الجنس', 'Male / ذكر', 'رقم المشترك', 'PREV-0001'].join('\n'), error: null, created_at: new Date().toISOString(), created_by: 'someone-else' });
+await page.evaluate(() => { window.__ext.mode = 'ok'; window.__ext.delay = 20; });
+const startsAt = (await ext()).start.length;
+await page.setInputFiles('#cqFile', xlsxPath);
+await page.waitForFunction(() => (document.querySelector('#cqPrevLine') || {}).textContent?.includes('استُعلم عنه سابقاً'));
+check((await page.textContent('#cqPrevLine')).startsWith('1 ') && (await page.$$eval('#cqPreview .cq-sv-prev', (e) => e.length)) === 1, 'a number already queried (by anyone) is marked «استُعلم سابقاً» in the preview');
+check((await page.textContent('#cqTable')).includes('PREV-0001') && (await page.$$eval('#cqTable .cq-sv-prev', (e) => e.length)) === 1, 'its saved result shows in the results table');
+check((await page.$$eval('#cqPreview .cq-pick', (b) => b.length)) === 3, '«استعلم الآن» on every number still waiting');
+check(await clickIn('#cqPreview', 'C', '.cq-pick'), 'choose one person out of order (3rd in the file)');
+await page.waitForSelector('#cqImg:not([hidden])');
+check((await ext()).start[startsAt] === ids[2], '«استعلم الآن» starts with that person, not the first in the file');
+check(await clickIn('#cqTable', ids[3], '.cq-pick'), 'during a run another person can be made next');
+check((await page.textContent('#cqRunMsg')).includes('التالي'), 'the page says who is next');
+await page.fill('#cqAnswer', 'ok123'); await page.press('#cqAnswer', 'Enter');
+await page.waitForFunction((n) => window.__ext.seen.start.length >= n + 3, startsAt);
+const order = (await ext()).start.slice(startsAt, startsAt + 3);
+check(order[1] === ids[3] && order[2] === ids[1] && !order.includes(ids[0]), 'then the chosen one, then the file order; the number queried earlier is skipped');
+await page.click('#cqPause').catch(() => {});
+await page.click('#cqCancel').catch(() => {});
+forget();
+
 // manual flow: loading text while the image is requested; the input comes with the image, current ID and numbers left
 await page.evaluate(() => { window.__ext.mode = 'ok'; window.__ext.delay = 600; });
 check(!(await page.$('.cq-bg-banner')) && !(await page.textContent('#v-cq')).includes('المساعد الآلي'), 'no automatic-processing banner or wording');
@@ -421,6 +448,7 @@ await page.click('#cqCancel').catch(() => {});
 await cancelNow;
 
 // extension stops answering → pauses after 3 timeouts instead of failing everything
+forget();
 await page.evaluate(() => { window.__ext.mode = 'silent'; });
 await page.setInputFiles('#cqFile', xlsxPath);
 await page.waitForSelector('#cqPreview #cqStart:not([disabled])');
@@ -450,6 +478,7 @@ await p2.setInputFiles('#cqFile', out + '/big.xlsx');
 await p2.waitForSelector('#cqPreview:not([hidden]) #cqStart');
 check((await p2.$$eval('#cqPreview tbody tr', (r) => r.length)) === 120 && !(await p2.textContent('#cqPreview')).includes('تُعرض أول') && (await p2.textContent('#cqPreview')).includes('3000000219'), 'a 120-row file: the preview lists all 120 rows');
 await p2.click('#cqCancel');
+forget();
 await p2.setInputFiles('#cqFile', xlsxPath);
 await p2.waitForSelector('#cqPreview #cqStart:not([disabled])', { timeout: 10000 });
 await p2.click('#cqStart');
@@ -476,6 +505,7 @@ await p3.addInitScript(FAKE_EXT, { png: PNG, png2: PNG2, rejectId: ids[3], htmlI
 await p3.goto('file://' + new URL('../dist/index.html', import.meta.url).pathname);
 await p3.evaluate(() => { window.__ext.mode = 'hang'; });
 await p3.click('#nav [data-view="cq"]');
+forget();
 await p3.setInputFiles('#cqFile', xlsxPath);
 await p3.waitForSelector('#cqPreview #cqStart:not([disabled])', { timeout: 10000 });
 await p3.click('#cqStart');

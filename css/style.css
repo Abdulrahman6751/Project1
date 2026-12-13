@@ -497,6 +497,9 @@ table.dt.cq-dt .cq-selcol { width: 28px; min-width: 28px; padding-inline: 6px; }
 .btn.cq-del, .btn.cq-delbtn { color: var(--bad); border-color: var(--bad-bg); }
 .btn.cq-del:hover, .btn.cq-delbtn:hover { background: var(--bad-bg); }
 .pill.cq-sv-deleted { background: var(--line-2); color: var(--ink-3); }
+.pill.cq-sv-prev { background: var(--brand-50); color: var(--brand-600); }
+.btn.cq-pick { white-space: nowrap; }
+.cq-prevline:empty { display: none; }
 /* history soft delete + staff admin */
 .cq-histbulk { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 table.dt.cq-dt td.cq-acts { white-space: nowrap; }
