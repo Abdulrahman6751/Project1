@@ -493,6 +493,13 @@ table.dt.cq-dt td.cq-when .pill { margin-top: 4px; }
 .cq-last-body.cq-fields > div { display: flex; flex-direction: column; gap: 2px; }
 .cq-last-body.cq-fields .muted { font-size: 12px; }
 table.dt.cq-dt td.num, table.dt.cq-dt .pill { white-space: nowrap; word-break: normal; }
+/* loading state while the extension works on a number */
+.cq-bg-banner { margin-bottom: 10px; }
+.cq-img.cq-loading { display: flex; gap: 10px; justify-content: center; align-items: center; }
+.cq-img.cq-loading::before { content: ''; width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--brand-600, #2E6CC9); animation: cq-spin .8s linear infinite; flex: none; }
+.cq-img.cq-loading::after { font-size: 14px !important; color: var(--ink-2) !important; }
+@keyframes cq-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cq-img.cq-loading::before { animation-duration: 2.4s; } }
 
 </style>
 <script>try { var t = localStorage.getItem('nsp-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
@@ -684,8 +691,9 @@ table.dt.cq-dt td.num, table.dt.cq-dt .pill { white-space: nowrap; word-break: n
       <section class="view" id="v-cq">
         <div class="page-h">
           <h1>التحقق من التأمين الصحي (كابتشا)</h1>
-          <p>ارفع ملف Excel فيه أرقام الهوية / الإقامة، ثم اضغط «بدء». لكل رقم تظهر صورة التحقق، فتكتب الحل وتضغط «إرسال»، فتُحفظ النتيجة وينتقل الاستعلام إلى الرقم التالي تلقائياً.</p>
+          <p>ارفع ملف Excel فيه أرقام الهوية / الإقامة، ثم اضغط «بدء». تعالج إضافة CHI Helper كل رقم وترجع النتيجة، فتُحفظ وينتقل الاستعلام إلى الرقم التالي تلقائياً.</p>
         </div>
+        <div class="warn cq-bg-banner" role="note"><strong>⚠️ يرجى عدم إغلاق المتصفح أو التنقل لصفحة أخرى، النظام يقوم بالمعالجة في الخلفية.</strong></div>
         <div class="warn cq-ext-banner" role="note"><strong>⚠️ يجب تثبيت إضافة CHI Helper على متصفح Chrome لكي تعمل هذه الصفحة.</strong></div>
         <div class="upload-grid">
           <section class="card upload">
@@ -2043,6 +2051,10 @@ window.I18N_EN = {
     'لا يمكن الاستعلام آلياً': 'Cannot be checked automatically',
     'اضغط لنسخ الرقم': 'Click to copy the number',
     'نسخ': 'Copy',
+    'جاري معالجة الطلب بواسطة المساعد الآلي...': 'The assistant is processing the request...',
+    'جاري جلب النتيجة النهائية من الموقع...': 'Fetching the final result from the site...',
+    '⚠️ يرجى عدم إغلاق المتصفح أو التنقل لصفحة أخرى، النظام يقوم بالمعالجة في الخلفية.': '⚠️ Please do not close the browser or leave this page; the system is processing in the background.',
+    'ارفع ملف Excel فيه أرقام الهوية / الإقامة، ثم اضغط «بدء». تعالج إضافة CHI Helper كل رقم وترجع النتيجة، فتُحفظ وينتقل الاستعلام إلى الرقم التالي تلقائياً.': 'Upload an Excel file of ID / iqama numbers, then press «Start». The CHI Helper extension processes each number and returns the result, which is saved before moving on to the next number automatically.',
     'التحقق من التأمين الصحي (كابتشا)': 'Health insurance check (CAPTCHA)',
     'إلغاء الملف': 'Cancel file',
     'مؤمَّن': 'Insured',
@@ -4770,7 +4782,10 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
    show the image to the employee, pass on the text they type, keep the result, and move on to the next
    number. The employee solves every CAPTCHA; nothing here solves one.
    Messages:  page → extension  START_QUERY_FROM_UI {idNumber} · SUBMIT_CAPTCHA_FROM_UI {text}
-              extension → page  CAPTCHA_READY_TO_UI {image} · RESULT_READY_TO_UI {result | error}
+              extension → page  EXTENSION_PROCESSING_TO_UI · RESULT_READY_TO_UI {result | error}
+                                CAPTCHA_READY_TO_UI {b64} (only if the extension asks the employee for a code)
+   After START the page shows a loading state (no image, no input) until the result arrives; it then saves it
+   and moves to the next number. If a CAPTCHA_READY_TO_UI does come, the image is shown for the employee to type.
    A new CAPTCHA_READY_TO_UI after an answer means a wrong code: the same number is asked again (not an error).
    Only messages from this window itself are accepted (the extension's content script posts here).
    Every final result (success or error) is saved at once to Supabase (table insurance_results, signed-in
@@ -4781,7 +4796,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const $ = (s, r = document) => r.querySelector(s);
   if (!$('#v-cq') || !C || !E) return;
 
-  const MSG = { start: 'START_QUERY_FROM_UI', submit: 'SUBMIT_CAPTCHA_FROM_UI', captcha: 'CAPTCHA_READY_TO_UI', result: 'RESULT_READY_TO_UI' };
+  const MSG = { start: 'START_QUERY_FROM_UI', submit: 'SUBMIT_CAPTCHA_FROM_UI', captcha: 'CAPTCHA_READY_TO_UI', processing: 'EXTENSION_PROCESSING_TO_UI', result: 'RESULT_READY_TO_UI' };
+  const LOADING = 'جاري معالجة الطلب بواسطة المساعد الآلي...', FETCHING = 'جاري جلب النتيجة النهائية من الموقع...';
   // waiting limits (a test may lower them through window.CQ_EXT_TIMEOUTS)
   const T = Object.assign({ captcha: 30000, result: 90000 }, window.CQ_EXT_TIMEOUTS || {});
   const STOP_AFTER_NET_ERRORS = 3; // the extension stopped answering: pause instead of failing every remaining number
@@ -4837,13 +4853,20 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   function waitFor(kind, item) {
     clearWait();
     const my = st.seq;
-    st.wait = { kind, item, my, timer: setTimeout(() => onTimeout(kind, item, my), T[kind]) };
+    st.wait = { kind, item, my, timer: setTimeout(() => onTimeout(kind, item, my), T[kind] || T.result) };
   }
   function onTimeout(kind, item, my) {
     if (!st.wait || st.wait.my !== my || st.wait.item !== item || !st.running) return;
     st.wait = null;
     if (!st.extSeen) return pause('لم ترد إضافة CHI Helper — تأكد أنها مثبتة ومفعّلة في Chrome وأن هذه الصفحة مفتوحة في Chrome، ثم اضغط «متابعة».');
     fail(item, new ChannelError(kind === 'captcha' ? 'لم تصل صورة التحقق من الإضافة في الوقت المحدد' : 'لم تصل النتيجة من الإضافة في الوقت المحدد', true));
+  }
+  /** EXTENSION_PROCESSING_TO_UI: the extension is fetching the final result — say so and give it the full result time. */
+  function onProcessing(d) {
+    const w = st.wait, item = st.items[st.idx];
+    if (!st.running || !w || !item || w.item !== item || !sameNumber(d, item)) return;
+    waitFor('result', item);
+    if (!st.session) { showCaptcha(null, FETCHING); setMsg(''); }
   }
   function setExtSeen() {
     if (st.extSeen) return;
@@ -4902,6 +4925,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const d = ev.data;
     if (!d || typeof d !== 'object' || typeof d.type !== 'string') return;
     if (d.type === MSG.captcha) { setExtSeen(); onCaptcha(d); }
+    else if (d.type === MSG.processing) { setExtSeen(); onProcessing(d); }
     else if (d.type === MSG.result) { setExtSeen(); onResult(d); }
   });
 
@@ -4973,6 +4997,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   /** One table row model for both tables: { id, name, kind, fields, note, ... } */
   function rowModel(status, result, error) {
     if (status === 'success') { const p = parseResult(result); return { kind: p.kind, fields: p.fields, note: p.note }; }
+    if (status === 'failed' && NO_INS.test(String(error || ''))) return { kind: 'none', fields: [], note: error };
     if (status === 'failed' || status === 'skipped' || status === 'invalid') return { kind: 'error', fields: [], note: error || result || '' };
     return { kind: 'pending', fields: [], note: '' };
   }
@@ -5140,8 +5165,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     $('#cqPause').hidden = false; $('#cqSkip').hidden = false;
     $('#cqNowTitle').textContent = 'الرقم الحالي';
     $('#cqNow').replaceChildren(data(item.id), ...(item.name ? [' — ', data(item.name)] : []));
-    showCaptcha(null, 'جاري طلب صورة التحقق من الإضافة...');
-    waitFor('captcha', item);
+    showCaptcha(null, LOADING);
+    waitFor('auto', item); // the extension answers with the result (or, if it needs the employee, a CAPTCHA image)
     toExt({ type: MSG.start, idNumber: item.id });
   }
 
@@ -5186,11 +5211,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     $('#cqCaptchaBox').hidden = !st.running;
     $('#cqSend').disabled = false; $('#cqAnswer').disabled = false;
     if (src) {
-      img.src = src; img.hidden = false; wrap.dataset.wait = '';
+      img.src = src; img.hidden = false; wrap.dataset.wait = ''; wrap.classList.remove('cq-loading');
       $('#cqForm').hidden = false;
       setTimeout(() => $('#cqAnswer').focus(), 0);
     } else {
       img.removeAttribute('src'); img.hidden = true; wrap.dataset.wait = waitText || '';
+      wrap.classList.toggle('cq-loading', !!waitText);
       $('#cqForm').hidden = true;
     }
   }

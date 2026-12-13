@@ -41,6 +41,12 @@ const FAKE_EXT = ({ png, png2, rejectId, htmlId, chiId }) => {
     if (d.type === 'START_QUERY_FROM_UI') {
       X.seen.start.push(d.idNumber); X.current = d.idNumber;
       if (X.mode === 'silent') return;
+      if (X.mode === 'auto') { // the extension works on its own: processing notice, then the final result
+        const id = d.idNumber;
+        setTimeout(() => window.postMessage({ type: 'EXTENSION_PROCESSING_TO_UI' }, '*'), X.delay);
+        return setTimeout(() => window.postMessage(id === rejectId ? { type: 'RESULT_READY_TO_UI', error: 'لا يوجد تأمين' }
+          : { type: 'RESULT_READY_TO_UI', result: ['البيانات الشخصية', 'الجنس', 'Male / ذكر', 'رقم المشترك', 'AUTO-' + id].join('\n') }, '*'), X.delay * 2);
+      }
       if (d.idNumber === rejectId) return reply({ type: 'RESULT_READY_TO_UI', error: 'الخدمة رفضت الرقم' });
       reply({ type: 'CAPTCHA_READY_TO_UI', b64: png });
     } else if (d.type === 'SUBMIT_CAPTCHA_FROM_UI') {
@@ -253,10 +259,33 @@ const heads2 = await page.$$eval('#cqTable thead th', (t) => t.map((x) => x.text
 check(heads2.includes('رقم الوثيقة') && (await page.textContent('#cqTable')).includes('R-' + ids[2]), 'an HTML table result is read into columns too');
 await page.screenshot({ path: out + '/3b-columns.png', fullPage: true });
 
+const submitsBefore = (await ext()).submit.length;
 // cancel the uploaded file
 check(await page.isVisible('#cqCancel'), '«إلغاء الملف» is offered');
 await page.click('#cqCancel');
 check(await page.isHidden('#cqPreview') && await page.isHidden('#cqResults') && await page.isHidden('#cqRun') && (await page.textContent('#cqStatus')).includes('أُلغي الملف'), 'cancelling the file clears the preview and results');
+
+// automatic flow: no image, no input; loading message, then the processing message, then save and move on
+await page.evaluate(() => { window.__ext.mode = 'auto'; window.__ext.delay = 500; });
+check((await page.textContent('.cq-bg-banner')).includes('يرجى عدم إغلاق المتصفح أو التنقل لصفحة أخرى'), 'the page warns not to close the browser or leave the page');
+await page.setInputFiles('#cqFile', xlsxPath);
+await page.waitForSelector('#cqPreview #cqStart:not([disabled])');
+await page.click('#cqStart');
+await page.waitForFunction(() => document.querySelector('#cqImgWrap').dataset.wait === 'جاري معالجة الطلب بواسطة المساعد الآلي...');
+check(await page.isHidden('#cqImg') && await page.isHidden('#cqForm') && (await page.$('#cqImgWrap.cq-loading')), 'after START: loading state with no CAPTCHA image and no input');
+await page.waitForFunction(() => document.querySelector('#cqImgWrap').dataset.wait === 'جاري جلب النتيجة النهائية من الموقع...');
+check((await page.textContent('#cqRunMsg')) === '' && (await page.$('#cqImgWrap.cq-loading')), 'EXTENSION_PROCESSING_TO_UI turns the message to «جاري جلب النتيجة النهائية من الموقع...»');
+await page.locator('#cqRun').screenshot({ path: out + '/4-auto-loading.png' });
+await page.waitForFunction(() => document.querySelector('#cqNowTitle').textContent.includes('اكتمل'), null, { timeout: 20000 });
+await page.waitForFunction(() => !document.querySelector('#cqTable').textContent.includes('جارٍ الحفظ'));
+const autoSaved = dbRows.filter((r) => String(r.result || '').startsWith('البيانات الشخصية') && String(r.result).includes('AUTO-'));
+check(autoSaved.length === 3, 'each automatic result is saved to insurance_results and the run moves to the next number');
+const noIns = dbRows.find((r) => r.id_number === ids[3] && r.error === 'لا يوجد تأمين');
+check(noIns && noIns.status === 'failed', 'a RESULT_READY_TO_UI with an error («لا يوجد تأمين») is saved as failed');
+check((await page.textContent('#cqTable')).includes('AUTO-' + ids[0]) && (await rowOf(ids[3]))[3] === 'بدون تأمين', 'automatic results appear in the table; «لا يوجد تأمين» is shown as «بدون تأمين»');
+check((await ext()).submit.length === submitsBefore, 'nothing is typed or submitted in the automatic flow');
+await page.screenshot({ path: out + '/5-auto-done.png', fullPage: true });
+await page.evaluate(() => { window.__ext.delay = 20; });
 
 // extension stops answering → pauses after 3 timeouts instead of failing everything
 await page.evaluate(() => { window.__ext.mode = 'silent'; });

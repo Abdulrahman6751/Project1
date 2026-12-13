@@ -483,3 +483,10 @@ table.dt.cq-dt td.cq-when .pill { margin-top: 4px; }
 .cq-last-body.cq-fields > div { display: flex; flex-direction: column; gap: 2px; }
 .cq-last-body.cq-fields .muted { font-size: 12px; }
 table.dt.cq-dt td.num, table.dt.cq-dt .pill { white-space: nowrap; word-break: normal; }
+/* loading state while the extension works on a number */
+.cq-bg-banner { margin-bottom: 10px; }
+.cq-img.cq-loading { display: flex; gap: 10px; justify-content: center; align-items: center; }
+.cq-img.cq-loading::before { content: ''; width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--brand-600, #2E6CC9); animation: cq-spin .8s linear infinite; flex: none; }
+.cq-img.cq-loading::after { font-size: 14px !important; color: var(--ink-2) !important; }
+@keyframes cq-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cq-img.cq-loading::before { animation-duration: 2.4s; } }
