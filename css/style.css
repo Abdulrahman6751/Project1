@@ -524,3 +524,10 @@ table.dt.cq-dt tr.cq-hidden td { opacity: .75; }
 .adm-field input[type=number] { width: 140px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: var(--surface); color: var(--ink); }
 .cq-prevscroll { max-height: 520px; overflow-y: auto; }
 .cq-prevscroll thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+/* batch monitor */
+.bp-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 12px 0; }
+.bp-count { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 2px; }
+.bp-count b { font-size: 22px; font-variant-numeric: tabular-nums; }
+.bp-count span { color: var(--ink-2); font-size: 13px; }
+.bp-count[data-k="errors"] b { color: var(--bad); }
+.bp-count[data-k="done"] b { color: var(--ok); }

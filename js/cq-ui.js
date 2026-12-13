@@ -1215,6 +1215,8 @@
   });
   // results are in the database now: warn only if something could not be saved (or is being saved)
   window.addEventListener('beforeunload', (e) => { if (st.items.some((x) => x.save === 'unsaved' || x.save === 'saving')) { e.preventDefault(); e.returnValue = ''; } });
+  // shared with the «مراقب العمليات الدفعية» page (js/batch-ui.js): the same sign-in and the same result reading
+  window.CQShared = { sb, rowModel, insPill, fieldCols, fieldOf, dbErr, TABLE, HIST_COLS, STATUS, INS };
   if (sb) {
     sb.auth.getSession().then(({ data: d }) => setUser(d && d.session ? d.session.user : null)).catch(() => setUser(null));
     sb.auth.onAuthStateChange((_ev, session) => setUser(session ? session.user : null));

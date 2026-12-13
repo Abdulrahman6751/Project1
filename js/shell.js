@@ -3,8 +3,8 @@
 (function () {
   'use strict';
   const $ = (s, r = document) => r.querySelector(s);
-  const TITLES = { dash: 'لوحة التحكم', upload: 'تحليل ملف جديد', data: 'قاعدة البيانات التفصيلية', ai: 'المساعد الذكي', report: 'التقارير والتصدير', chi: 'التحقق من التأمين الصحي', cq: 'التحقق من التأمين الصحي (كابتشا)', admin: 'لوحة الإدارة' };
-  const FREE = ['upload', 'chi', 'cq', 'admin']; // views that do not need an analysed file
+  const TITLES = { dash: 'لوحة التحكم', upload: 'تحليل ملف جديد', data: 'قاعدة البيانات التفصيلية', ai: 'المساعد الذكي', report: 'التقارير والتصدير', chi: 'التحقق من التأمين الصحي', cq: 'التحقق من التأمين الصحي (كابتشا)', admin: 'لوحة الإدارة', batch: 'مراقب العمليات الدفعية' };
+  const FREE = ['upload', 'chi', 'cq', 'admin', 'batch']; // views that do not need an analysed file
   const results = $('#results');
   const navBtns = [...document.querySelectorAll('#nav [data-view]')];
   const fmtN = (n) => Number(n || 0).toLocaleString('ar-SA-u-nu-latn');

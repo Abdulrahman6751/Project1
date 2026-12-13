@@ -62,6 +62,7 @@
       <div class="nav-group">التأمين الصحي</div>
       <button type="button" data-view="chi"><svg class="i"><use href="#i-shield"/></svg><span>التحقق من التأمين الصحي</span></button>
       <button type="button" data-view="cq"><svg class="i"><use href="#i-id"/></svg><span>التحقق من التأمين الصحي (كابتشا)</span></button>
+      <button type="button" data-view="batch"><svg class="i"><use href="#i-layers"/></svg><span>مراقب العمليات الدفعية</span></button>
       <div class="nav-group" id="navAdminGroup" hidden>الإدارة</div>
       <button type="button" data-view="admin" id="navAdmin" hidden><svg class="i"><use href="#i-lock"/></svg><span>لوحة الإدارة</span></button>
     </nav>
@@ -292,6 +293,61 @@
 
       </section>
 
+      <!-- ------------------------------ batch monitor: the extension shows each CAPTCHA to the employee in its own window ------------------------------ -->
+      <section class="view" id="v-batch">
+        <div class="page-h">
+          <h1>مراقب العمليات الدفعية</h1>
+          <p>ارفع ملف Excel فيه أرقام الهوية / الإقامة ثم اضغط «بدء المعالجة». تُرسل الأرقام للإضافة واحداً بعد الآخر؛ لكل رقم تفتح الإضافة نافذتها ليكتب الموظف رمز التحقق بنفسه، ثم تُحفظ النتيجة وينتقل الطابور للرقم التالي.</p>
+        </div>
+        <div class="upload-grid">
+          <section class="card upload">
+            <label class="drop" id="bpDrop" for="bpFile">
+              <input type="file" id="bpFile" accept=".xlsx,.xlsm,.xls,.xlsb,.csv,.ods">
+              <span class="drop-icon" aria-hidden="true"><svg class="i"><use href="#i-layers"/></svg></span>
+              <strong>ارفع ملف أرقام الهوية</strong>
+              <span class="muted">xlsx أو csv — يُكتشف عمود «رقم الهوية» تلقائياً</span>
+              <span class="btn primary drop-btn"><svg class="i sm"><use href="#i-xls"/></svg>اختيار ملف من الجهاز</span>
+            </label>
+            <div id="bpStatus" class="status" role="status" aria-live="polite"></div>
+          </section>
+          <aside class="card opts cq-settings">
+            <h3>الاتصال</h3>
+            <p class="cq-ext-row"><span>الأداة (Worker):</span> <span class="pill cq-sv-unsaved" id="bpWorker" role="status" aria-live="polite">لم يصل رد منها بعد</span></p>
+            <p class="muted">تُعرض «متصلة» ما دامت الأداة ترسل إشارة WORKER_CONNECTED، وتصبح «غير متصلة» إذا انقطعت 5 ثوانٍ.</p>
+            <h3>الحساب</h3>
+            <p id="bpWho" class="muted"></p>
+            <button class="btn small" type="button" id="bpGoLogin" hidden>تسجيل الدخول (صفحة الكابتشا)</button>
+          </aside>
+        </div>
+
+        <section class="card" id="bpPreview" hidden></section>
+
+        <section class="card cq-run" id="bpRun" hidden>
+          <div class="cq-run-h">
+            <div>
+              <h3 id="bpNowTitle">المهمة الحالية</h3>
+              <p class="muted" id="bpNow" data-keep></p>
+            </div>
+            <div class="cq-run-act">
+              <button class="btn" type="button" id="bpSkip">تخطي هذا الرقم</button>
+              <button class="btn" type="button" id="bpPause">إيقاف مؤقت</button>
+            </div>
+          </div>
+          <div class="chi-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="تقدّم المعالجة"><span id="bpBar"></span></div>
+          <div class="bp-counts" id="bpCounts"></div>
+          <p class="chi-status" id="bpMsg" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="card" id="bpResults" hidden>
+          <div class="tbar">
+            <h3>النتائج</h3>
+            <span class="info" id="bpInfo"></span>
+            <button class="btn small" type="button" id="bpRetry" hidden>إعادة محاولة الأخطاء</button>
+          </div>
+          <div id="bpTable"></div>
+        </section>
+      </section>
+
       <!-- ------------------------------ admin panel: only the admin account sees it ------------------------------ -->
       <section class="view" id="v-admin">
         <div class="page-h">
@@ -471,5 +527,6 @@
 <script src="js/chi-ui.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="js/cq-ui.js"></script>
+<script src="js/batch-ui.js"></script>
 </body>
 </html>
