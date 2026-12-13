@@ -4826,7 +4826,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   function onCaptcha(d) {
     const w = st.wait, item = st.items[st.idx];
     if (!st.running || !w || !item || w.item !== item || !sameNumber(d, item)) return;
-    const src = captchaSrc(pick(d, ['captcha_b64', 'captcha', 'image', 'base64', 'img', 'data']));
+    const src = captchaSrc(pick(d, ['b64', 'captcha_b64', 'captcha', 'image', 'base64', 'img', 'data']));
     clearWait();
     if (!src) return fail(item, new ChannelError('وصلت صورة تحقق غير صالحة من الإضافة'));
     st.netErrors = 0; st.busy = false; st.session = { at: Date.now() };
@@ -4843,7 +4843,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (!st.running || !w || !item || w.item !== item || !sameNumber(d, item)) return;
     const err = pick(d, ['error']);
     const res = pick(d, ['result', 'html', 'text', 'data']);
-    if (err !== undefined && res === undefined && pick(d, ['captcha_b64', 'captcha', 'image']) !== undefined) return onCaptcha(d); // wrong code sent as a result
+    if (err !== undefined && res === undefined && pick(d, ['b64', 'captcha_b64', 'captcha', 'image']) !== undefined) return onCaptcha(d); // wrong code sent as a result
     if (err !== undefined && res === undefined && WRONG_CODE.test(String(err))) {
       // wrong code reported first, new image to follow in its own CAPTCHA_READY_TO_UI: keep waiting for it, same number
       waitFor('result', item);
@@ -4874,14 +4874,14 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     else if (d.type === MSG.result) { setExtSeen(); onResult(d); }
   });
 
-  /** captcha_b64 → a data: URL for an image only (raw base64 or an existing data:image/… URL). */
+  /** The extension sends raw base64 (event.data.b64, no data: prefix): shown as "data:image/png;base64," + b64.
+      A value that already carries a data:image/… prefix is used as is, so the prefix is never added twice. */
   function captchaSrc(b64) {
     const s = String(b64 || '').trim();
     if (/^data:image\/(png|jpe?g|gif|webp|bmp|svg\+xml);base64,[A-Za-z0-9+/=\s]+$/.test(s)) return s.replace(/\s+/g, '');
     const raw = s.replace(/\s+/g, '');
     if (!raw || !/^[A-Za-z0-9+/]+=*$/.test(raw)) return '';
-    const mime = raw.startsWith('/9j/') ? 'jpeg' : raw.startsWith('R0lG') ? 'gif' : raw.startsWith('UklG') ? 'webp' : raw.startsWith('Qk') ? 'bmp' : 'png';
-    return `data:image/${mime};base64,${raw}`;
+    return 'data:image/png;base64,' + raw;
   }
   /** The extension's result as plain text: an HTML table becomes «cell | cell» lines (never inserted as HTML). */
   function resultText(r) {

@@ -42,16 +42,16 @@ const FAKE_EXT = ({ png, png2, rejectId, htmlId }) => {
       X.seen.start.push(d.idNumber); X.current = d.idNumber;
       if (X.mode === 'silent') return;
       if (d.idNumber === rejectId) return reply({ type: 'RESULT_READY_TO_UI', error: 'الخدمة رفضت الرقم' });
-      reply({ type: 'CAPTCHA_READY_TO_UI', image: png });
+      reply({ type: 'CAPTCHA_READY_TO_UI', b64: png });
     } else if (d.type === 'SUBMIT_CAPTCHA_FROM_UI') {
       X.seen.submit.push(d.text);
       if (X.mode === 'silent') return;
       if (d.text === 'fatal') return reply({ type: 'RESULT_READY_TO_UI', error: 'انتهت الجلسة' });
       if (d.text === 'nope2') { // variant: the wrong code comes as a result first, the new image in a second message
         reply({ type: 'RESULT_READY_TO_UI', error: 'رمز خاطئ' });
-        return setTimeout(() => window.postMessage({ type: 'CAPTCHA_READY_TO_UI', image: png2 }, '*'), X.delay + 150);
+        return setTimeout(() => window.postMessage({ type: 'CAPTCHA_READY_TO_UI', b64: png2 }, '*'), X.delay + 150);
       }
-      if (d.text !== 'ok123') return reply({ type: 'CAPTCHA_READY_TO_UI', image: png2, error: 'رمز خاطئ' });
+      if (d.text !== 'ok123') return reply({ type: 'CAPTCHA_READY_TO_UI', b64: png2, error: 'رمز خاطئ' });
       const r = 'RESULT-FOR-' + X.current;
       reply({ type: 'RESULT_READY_TO_UI', result: X.current === htmlId
         ? `<table><tr><th>شركة التأمين</th><td>TEST-INS</td></tr><tr><th>الحالة</th><td>${r}</td></tr></table><img src=x onerror="window.__pwned=1"><script>window.__pwned=1</script>`
@@ -133,7 +133,7 @@ await page.screenshot({ path: out + '/1-preview.png', fullPage: true });
 await page.click('#cqStart');
 // 1st number: correct answer
 await page.waitForSelector('#cqImg:not([hidden])');
-check((await page.getAttribute('#cqImg', 'src')).startsWith('data:image/png;base64,'), 'captcha image from CAPTCHA_READY_TO_UI is shown');
+check((await page.getAttribute('#cqImg', 'src')) === 'data:image/png;base64,' + PNG, 'raw b64 from CAPTCHA_READY_TO_UI is shown as data:image/png;base64,+b64 (prefix added once)');
 check((await ext()).start[0] === ids[0], 'START_QUERY_FROM_UI carries idNumber');
 check((await page.textContent('#cqExtState')).includes('تعمل'), 'extension status turns to «تعمل» after its first reply');
 check((await page.textContent('#cqNow')) === ids[0] + ' — A', 'current number and name shown');
