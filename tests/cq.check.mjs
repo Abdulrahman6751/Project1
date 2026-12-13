@@ -26,7 +26,8 @@ XLSX.writeFile(wb, xlsxPath);
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 const SB = 'https://eqtsihgozsuhbmhcpubh.supabase.co';
 const PNG2 = PNG.replace('AAAAC0lEQVR42mNk', 'AAAAC0lEQVR42mNl'); // a "different" image for the wrong-answer reply
-const dbRows = [{ id_number: '1999999990', status: 'success', result: 'OLDER-RESULT', error: null, created_at: '2026-12-01T08:00:00Z' }];
+const dbRows = [{ id: 'row-older', id_number: '1999999990', status: 'success', result: 'OLDER-RESULT', error: null, created_at: '2026-12-01T08:00:00Z', created_by: 'someone-else' }];
+let rowSeq = 0;
 let dbDown = false, isStaff = false, lastLoginEmail = '';
 const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = b64u({ alg: 'HS256', typ: 'JWT' }) + '.' + b64u({ sub: 'u1', role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 }) + '.sig';
@@ -97,9 +98,15 @@ await ctx.route(SB + '/**', async (route) => {
     if (!auth.includes(jwt)) return route.fulfill({ status: 401, headers, body: JSON.stringify({ message: 'permission denied for table insurance_results' }) });
     if (req.method() === 'POST') {
       if (dbDown) return route.fulfill({ status: 503, headers, body: JSON.stringify({ message: 'service unavailable' }) });
-      const row = Object.assign(JSON.parse(req.postData()), { created_at: new Date().toISOString() });
+      const row = Object.assign(JSON.parse(req.postData()), { id: 'row-' + (++rowSeq), created_at: new Date().toISOString(), created_by: 'u1' });
       dbRows.unshift(row);
       return route.fulfill({ status: 201, headers, body: JSON.stringify((req.headers()['accept'] || '').includes('pgrst.object') ? row : [row]) });
+    }
+    if (req.method() === 'DELETE') { // RLS: only the signed-in user's own rows (u1)
+      const want = (url.searchParams.get('id') || '').replace(/^in\.\(|\)$/g, '').split(',').map((x) => x.replace(/"/g, ''));
+      const gone = dbRows.filter((r) => want.includes(r.id) && r.created_by === 'u1');
+      for (const g of gone) dbRows.splice(dbRows.indexOf(g), 1);
+      return route.fulfill({ status: 200, headers, body: JSON.stringify(gone.map((g) => ({ id: g.id }))) });
     }
     let rows = dbRows.slice();
     const like = url.searchParams.get('id_number');
@@ -266,6 +273,23 @@ check(await againIn('#cqHistTable', ids[3]), 'the history error row has the butt
 await page.waitForFunction((n) => window.__ext.seen.start.length > n, sb0);
 await page.waitForFunction(() => document.querySelector('#cqNowTitle').textContent.includes('اكتمل'));
 check((await ext()).start.slice(sb0).join() === ids[3], '«إعادة استعلام» in the history queries that number again');
+
+// delete own history records (one, then selected); someone else's record has no delete option
+const delCount = () => page.$$eval('#cqHistTable .cq-del', (b) => b.length);
+const histOwn = dbRows.filter((r) => r.created_by === 'u1').length;
+check((await delCount()) === histOwn && !(await page.evaluate(() => { const tr = [...document.querySelectorAll('#cqHistTable tbody tr')].find((r) => r.textContent.includes('OLDER-RESULT')); return !!(tr && tr.querySelector('.cq-del, .cq-hsel')); })),
+  'each of my records has «حذف»; another employee\'s record has none');
+const firstOwn = dbRows.find((r) => r.created_by === 'u1');
+await page.evaluate((id) => { const tr = [...document.querySelectorAll('#cqHistTable tbody tr')].find((r) => r.children[1].textContent === id); tr.querySelector('.cq-del').click(); }, firstOwn.id_number);
+await page.waitForFunction((n) => document.querySelectorAll('#cqHistTable .cq-del').length === n, histOwn - 1);
+check(!dbRows.includes(firstOwn) && (await page.textContent('#cqHistMsg')).includes('حُذف 1'), '«حذف» removes that record from the database and the page (after confirming)');
+await page.check('#cqHistAll');
+check(await page.isVisible('#cqHistDel') && (await page.textContent('#cqHistDel')).includes(String(histOwn - 1)), 'select-all ticks my visible records and offers «حذف المحدد»');
+await page.click('#cqHistDel');
+await page.waitForFunction(() => !document.querySelector('#cqHistTable .cq-del'));
+check(dbRows.filter((r) => r.created_by === 'u1').length === 0 && dbRows.some((r) => r.result === 'OLDER-RESULT') && (await page.textContent('#cqHistTable')).includes('OLDER-RESULT'),
+  '«حذف المحدد» deletes all my selected records; the other employee\'s record stays');
+check((await page.$$eval('#cqTable .cq-sv-deleted', (e) => e.length)) > 0, 'rows of this run whose record was deleted are marked «حُذف من السجل»');
 
 // database down: the result is kept on the page, marked «لم يُحفظ», and «إعادة الحفظ» sends it later
 dbDown = true;

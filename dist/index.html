@@ -502,6 +502,11 @@ table.dt.cq-dt td.num, table.dt.cq-dt .pill { white-space: nowrap; word-break: n
 .cq-form-now { display: flex; gap: 14px; flex-wrap: wrap; margin: 0 0 6px; font-size: 14px; }
 .cq-form-now b { font-variant-numeric: tabular-nums; }
 .cq-again { display: flex; width: fit-content; margin-top: 6px; }
+/* history: delete own records */
+table.dt.cq-dt .cq-selcol { width: 28px; min-width: 28px; padding-inline: 6px; }
+.btn.cq-del, .btn.cq-delbtn { color: var(--bad); border-color: var(--bad-bg); }
+.btn.cq-del:hover, .btn.cq-delbtn:hover { background: var(--bad-bg); }
+.pill.cq-sv-deleted { background: var(--line-2); color: var(--ink-3); }
 
 </style>
 <script>try { var t = localStorage.getItem('nsp-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
@@ -774,6 +779,7 @@ table.dt.cq-dt td.num, table.dt.cq-dt .pill { white-space: nowrap; word-break: n
             <h3>سجل الاستعلامات السابقة</h3>
             <input type="search" id="cqHistQ" class="cq-histq" dir="ltr" inputmode="numeric" placeholder="ابحث برقم الهوية">
             <button class="btn small" type="button" id="cqHistRefresh">تحديث</button>
+            <button class="btn small cq-delbtn" type="button" id="cqHistDel" hidden>حذف المحدد</button>
             <span class="info" id="cqHistInfo"></span>
           </div>
           <p class="muted" id="cqHistMsg"></p>
@@ -2052,6 +2058,10 @@ window.I18N_EN = {
     'لا يمكن الاستعلام آلياً': 'Cannot be checked automatically',
     'اضغط لنسخ الرقم': 'Click to copy the number',
     'نسخ': 'Copy',
+    'حذف': 'Delete',
+    'حذف المحدد': 'Delete selected',
+    'حُذف من السجل': 'Deleted from history',
+    'جاري الحذف...': 'Deleting...',
     'إعادة استعلام': 'Query again',
     'الاستعلام اليدوي (المستقر):': 'Manual lookup (stable):',
     'ارفع ملف Excel فيه أرقام الهوية / الإقامة، ثم اضغط «بدء». لكل رقم تظهر صورة التحقق، فتكتب الحل وتضغط Enter، فتُحفظ النتيجة وينتقل الاستعلام إلى الرقم التالي تلقائياً.': 'Upload an Excel file of ID / iqama numbers, then press «Start». For each number the CAPTCHA image appears: type the answer and press Enter; the result is saved and the lookup moves on to the next number automatically.',
@@ -4826,6 +4836,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const toLogin = (v) => { const t = String(v || '').trim().toLowerCase(); return t.includes('@') ? t : `${t}@${USER_DOMAIN}`; };
   const shownName = (email) => String(email || '').replace(new RegExp('@' + USER_DOMAIN.replace('.', '\\.') + '$', 'i'), '');
   const HIST_PAGE = 100;
+  const HIST_COLS = 'id,id_number,status,result,error,created_at,created_by';
   const sb = window.supabase && window.supabase.createClient
     ? window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'nsp-cq-auth' } })
     : null;
@@ -4847,7 +4858,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const data = (v) => keep(el('bdi', {}, v));
 
   const STATUS = { pending: 'بالانتظار', running: 'جارٍ الاستعلام', success: 'تم', failed: 'خطأ', skipped: 'تم التخطي', invalid: 'رقم غير صالح' };
-  const SAVE = { saving: 'جارٍ الحفظ', saved: 'محفوظ', unsaved: 'لم يُحفظ' };
+  const SAVE = { saving: 'جارٍ الحفظ', saved: 'محفوظ', unsaved: 'لم يُحفظ', deleted: 'حُذف من السجل' };
   const st = {
     fileName: '', items: [], idx: -1, running: false, busy: false,
     session: null,          // set while a CAPTCHA is on screen and waiting for the employee's answer
@@ -4856,7 +4867,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     netErrors: 0, exported: true, seq: 0, // seq: drops a late answer after pause/resume or a new image
     user: null, staff: null,  // staff: true/false from public.is_staff(), null while unknown
     filter: 'all',          // results table: all | insured | none | error
-    hist: { rows: [], q: '', more: false, loading: false, filter: 'all' },
+    hist: { rows: [], q: '', more: false, loading: false, filter: 'all', sel: new Set() }, // sel: ids of own rows ticked for deletion
   };
 
   /* ---------------- channel: CHI Helper extension ---------------- */
@@ -5374,9 +5385,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     renderResults();
     const row = { id_number: item.id, status: item.status, result: item.status === 'success' ? item.result : null, error: item.status === 'failed' ? item.error : null };
     try {
-      const { data: ins, error } = await sb.from(TABLE).insert(row).select('id_number,status,result,error,created_at').single();
+      const { data: ins, error } = await sb.from(TABLE).insert(row).select(HIST_COLS).single();
       if (error) throw error;
-      item.save = 'saved';
+      item.save = 'saved'; item.dbId = ins && ins.id;
       histPrepend(ins || Object.assign({ created_at: new Date().toISOString() }, row));
     } catch (e) {
       item.save = 'unsaved'; item.saveErr = dbErr(e);
@@ -5388,6 +5399,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 
   /* ---------------- history (all employees) ---------------- */
   const HIST_STATUS = { success: 'تم', failed: 'خطأ' };
+  const mine = (r) => !!(st.user && r.id && r.created_by === st.user.id); // RLS lets an employee delete only their own records
   function histMatches(r) { return !st.hist.q || String(r.id_number || '').includes(st.hist.q); }
   function histPrepend(r) { if (!st.user || !histMatches(r)) return; st.hist.rows.unshift(r); renderHist(); }
   async function loadHist(append) {
@@ -5397,7 +5409,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     $('#cqHistMsg').textContent = 'جاري التحميل...';
     const from = append ? st.hist.rows.length : 0;
     try {
-      let q = sb.from(TABLE).select('id_number,status,result,error,created_at').order('created_at', { ascending: false }).range(from, from + HIST_PAGE - 1);
+      let q = sb.from(TABLE).select(HIST_COLS).order('created_at', { ascending: false }).range(from, from + HIST_PAGE - 1);
       if (st.hist.q) q = q.ilike('id_number', `%${st.hist.q}%`);
       const { data: rows, error } = await q;
       if (error) throw error;
@@ -5424,15 +5436,47 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const shown = rows.filter((x) => passes(st.hist.filter, x.m.kind));
     const cols = fieldCols(rows);
     if (!shown.length) { box.replaceChildren(el('p', { class: 'muted' }, 'لا توجد سجلات بهذا التصنيف.')); return; }
+    const ownShown = shown.filter((x) => mine(x.r));
+    for (const id of [...st.hist.sel]) if (!st.hist.rows.some((r) => r.id === id && mine(r))) st.hist.sel.delete(id);
+    const allTicked = ownShown.length > 0 && ownShown.every((x) => st.hist.sel.has(x.r.id));
+    $('#cqHistDel').hidden = !st.hist.sel.size;
+    $('#cqHistDel').textContent = `حذف المحدد (${fmtN(st.hist.sel.size)})`;
+    const tick = (r) => el('input', { type: 'checkbox', class: 'cq-hsel', 'aria-label': 'تحديد السجل للحذف', checked: st.hist.sel.has(r.id) || undefined,
+      onchange: (e) => { if (e.target.checked) st.hist.sel.add(r.id); else st.hist.sel.delete(r.id); renderHist(); } });
     box.replaceChildren(el('div', { class: 'tscroll' }, el('table', { class: 'dt cq-dt' },
-      el('thead', {}, el('tr', {}, ['رقم الهوية / الإقامة', 'التأمين', ...cols, 'ملاحظة', 'وقت الاستعلام'].map((h) => el('th', {}, data(h))))),
+      el('thead', {}, el('tr', {},
+        el('th', { class: 'cq-selcol' }, ownShown.length ? el('input', { type: 'checkbox', id: 'cqHistAll', 'aria-label': 'تحديد كل سجلاتي الظاهرة', title: 'تحديد كل سجلاتي الظاهرة', checked: allTicked || undefined,
+          onchange: (e) => { ownShown.forEach((x) => (e.target.checked ? st.hist.sel.add(x.r.id) : st.hist.sel.delete(x.r.id))); renderHist(); } }) : ''),
+        ['رقم الهوية / الإقامة', 'التأمين', ...cols, 'ملاحظة', 'وقت الاستعلام', ''].map((h) => el('th', {}, data(h))))),
       el('tbody', {}, shown.map(({ r, m }) => el('tr', {},
+        el('td', { class: 'cq-selcol' }, mine(r) ? tick(r) : ''),
         el('td', { class: 'num' }, data(r.id_number || '—')),
         el('td', {}, insPill(m.kind)),
         cols.map((k) => el('td', { class: 'cq-fv' }, data(fieldOf(m, k)))),
         el('td', { class: 'cq-res' }, m.note ? el('span', { class: m.kind === 'error' ? 'cq-err' : undefined }, data(m.note)) : '',
           r.status !== 'success' && C.normalizeId(r.id_number) ? el('button', { class: 'btn small cq-again', type: 'button', onclick: () => requeryId(C.normalizeId(r.id_number)) }, 'إعادة استعلام') : ''),
-        el('td', { class: 'num' }, data(fmtDT(r.created_at)))))))));
+        el('td', { class: 'num' }, data(fmtDT(r.created_at))),
+        el('td', {}, mine(r) ? el('button', { class: 'btn small cq-del', type: 'button', title: 'حذف هذا السجل', onclick: () => deleteHist([r.id]) }, 'حذف') : '')))))));
+  }
+  /** Delete the employee's own records (RLS refuses anyone else's). Asks first; the rows go from the page once the database confirms. */
+  async function deleteHist(ids) {
+    ids = ids.filter((id) => st.hist.rows.some((r) => r.id === id && mine(r)));
+    if (!ids.length || !sb) return;
+    if (!confirm(ids.length === 1 ? 'حذف هذا السجل من قاعدة البيانات؟ لا يمكن التراجع.' : `حذف ${fmtN(ids.length)} سجلات من قاعدة البيانات؟ لا يمكن التراجع.`)) return;
+    $('#cqHistMsg').textContent = 'جاري الحذف...';
+    try {
+      const { data: gone, error } = await sb.from(TABLE).delete().in('id', ids).select('id');
+      if (error) throw error;
+      const done = new Set((gone || []).map((g) => g.id));
+      st.hist.rows = st.hist.rows.filter((r) => !done.has(r.id));
+      done.forEach((id) => st.hist.sel.delete(id));
+      st.items.forEach((x) => { if (x.dbId && done.has(x.dbId)) x.save = 'deleted'; });
+      $('#cqHistMsg').textContent = done.size === ids.length ? `حُذف ${fmtN(done.size)} سجل.` : `حُذف ${fmtN(done.size)} من ${fmtN(ids.length)} — الباقي لا تملك صلاحية حذفه.`;
+      renderResults();
+    } catch (e) {
+      $('#cqHistMsg').textContent = 'تعذّر الحذف: ' + dbErr(e);
+    }
+    renderHist();
   }
 
   /* ---------------- sign-in ---------------- */
@@ -5548,6 +5592,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   $('#cqLogout').addEventListener('click', logout);
   $('#cqHistRefresh').addEventListener('click', () => loadHist());
   $('#cqHistMore').addEventListener('click', () => loadHist(true));
+  $('#cqHistDel').addEventListener('click', () => deleteHist([...st.hist.sel]));
   let histTimer = 0;
   $('#cqHistQ').addEventListener('input', () => {
     clearTimeout(histTimer);
