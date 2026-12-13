@@ -28,7 +28,7 @@ const BASE = 'https://cq-mock.test';
 const SB = 'https://eqtsihgozsuhbmhcpubh.supabase.co';
 const PNG2 = PNG.replace('AAAAC0lEQVR42mNk', 'AAAAC0lEQVR42mNl'); // a "different" image for the wrong-answer reply
 const dbRows = [{ id_number: '1999999990', status: 'success', result: 'OLDER-RESULT', error: null, created_at: '2026-12-01T08:00:00Z' }];
-let dbDown = false, isStaff = false;
+let dbDown = false, isStaff = false, lastLoginEmail = '';
 const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = b64u({ alg: 'HS256', typ: 'JWT' }) + '.' + b64u({ sub: 'u1', role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 }) + '.sig';
 const sessions = {}; let n = 0; const seen = { start: [], finish: [] };
@@ -66,8 +66,9 @@ await page.route(SB + '/**', async (route) => {
   if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
   if (url.pathname === '/auth/v1/token') {
     const b = JSON.parse(req.postData() || '{}');
+    lastLoginEmail = b.email;
     if (b.password !== 'pw-test') return route.fulfill({ status: 400, headers, body: JSON.stringify({ error: 'invalid_grant', error_description: 'Invalid login credentials', msg: 'Invalid login credentials', code: 'invalid_credentials' }) });
-    return route.fulfill({ status: 200, headers, body: JSON.stringify({ access_token: jwt, token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r1', user: { id: 'u1', aud: 'authenticated', role: 'authenticated', email: 'staff@test.local' } }) });
+    return route.fulfill({ status: 200, headers, body: JSON.stringify({ access_token: jwt, token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r1', user: { id: 'u1', aud: 'authenticated', role: 'authenticated', email: b.email } }) });
   }
   if (url.pathname === '/auth/v1/logout') return route.fulfill({ status: 204, headers });
   if (url.pathname === '/rest/v1/rpc/is_staff') return route.fulfill({ status: 200, headers, body: JSON.stringify(isStaff) });
@@ -112,8 +113,9 @@ check(!(await page.textContent('#cqHistTable')).includes('OLDER-RESULT'), 'an ac
 await page.click('#cqLogout');
 await page.waitForSelector('#cqLogin:not([hidden])');
 isStaff = true;
-await page.fill('#cqEmail', 'staff@test.local'); await page.fill('#cqPass', 'pw-test'); await page.click('#cqLoginBtn');
+await page.fill('#cqEmail', 'TestUser'); await page.fill('#cqPass', 'pw-test'); await page.click('#cqLoginBtn');
 await page.waitForSelector('#cqWho:not([hidden])');
+check(lastLoginEmail === 'testuser@staff.local' && (await page.textContent('#cqWhoEmail')) === 'testuser', 'sign-in with a username (no email): sent as username@staff.local, shown as the username');
 await page.waitForFunction(() => document.querySelector('#cqHistTable').textContent.includes('OLDER-RESULT'));
 check(true, 'after sign-in the history shows earlier lookups from the database');
 await page.uncheck('#cqAgree');

@@ -39,5 +39,6 @@ drop policy if exists "test: anyone can add notes" on public.notes;
 revoke all on public.notes from anon;
 revoke truncate, trigger, references on public.notes from authenticated;
 
--- Enabling an employee (after creating the account in Authentication → Users):
---   insert into public.staff (user_id, note) select id, 'اسم الموظف' from auth.users where email = 'employee@example.com';
+-- Accounts: staff sign in with a username; the page sends it as «username@staff.local» (Supabase needs an email).
+-- Create the account in Authentication → Users → Add user with that address and Auto Confirm, then enable it:
+--   insert into public.staff (user_id, note) select id, 'اسم الموظف' from auth.users where email = 'username@staff.local';

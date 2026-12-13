@@ -19,6 +19,11 @@
   const SB_URL = 'https://eqtsihgozsuhbmhcpubh.supabase.co';
   const SB_KEY = 'sb_publishable_MM5b7FwN5JWEZ5b0zEyuQw_l-epIX04';
   const TABLE = 'insurance_results';
+  // Staff sign in with a username: Supabase Auth needs an email, so «name» is stored as «name@staff.local»
+  // (never used for mail). A full email typed in the box is used as is.
+  const USER_DOMAIN = 'staff.local';
+  const toLogin = (v) => { const t = String(v || '').trim().toLowerCase(); return t.includes('@') ? t : `${t}@${USER_DOMAIN}`; };
+  const shownName = (email) => String(email || '').replace(new RegExp('@' + USER_DOMAIN.replace('.', '\\.') + '$', 'i'), '');
   const HIST_PAGE = 100;
   const sb = window.supabase && window.supabase.createClient
     ? window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'nsp-cq-auth' } })
@@ -425,7 +430,7 @@
     st.user = u || null;
     $('#cqLogin').hidden = !!st.user;
     $('#cqWho').hidden = !st.user;
-    $('#cqWhoEmail').textContent = st.user ? (st.user.email || '') : '';
+    $('#cqWhoEmail').textContent = st.user ? shownName(st.user.email) : '';
     if (!st.user && st.running) pause('انتهت جلسة الدخول — سجّل الدخول ثم اضغط «متابعة».');
     syncStart();
     if (changed) { st.staff = null; st.hist.rows = []; checkStaff().then(() => loadHist()); } else renderHist();
@@ -446,14 +451,14 @@
     if (!sb) return authMsg('تعذّر تحميل مكتبة قاعدة البيانات — أعد تحميل الصفحة.', true);
     $('#cqLoginBtn').disabled = true; authMsg('جاري الدخول...');
     try {
-      const { data: d, error } = await sb.auth.signInWithPassword({ email: $('#cqEmail').value.trim(), password: $('#cqPass').value });
+      const { data: d, error } = await sb.auth.signInWithPassword({ email: toLogin($('#cqEmail').value), password: $('#cqPass').value });
       if (error) throw error;
       $('#cqPass').value = '';
       authMsg('');
       setUser(d.user);
     } catch (e) {
       const m = String(e.message || e);
-      authMsg(/invalid login|invalid credentials/i.test(m) ? 'البريد أو كلمة المرور غير صحيحة.' : /email not confirmed/i.test(m) ? 'لم يُؤكَّد البريد الإلكتروني لهذا الحساب بعد.' : 'تعذّر الدخول: ' + dbErr(e), true);
+      authMsg(/invalid login|invalid credentials/i.test(m) ? 'اسم المستخدم أو كلمة المرور غير صحيحة.' : /email not confirmed/i.test(m) ? 'لم يُؤكَّد البريد الإلكتروني لهذا الحساب بعد.' : 'تعذّر الدخول: ' + dbErr(e), true);
     } finally { $('#cqLoginBtn').disabled = false; }
   }
   async function logout() {

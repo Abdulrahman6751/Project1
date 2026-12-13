@@ -83,6 +83,8 @@ window.I18N_EN = {
     'لا يمكن الاستعلام آلياً': 'Cannot be checked automatically',
     'اضغط لنسخ الرقم': 'Click to copy the number',
     'نسخ': 'Copy',
+    'اسم المستخدم': 'Username',
+    'كلمة المرور': 'Password',
     'زر «بدء» غير متاح بعد': '"Start" is not available yet',
     'الذهاب لتسجيل الدخول': 'Go to sign-in',
     'الذهاب لرابط الخدمة': 'Go to the service URL',
