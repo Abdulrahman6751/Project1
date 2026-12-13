@@ -432,7 +432,7 @@ table.dt.chi-dt td:nth-child(10) { white-space: normal; min-width: 76px; }
 .cq-run-act { display: flex; gap: 8px; }
 .cq-captcha { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; margin-top: 16px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
 .cq-img { min-width: 260px; min-height: 90px; display: grid; place-items: center; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
-.cq-img img { display: block; width: 300px; max-width: 100%; height: auto; }
+.cq-img img { display: block; width: 300px; max-width: 100%; height: auto; max-height: 140px; object-fit: contain; }
 .cq-img img[hidden] { display: none; }
 .cq-img[data-wait]:not([data-wait=""])::after { content: attr(data-wait); color: var(--ink-3); font-size: 13px; }
 .cq-form { display: grid; gap: 10px; flex: 1; min-width: 240px; }
@@ -460,6 +460,11 @@ table.dt.cq-dt tr.cq-now td { background: var(--brand-50); }
 .pill.cq-sv-unsaved { background: var(--bad-bg); color: var(--bad); }
 .pill.cq-sv-saving { background: var(--line-2); color: var(--ink-3); }
 #cqHistMore { margin-top: 12px; }
+
+.cq-last { margin-top: 14px; padding: 12px 16px; border: 1px solid var(--ok); border-inline-start-width: 4px; border-radius: 10px; background: var(--ok-bg); }
+.cq-last.bad { border-color: var(--bad); background: var(--bad-bg); }
+.cq-last-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; margin-bottom: 6px; }
+.cq-last-body { margin: 0; white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 14px; line-height: 1.7; max-height: 220px; overflow: auto; color: var(--ink); }
 
 </style>
 <script>try { var t = localStorage.getItem('nsp-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
@@ -700,6 +705,10 @@ table.dt.cq-dt tr.cq-now td { background: var(--brand-50); }
           </div>
           <div class="chi-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="تقدّم الاستعلام"><span id="cqBar"></span></div>
           <p class="muted" id="cqProgTxt"></p>
+          <div class="cq-last" id="cqLast" hidden>
+            <div class="cq-last-h"><b id="cqLastTitle">نتيجة الرقم السابق</b> <span class="muted" id="cqLastId" data-keep></span> <span id="cqLastSave"></span></div>
+            <pre class="cq-last-body" id="cqLastBody" data-keep></pre>
+          </div>
           <div class="cq-captcha" id="cqCaptchaBox">
             <div class="cq-img" id="cqImgWrap"><img id="cqImg" alt="صورة التحقق"></div>
             <form id="cqForm" class="cq-form" autocomplete="off">
@@ -2007,6 +2016,8 @@ window.I18N_EN = {
     'لا يمكن الاستعلام آلياً': 'Cannot be checked automatically',
     'اضغط لنسخ الرقم': 'Click to copy the number',
     'نسخ': 'Copy',
+    'نتيجة الرقم السابق': 'Result of the previous number',
+    'خطأ في الرقم السابق': 'Error on the previous number',
     'دخول الموظف': 'Staff sign-in',
     'دخول': 'Sign in',
     'خروج': 'Sign out',
@@ -4806,7 +4817,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         ...R.people.map((p) => ({ id: p.id, name: p.names[0] || '', rows: p.sources.length, status: 'pending', result: '', error: '', at: '' })),
         ...R.others.map((p) => ({ id: C.displayId(p), name: p.names[0] || '', rows: p.sources.length, status: 'invalid', result: '', error: 'ليس رقم هوية وطنية أو إقامة صالحاً (فارغ أو رقم حدود أو جواز أو ناقص)', at: '' })),
       ];
-      st.idx = -1; st.session = null; st.exported = true; st.netErrors = 0;
+      st.idx = -1; st.session = null; st.exported = true; st.netErrors = 0; st.last = null;
+      $('#cqLast').hidden = true;
       status.textContent = '';
       if (!R.people.length) {
         status.className = 'status err';
@@ -4944,6 +4956,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       st.exported = false;
       setMsg('تم الاستعلام — الرقم التالي...');
       st.session = null;
+      showLast(item);
       saveItem(item);
       next();
     } catch (e) {
@@ -4968,6 +4981,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   function fail(item, e) {
     Object.assign(item, { status: 'failed', error: e.message || String(e), at: new Date().toISOString() });
     st.exported = false; st.session = null;
+    showLast(item);
     saveItem(item);
     if (e.net && ++st.netErrors >= STOP_AFTER_NET_ERRORS) {
       renderResults();
@@ -4998,6 +5012,20 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       img.removeAttribute('src'); img.hidden = true; wrap.dataset.wait = waitText || '';
       $('#cqForm').hidden = true;
     }
+  }
+  /** The number just finished: its full result (or final error) stays on screen while the next number runs. */
+  function showLast(item) {
+    st.last = item;
+    $('#cqLast').hidden = false;
+    $('#cqLast').className = 'cq-last' + (item.status === 'success' ? '' : ' bad');
+    $('#cqLastTitle').textContent = item.status === 'success' ? 'نتيجة الرقم السابق' : 'خطأ في الرقم السابق';
+    $('#cqLastId').replaceChildren(data(item.id), ...(item.name ? [' — ', data(item.name)] : []));
+    $('#cqLastBody').textContent = item.status === 'success' ? (item.result || '—') : item.error;
+    renderLastSave();
+  }
+  function renderLastSave() {
+    const x = st.last; if (!x || $('#cqLast').hidden) return;
+    $('#cqLastSave').replaceChildren(x.save ? el('span', { class: 'pill cq-sv-' + x.save, title: x.saveErr || undefined }, SAVE[x.save]) : '');
   }
   function setMsg(text, err) { const m = $('#cqRunMsg'); m.className = 'chi-status' + (err ? ' err' : ''); m.textContent = text; }
 
@@ -5031,6 +5059,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         el('td', { class: 'num' }, data(fmtDT(x.at))),
         el('td', {}, x.save ? el('span', { class: 'pill cq-sv-' + x.save, title: x.saveErr || undefined }, SAVE[x.save]) : '')))))));
     $('#cqResave').hidden = !st.items.some((x) => x.save === 'unsaved');
+    renderLastSave();
   }
 
   /* ---------------- database ---------------- */

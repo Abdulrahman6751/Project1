@@ -132,12 +132,18 @@ await page.fill('#cqAnswer', 'ok123'); await page.press('#cqAnswer', 'Enter');
 // 2nd number: two wrong answers → new image each time, SAME number, no error; then the right one
 await page.waitForFunction((id) => document.querySelector('#cqNow').textContent.includes(id), ids[1]);
 await page.waitForSelector('#cqImg:not([hidden])');
+check(!(await page.isHidden('#cqLast')) && (await page.textContent('#cqLastBody')) === 'RESULT-FOR-' + ids[0] && (await page.textContent('#cqLastId')).includes(ids[0]),
+  'the result of the number just finished is shown to the employee while the next one runs');
+await page.waitForSelector('#cqLastSave .cq-sv-saved');
+check(true, 'the shown result is marked «محفوظ» once saved');
 const startsBefore = seen.start.length;
 for (const attempt of [2, 3]) {
   await page.fill('#cqAnswer', 'nope'); await page.click('#cqSend');
   await page.waitForFunction((n) => document.querySelector('#cqRunMsg').textContent.includes('المحاولة ' + n), attempt);
   check((await page.getAttribute('#cqImg', 'src')).includes('AAAAC0lEQVR42mNl') && (await page.textContent('#cqNow')).includes(ids[1]) && !(await page.isHidden('#cqForm')),
     `wrong answer #${attempt - 1}: the new image is shown for the same number`);
+  check((await page.inputValue('#cqAnswer')) === '', `wrong answer #${attempt - 1}: the input is emptied for the new code`);
+  if (attempt === 3) await page.locator('#cqRun').screenshot({ path: out + '/2b-wrong-code.png' });
 }
 check(seen.start.length === startsBefore, 'a wrong answer does not start a new query');
 check(!(await page.textContent('#cqTable')).includes('رمز خاطئ'), 'a wrong answer is not recorded as an error');
@@ -152,6 +158,7 @@ const tbl = await page.textContent('#cqTable');
 check(tbl.includes('RESULT-FOR-' + ids[0]), 'result saved for the solved number');
 check(tbl.includes('RESULT-FOR-' + ids[1]), 'the number with wrong answers got its real result');
 check(tbl.includes('انتهت الجلسة'), 'a final finish-query error is recorded and the run moved on');
+check((await page.$eval('#cqLast', (e) => e.className)).includes('bad') && (await page.textContent('#cqLastBody')) === 'الخدمة رفضت الرقم', 'a final error is shown in the last-result box (red)');
 check(tbl.includes('الخدمة رفضت الرقم'), 'start-query error shown and the run moved on');
 await page.waitForFunction(() => !document.querySelector('#cqTable').textContent.includes('جارٍ الحفظ'));
 const saved = dbRows.filter((r) => ids.includes(r.id_number));

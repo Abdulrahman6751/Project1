@@ -83,6 +83,8 @@ window.I18N_EN = {
     'لا يمكن الاستعلام آلياً': 'Cannot be checked automatically',
     'اضغط لنسخ الرقم': 'Click to copy the number',
     'نسخ': 'Copy',
+    'نتيجة الرقم السابق': 'Result of the previous number',
+    'خطأ في الرقم السابق': 'Error on the previous number',
     'دخول الموظف': 'Staff sign-in',
     'دخول': 'Sign in',
     'خروج': 'Sign out',

@@ -101,7 +101,8 @@
         ...R.people.map((p) => ({ id: p.id, name: p.names[0] || '', rows: p.sources.length, status: 'pending', result: '', error: '', at: '' })),
         ...R.others.map((p) => ({ id: C.displayId(p), name: p.names[0] || '', rows: p.sources.length, status: 'invalid', result: '', error: 'ليس رقم هوية وطنية أو إقامة صالحاً (فارغ أو رقم حدود أو جواز أو ناقص)', at: '' })),
       ];
-      st.idx = -1; st.session = null; st.exported = true; st.netErrors = 0;
+      st.idx = -1; st.session = null; st.exported = true; st.netErrors = 0; st.last = null;
+      $('#cqLast').hidden = true;
       status.textContent = '';
       if (!R.people.length) {
         status.className = 'status err';
@@ -239,6 +240,7 @@
       st.exported = false;
       setMsg('تم الاستعلام — الرقم التالي...');
       st.session = null;
+      showLast(item);
       saveItem(item);
       next();
     } catch (e) {
@@ -263,6 +265,7 @@
   function fail(item, e) {
     Object.assign(item, { status: 'failed', error: e.message || String(e), at: new Date().toISOString() });
     st.exported = false; st.session = null;
+    showLast(item);
     saveItem(item);
     if (e.net && ++st.netErrors >= STOP_AFTER_NET_ERRORS) {
       renderResults();
@@ -293,6 +296,20 @@
       img.removeAttribute('src'); img.hidden = true; wrap.dataset.wait = waitText || '';
       $('#cqForm').hidden = true;
     }
+  }
+  /** The number just finished: its full result (or final error) stays on screen while the next number runs. */
+  function showLast(item) {
+    st.last = item;
+    $('#cqLast').hidden = false;
+    $('#cqLast').className = 'cq-last' + (item.status === 'success' ? '' : ' bad');
+    $('#cqLastTitle').textContent = item.status === 'success' ? 'نتيجة الرقم السابق' : 'خطأ في الرقم السابق';
+    $('#cqLastId').replaceChildren(data(item.id), ...(item.name ? [' — ', data(item.name)] : []));
+    $('#cqLastBody').textContent = item.status === 'success' ? (item.result || '—') : item.error;
+    renderLastSave();
+  }
+  function renderLastSave() {
+    const x = st.last; if (!x || $('#cqLast').hidden) return;
+    $('#cqLastSave').replaceChildren(x.save ? el('span', { class: 'pill cq-sv-' + x.save, title: x.saveErr || undefined }, SAVE[x.save]) : '');
   }
   function setMsg(text, err) { const m = $('#cqRunMsg'); m.className = 'chi-status' + (err ? ' err' : ''); m.textContent = text; }
 
@@ -326,6 +343,7 @@
         el('td', { class: 'num' }, data(fmtDT(x.at))),
         el('td', {}, x.save ? el('span', { class: 'pill cq-sv-' + x.save, title: x.saveErr || undefined }, SAVE[x.save]) : '')))))));
     $('#cqResave').hidden = !st.items.some((x) => x.save === 'unsaved');
+    renderLastSave();
   }
 
   /* ---------------- database ---------------- */
