@@ -30,6 +30,7 @@ const dbRows = [{ id: 'row-older', id_number: '1999999990', status: 'success', r
 let rowSeq = 0;
 let dbDown = false, isStaff = false, isAdmin = false, lastLoginEmail = '';
 const rpcCalls = [];
+const settings = { wait_seconds: 120, staff_can_hide: true }; // public.app_settings
 const staffList = [{ user_id: 'u1', username: 'testuser', note: '', is_admin: true, added_at: '2026-01-01T00:00:00Z', last_sign_in_at: null }];
 const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = b64u({ alg: 'HS256', typ: 'JWT' }) + '.' + b64u({ sub: 'u1', role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 }) + '.sig';
@@ -101,14 +102,20 @@ await ctx.route(SB + '/**', async (route) => {
     const ok = (v) => route.fulfill({ status: 200, headers, body: JSON.stringify(v) });
     const denied = () => route.fulfill({ status: 403, headers, body: JSON.stringify({ code: '42501', message: 'not allowed' }) });
     if (fn === 'is_admin') return ok(isAdmin);
+    if (fn === 'hide_results' && !isAdmin && !settings.staff_can_hide) return route.fulfill({ status: 403, headers, body: JSON.stringify({ code: '42501', message: 'الحذف موقوف للموظفين من لوحة الإدارة' }) });
     if (fn === 'hide_results') { let n = 0; for (const r of dbRows) if (b.p_ids.includes(r.id) && !r.hidden_at) { r.hidden_at = new Date().toISOString(); r.hidden_by = 'u1'; n++; } return ok(n); }
     if (!isAdmin) return denied();
     if (fn === 'restore_results') { let n = 0; for (const r of dbRows) if (b.p_ids.includes(r.id) && r.hidden_at) { r.hidden_at = null; r.hidden_by = null; n++; } return ok(n); }
     if (fn === 'admin_usernames') return ok(b.p_ids.map((id) => ({ user_id: id, username: id === 'u1' ? 'testuser' : 'other' })));
     if (fn === 'admin_list_staff') return ok(staffList);
+    if (fn === 'admin_stats') return ok({ staff: staffList.length, admins: staffList.filter((u) => u.is_admin).length, records: dbRows.filter((r) => !r.hidden_at).length,
+      success: dbRows.filter((r) => !r.hidden_at && r.status === 'success').length, failed: dbRows.filter((r) => !r.hidden_at && r.status !== 'success').length,
+      hidden: dbRows.filter((r) => r.hidden_at).length, today: dbRows.length });
+    if (fn === 'admin_save_settings') { Object.assign(settings, { wait_seconds: b.p_wait_seconds, staff_can_hide: b.p_staff_can_hide }); return ok(null); }
     if (fn === 'admin_create_staff') { staffList.push({ user_id: 'u' + (staffList.length + 1), username: b.p_username, note: b.p_note, is_admin: b.p_admin, added_at: new Date().toISOString(), last_sign_in_at: null }); return ok('new-id'); }
     return ok(null);
   }
+  if (url.pathname === '/rest/v1/app_settings') return route.fulfill({ status: 200, headers, body: JSON.stringify(Object.assign({ id: 1 }, settings)) });
   if (url.pathname === '/rest/v1/insurance_results') {
     const auth = req.headers()['authorization'] || '';
     if (!auth.includes(jwt)) return route.fulfill({ status: 401, headers, body: JSON.stringify({ message: 'permission denied for table insurance_results' }) });
@@ -296,6 +303,7 @@ const clickIn = (sel, id, btn) => page.evaluate(([sel, id, btn]) => { const tr =
 const shownRows = (await histIds()).length;
 check((await page.$$eval('#cqHistTable .cq-del', (b) => b.length)) === shownRows && !(await page.$('#cqHistTable .cq-purge')) && await page.isHidden('#cqStaff') && await page.isHidden('#cqAdminBadge'),
   'an employee has «حذف» on every record (theirs and others\'), no «حذف نهائي», no staff panel');
+check(await page.isHidden('#navAdmin'), 'an employee does not see «لوحة الإدارة» in the sidebar');
 const before2 = dbRows.length;
 check(await clickIn('#cqHistTable', '1999999990', '.cq-del'), 'an employee can delete another employee\'s record');
 await page.waitForFunction(() => ![...document.querySelectorAll('#cqHistTable tbody tr')].some((r) => r.textContent.includes('OLDER-RESULT')));
@@ -323,6 +331,23 @@ check(await clickIn('#cqHistTable', victim.id_number, '.cq-purge'), 'admin has �
 await page.waitForFunction((n) => document.querySelectorAll('#cqHistTable tbody tr').length === n, before2 - 2);
 check(!dbRows.includes(victim) && dbRows.length === before2 - 1, '«حذف نهائي» removes the record from the database');
 await page.click('#cqHistFilter [data-f="all"]');
+// admin panel: figures, settings, staff
+check(await page.isVisible('#navAdmin'), 'the admin sees «لوحة الإدارة» in the sidebar');
+await page.click('#navAdmin');
+check(await page.isVisible('#v-admin') && await page.isHidden('#v-cq') && (await page.textContent('#viewTitle')) === 'لوحة الإدارة', '«لوحة الإدارة» opens as its own page');
+await page.waitForSelector('#admStats .kpi');
+check((await page.textContent('#admStats [data-k="records"] .v')) === String(dbRows.filter((r) => !r.hidden_at).length) && (await page.textContent('#admStats')).includes('الموظفون'), 'the panel shows the figures from admin_stats');
+check((await page.inputValue('#admWait')) === '120' && await page.isChecked('#admCanHide'), 'the settings form shows the saved settings');
+await page.fill('#admWait', '10'); await page.click('#admSave');
+check((await page.textContent('#admMsg')).includes('بين 30 و600') && settings.wait_seconds === 120, 'a wait outside 30–600 is refused before sending');
+await page.fill('#admWait', '90'); await page.uncheck('#admCanHide'); await page.click('#admSave');
+await page.waitForFunction(() => document.querySelector('#admMsg').textContent.includes('حُفظت'));
+check(settings.wait_seconds === 90 && settings.staff_can_hide === false, 'the admin saves the settings (wait 90 s, staff may not delete)');
+check((await page.$$eval('#cqHistTable .cq-del', (b) => b.length)) > 0, 'the admin can still delete when staff may not');
+await page.click('#admShowHidden');
+check(await page.isVisible('#v-cq') && (await page.getAttribute('#cqHistFilter [data-f="hidden"]', 'aria-pressed')) === 'true', '«عرض السجلات المحذوفة» opens the history on the deleted records');
+await page.click('#cqHistFilter [data-f="all"]');
+await page.click('#navAdmin');
 // staff panel
 await page.waitForSelector('#cqStaff:not([hidden]) #cqStaffTable tbody tr');
 check((await page.textContent('#cqStaffTable')).includes('testuser') && (await page.textContent('#cqStaffTable')).includes('(أنت)'), 'admin sees the staff list');
@@ -334,6 +359,14 @@ const cr = rpcCalls.find((c) => c.fn === 'admin_create_staff');
 check(cr && cr.b.p_username === 'new.staff' && cr.b.p_password === 'long-enough-pw' && (await page.inputValue('#cqNewPass')) === '', 'admin creates a staff account from the page (form cleared)');
 await page.screenshot({ path: out + '/6-admin.png', fullPage: true });
 isAdmin = false;
+// an employee while the admin has switched deleting off: no «حذف», no tick boxes, no admin page
+await page.click('#nav [data-view="cq"]');
+await page.click('#cqLogout'); await page.waitForSelector('#cqLogin:not([hidden])');
+await page.fill('#cqEmail', 'TestUser'); await page.fill('#cqPass', 'pw-test'); await page.click('#cqLoginBtn');
+await page.waitForSelector('#cqHistTable tbody tr');
+check(!(await page.$('#cqHistTable .cq-del')) && !(await page.$('#cqHistTable .cq-hsel')) && await page.isHidden('#navAdmin'), 'staff_can_hide off: an employee has no «حذف» and no admin page');
+check(await page.evaluate(() => document.querySelector('#v-admin').classList.contains('on')) === false, 'the admin page is not open for an employee');
+settings.staff_can_hide = true; settings.wait_seconds = 120;
 
 // database down: the result is kept on the page, marked «لم يُحفظ», and «إعادة الحفظ» sends it later
 dbDown = true;
@@ -408,6 +441,14 @@ await p2.setInputFiles('#cqFile', out + '/odd.xlsx');
 await p2.waitForSelector('#cqPreview:not([hidden]) #cqStart');
 const pv2 = await p2.textContent('#cqPreview');
 check(pv2.includes('1 رقماً فريداً سيُستعلم عنه') && pv2.includes('3000000001') && pv2.includes('غير معتادة') && pv2.includes('1 لا يُستعلم عنه'), 'a number with another prefix (border number) is queried; one with letters is not');
+await p2.click('#cqCancel');
+// a long file: every row is listed in the preview (not only the first 50)
+const big = [['الاسم', 'رقم الهوية'], ...Array.from({ length: 120 }, (_, i) => ['P' + i, String(3000000100 + i)])];
+const wb3 = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb3, XLSX.utils.aoa_to_sheet(big), 'Sheet1');
+XLSX.writeFile(wb3, out + '/big.xlsx');
+await p2.setInputFiles('#cqFile', out + '/big.xlsx');
+await p2.waitForSelector('#cqPreview:not([hidden]) #cqStart');
+check((await p2.$$eval('#cqPreview tbody tr', (r) => r.length)) === 120 && !(await p2.textContent('#cqPreview')).includes('تُعرض أول') && (await p2.textContent('#cqPreview')).includes('3000000219'), 'a 120-row file: the preview lists all 120 rows');
 await p2.click('#cqCancel');
 await p2.setInputFiles('#cqFile', xlsxPath);
 await p2.waitForSelector('#cqPreview #cqStart:not([disabled])', { timeout: 10000 });

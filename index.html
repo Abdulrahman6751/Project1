@@ -62,6 +62,8 @@
       <div class="nav-group">التأمين الصحي</div>
       <button type="button" data-view="chi"><svg class="i"><use href="#i-shield"/></svg><span>التحقق من التأمين الصحي</span></button>
       <button type="button" data-view="cq"><svg class="i"><use href="#i-id"/></svg><span>التحقق من التأمين الصحي (كابتشا)</span></button>
+      <div class="nav-group" id="navAdminGroup" hidden>الإدارة</div>
+      <button type="button" data-view="admin" id="navAdmin" hidden><svg class="i"><use href="#i-lock"/></svg><span>لوحة الإدارة</span></button>
     </nav>
     <div class="side-card">
       <div class="side-card-h"><svg class="i sm"><use href="#i-lock"/></svg><b>معالجة محلية 100%</b></div>
@@ -287,8 +289,37 @@
           <button class="btn small" type="button" id="cqHistMore" hidden>تحميل المزيد</button>
         </section>
 
+      </section>
+
+      <!-- ------------------------------ admin panel: only the admin account sees it ------------------------------ -->
+      <section class="view" id="v-admin">
+        <div class="page-h">
+          <h1>لوحة الإدارة</h1>
+          <p>للمسؤول فقط: أرقام عامة، إعدادات صفحة الاستعلام لكل الموظفين، وإدارة حسابات الموظفين.</p>
+        </div>
+        <div class="tbar adm-bar"><button class="btn small" type="button" id="admRefresh">تحديث الأرقام</button></div>
+        <div class="kpis" id="admStats"></div>
+
+        <section class="card" id="admSettingsCard">
+          <div class="tbar"><h3>الإعدادات</h3></div>
+          <form id="admSettings" class="adm-settings" autocomplete="off" novalidate>
+            <label class="adm-field"><b>مهلة انتظار الإضافة (بالثواني)</b>
+              <input type="number" id="admWait" min="30" max="600" step="5" dir="ltr" required>
+              <span class="muted">كم تنتظر الصفحة صورة التحقق أو النتيجة قبل أن تعرض «لم تصل». من 30 إلى 600.</span></label>
+            <label class="chi-chk adm-field"><input type="checkbox" id="admCanHide"> <span><b>السماح للموظفين بحذف السجلات</b><br><span class="muted">الحذف يُخفي السجل فقط ويبقى محفوظاً؛ أنت وحدك ترى المحذوفة وتستعيدها أو تحذفها نهائياً.</span></span></label>
+            <div><button class="btn primary" type="submit" id="admSave">حفظ الإعدادات</button></div>
+          </form>
+          <p class="chi-status" id="admMsg" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="card" id="admHiddenCard">
+          <div class="tbar"><h3>السجلات المحذوفة</h3></div>
+          <p class="muted">السجلات التي حذفها الموظفون تبقى محفوظة. اعرضها في سجل الاستعلامات لتستعيدها أو تحذفها نهائياً.</p>
+          <button class="btn" type="button" id="admShowHidden">عرض السجلات المحذوفة</button>
+        </section>
+
         <section class="card" id="cqStaff" hidden>
-          <div class="tbar"><h3>إدارة الموظفين</h3><span class="info">للمسؤول فقط</span></div>
+          <div class="tbar"><h3>إدارة الموظفين</h3><span class="info">إضافة حساب، تغيير كلمة المرور، صلاحية المسؤول، الإزالة</span></div>
           <form id="cqStaffAdd" class="cq-staffadd" autocomplete="off">
             <input type="text" id="cqNewUser" dir="ltr" placeholder="اسم المستخدم" autocapitalize="none" spellcheck="false" required>
             <input type="password" id="cqNewPass" dir="ltr" placeholder="كلمة المرور (8 أحرف على الأقل)" autocomplete="new-password" required>

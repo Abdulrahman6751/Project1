@@ -507,3 +507,12 @@ table.dt.cq-dt tr.cq-hidden td { opacity: .75; }
 .cq-hidinfo { display: inline-block; margin-top: 4px; white-space: nowrap; }
 .cq-staffadd { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
 .cq-staffadd input[type=text], .cq-staffadd input[type=password] { flex: 1 1 160px; min-width: 140px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: var(--surface); color: var(--ink); }
+/* admin panel */
+#v-admin > .card { margin-top: 16px; }
+.adm-bar { justify-content: flex-end; margin-bottom: 10px; }
+.adm-settings { display: grid; gap: 14px; max-width: 640px; }
+.adm-field { display: flex; flex-direction: column; gap: 6px; }
+.adm-field.chi-chk { flex-direction: row; align-items: flex-start; gap: 8px; }
+.adm-field input[type=number] { width: 140px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: var(--surface); color: var(--ink); }
+.cq-prevscroll { max-height: 520px; overflow-y: auto; }
+.cq-prevscroll thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); }
