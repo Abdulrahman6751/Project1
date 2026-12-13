@@ -31,8 +31,8 @@ let dbDown = false, isStaff = false, lastLoginEmail = '';
 const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = b64u({ alg: 'HS256', typ: 'JWT' }) + '.' + b64u({ sub: 'u1', role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 }) + '.sig';
 // fake extension (runs in the page before the app): same message names and same-window posting as the real one
-const FAKE_EXT = ({ png, png2, rejectId, htmlId, chiId }) => {
-  window.CQ_EXT_TIMEOUTS = { captcha: 1500, result: 1500 };
+const FAKE_EXT = ({ png, png2, rejectId, htmlId, chiId, realTimeouts }) => {
+  if (!realTimeouts) window.CQ_EXT_TIMEOUTS = { captcha: 1500, result: 1500 };
   const X = window.__ext = { mode: 'ok', delay: 20, seen: { start: [], submit: [] }, current: null };
   window.addEventListener('message', (ev) => {
     if (ev.source !== window) return;
@@ -41,6 +41,7 @@ const FAKE_EXT = ({ png, png2, rejectId, htmlId, chiId }) => {
     if (d.type === 'START_QUERY_FROM_UI') {
       X.seen.start.push(d.idNumber); X.current = d.idNumber;
       if (X.mode === 'silent') return;
+      if (X.mode === 'hang') return setTimeout(() => window.postMessage({ type: 'EXTENSION_PROCESSING_TO_UI' }, '*'), 1000); // slow site
       if (X.mode === 'auto') { // the extension works on its own: processing notice, then the final result
         const id = d.idNumber;
         setTimeout(() => window.postMessage({ type: 'EXTENSION_PROCESSING_TO_UI' }, '*'), X.delay);
@@ -271,10 +272,11 @@ check((await page.textContent('.cq-bg-banner')).includes('يرجى عدم إغل
 await page.setInputFiles('#cqFile', xlsxPath);
 await page.waitForSelector('#cqPreview #cqStart:not([disabled])');
 await page.click('#cqStart');
-await page.waitForFunction(() => document.querySelector('#cqImgWrap').dataset.wait === 'جاري معالجة الطلب بواسطة المساعد الآلي...');
+await page.waitForFunction(() => document.querySelector('#cqImgWrap').dataset.wait.startsWith('جاري معالجة الطلب بواسطة المساعد الآلي...'));
 check(await page.isHidden('#cqImg') && await page.isHidden('#cqForm') && (await page.$('#cqImgWrap.cq-loading')), 'after START: loading state with no CAPTCHA image and no input');
-await page.waitForFunction(() => document.querySelector('#cqImgWrap').dataset.wait === 'جاري جلب النتيجة النهائية من الموقع...');
-check((await page.textContent('#cqRunMsg')) === '' && (await page.$('#cqImgWrap.cq-loading')), 'EXTENSION_PROCESSING_TO_UI turns the message to «جاري جلب النتيجة النهائية من الموقع...»');
+check(/المهلة المتبقية \d+ ث/.test(await page.$eval('#cqImgWrap', (w) => w.dataset.wait)), 'a countdown of the time left is shown while waiting');
+await page.waitForFunction(() => document.querySelector('#cqImgWrap').dataset.wait.startsWith('جاري جلب النتيجة... (قد تستغرق العملية حتى 30 ثانية)'));
+check((await page.textContent('#cqRunMsg')) === '' && (await page.$('#cqImgWrap.cq-loading')), 'EXTENSION_PROCESSING_TO_UI turns the message to «جاري جلب النتيجة... (قد تستغرق العملية حتى 30 ثانية)» and keeps waiting');
 await page.locator('#cqRun').screenshot({ path: out + '/4-auto-loading.png' });
 await page.waitForFunction(() => document.querySelector('#cqNowTitle').textContent.includes('اكتمل'), null, { timeout: 20000 });
 await page.waitForFunction(() => !document.querySelector('#cqTable').textContent.includes('جارٍ الحفظ'));
@@ -306,6 +308,27 @@ await p2.waitForSelector('#cqPreview #cqStart:not([disabled])', { timeout: 10000
 await p2.click('#cqStart');
 await p2.waitForFunction(() => document.querySelector('#cqRunMsg').textContent.includes('لم ترد إضافة CHI Helper'), null, { timeout: 10000 });
 check((await p2.textContent('#cqPause')).includes('متابعة') && (await p2.$$eval('#cqTable .cq-s-failed, #cqTable .cq-ins-error', (e) => e.length)) === 0, 'without the extension the run pauses with an install message and records no errors');
+
+// real 120 s limit (fake clock): the extension says it is processing, then is slow — no error before 120 s
+const p3 = await ctx.newPage();
+p3.on('pageerror', (e) => errors.push('pageerror(p3): ' + e.message));
+p3.on('dialog', (d) => d.accept());
+await p3.clock.install();
+await p3.addInitScript(FAKE_EXT, { png: PNG, png2: PNG2, rejectId: ids[3], htmlId: ids[1], chiId: ids[0], realTimeouts: true });
+await p3.goto('file://' + new URL('../dist/index.html', import.meta.url).pathname);
+await p3.evaluate(() => { window.__ext.mode = 'hang'; });
+await p3.click('#nav [data-view="cq"]');
+await p3.setInputFiles('#cqFile', xlsxPath);
+await p3.waitForSelector('#cqPreview #cqStart:not([disabled])', { timeout: 10000 });
+await p3.click('#cqStart');
+await p3.clock.runFor(2000); // processing notice arrives after 1 s → the full 120 s start again
+check((await p3.$eval('#cqImgWrap', (w) => w.dataset.wait)).includes('المهلة المتبقية 119 ث'), 'after EXTENSION_PROCESSING_TO_UI the wait restarts at 120 s and keeps going');
+await p3.clock.runFor(100000);
+const noErrYet = (await p3.$$eval('#cqTable .cq-ins-error', (e) => e.length)) === 0 && !(await p3.textContent('#cqRunMsg')).includes('لم تصل النتيجة');
+check(noErrYet && (await p3.textContent('#cqNow')).includes(ids[0]) && (await p3.$eval('#cqImgWrap', (w) => w.dataset.wait)).includes('المهلة المتبقية 19 ث'), 'no «لم تصل النتيجة» error at 101 s: still waiting on the same number');
+await p3.clock.runFor(20000);
+const afterMsg = await p3.textContent('#cqRunMsg') + ' ' + await p3.textContent('#cqTable');
+check(afterMsg.includes('لم تصل النتيجة'), '«لم تصل النتيجة» appears only once the 120 s have run out');
 
 console.log('errors:', errors.length ? errors : 'none');
 await browser.close();

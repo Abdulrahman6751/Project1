@@ -2051,6 +2051,7 @@ window.I18N_EN = {
     'لا يمكن الاستعلام آلياً': 'Cannot be checked automatically',
     'اضغط لنسخ الرقم': 'Click to copy the number',
     'نسخ': 'Copy',
+    'جاري جلب النتيجة... (قد تستغرق العملية حتى 30 ثانية)': 'Fetching the result... (this can take up to 30 seconds)',
     'جاري معالجة الطلب بواسطة المساعد الآلي...': 'The assistant is processing the request...',
     'جاري جلب النتيجة النهائية من الموقع...': 'Fetching the final result from the site...',
     '⚠️ يرجى عدم إغلاق المتصفح أو التنقل لصفحة أخرى، النظام يقوم بالمعالجة في الخلفية.': '⚠️ Please do not close the browser or leave this page; the system is processing in the background.',
@@ -4797,9 +4798,10 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   if (!$('#v-cq') || !C || !E) return;
 
   const MSG = { start: 'START_QUERY_FROM_UI', submit: 'SUBMIT_CAPTCHA_FROM_UI', captcha: 'CAPTCHA_READY_TO_UI', processing: 'EXTENSION_PROCESSING_TO_UI', result: 'RESULT_READY_TO_UI' };
-  const LOADING = 'جاري معالجة الطلب بواسطة المساعد الآلي...', FETCHING = 'جاري جلب النتيجة النهائية من الموقع...';
+  const LOADING = 'جاري معالجة الطلب بواسطة المساعد الآلي...', FETCHING = 'جاري جلب النتيجة... (قد تستغرق العملية حتى 30 ثانية)';
   // waiting limits (a test may lower them through window.CQ_EXT_TIMEOUTS)
-  const T = Object.assign({ captcha: 30000, result: 90000 }, window.CQ_EXT_TIMEOUTS || {});
+  // every request waits up to 120 s; «لم تصل النتيجة» appears only once that time has really run out
+  const T = Object.assign({ captcha: 120000, result: 120000 }, window.CQ_EXT_TIMEOUTS || {});
   const STOP_AFTER_NET_ERRORS = 3; // the extension stopped answering: pause instead of failing every remaining number
   const TARGET_ORIGIN = /^https?:$/.test(location.protocol) ? location.origin : '*'; // file:// has no origin to name
   // Supabase project of the platform. The publishable key is public by design; access is decided by RLS
@@ -4849,11 +4851,19 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   /* ---------------- channel: CHI Helper extension ---------------- */
   class ChannelError extends Error { constructor(msg, net) { super(msg); this.net = !!net; } }
   const toExt = (msg) => window.postMessage(msg, TARGET_ORIGIN);
-  function clearWait() { if (st.wait) { clearTimeout(st.wait.timer); st.wait = null; } }
+  function clearWait() { if (st.wait) { clearTimeout(st.wait.timer); clearInterval(st.wait.tick); st.wait = null; } }
   function waitFor(kind, item) {
     clearWait();
-    const my = st.seq;
-    st.wait = { kind, item, my, timer: setTimeout(() => onTimeout(kind, item, my), T[kind] || T.result) };
+    const my = st.seq, ms = T[kind] || T.result, end = Date.now() + ms;
+    // countdown shown next to the loading text, checked every second
+    const tick = setInterval(() => { if (st.wait && st.wait.my === my) showCountdown(end); }, 1000);
+    st.wait = { kind, item, my, end, tick, timer: setTimeout(() => onTimeout(kind, item, my), ms) };
+    showCountdown(end);
+  }
+  function showCountdown(end) {
+    const wrap = $('#cqImgWrap'); if (!wrap || !wrap.classList.contains('cq-loading')) return;
+    const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+    wrap.dataset.wait = `${wrap.dataset.base || ''} — المهلة المتبقية ${fmtN(left)} ث`;
   }
   function onTimeout(kind, item, my) {
     if (!st.wait || st.wait.my !== my || st.wait.item !== item || !st.running) return;
@@ -4865,8 +4875,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   function onProcessing(d) {
     const w = st.wait, item = st.items[st.idx];
     if (!st.running || !w || !item || w.item !== item || !sameNumber(d, item)) return;
-    waitFor('result', item);
     if (!st.session) { showCaptcha(null, FETCHING); setMsg(''); }
+    waitFor('result', item); // keep waiting: the full 120 s start again
   }
   function setExtSeen() {
     if (st.extSeen) return;
@@ -5215,7 +5225,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       $('#cqForm').hidden = false;
       setTimeout(() => $('#cqAnswer').focus(), 0);
     } else {
-      img.removeAttribute('src'); img.hidden = true; wrap.dataset.wait = waitText || '';
+      img.removeAttribute('src'); img.hidden = true; wrap.dataset.wait = waitText || ''; wrap.dataset.base = waitText || '';
       wrap.classList.toggle('cq-loading', !!waitText);
       $('#cqForm').hidden = true;
     }

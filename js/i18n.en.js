@@ -83,6 +83,7 @@ window.I18N_EN = {
     'لا يمكن الاستعلام آلياً': 'Cannot be checked automatically',
     'اضغط لنسخ الرقم': 'Click to copy the number',
     'نسخ': 'Copy',
+    'جاري جلب النتيجة... (قد تستغرق العملية حتى 30 ثانية)': 'Fetching the result... (this can take up to 30 seconds)',
     'جاري معالجة الطلب بواسطة المساعد الآلي...': 'The assistant is processing the request...',
     'جاري جلب النتيجة النهائية من الموقع...': 'Fetching the final result from the site...',
     '⚠️ يرجى عدم إغلاق المتصفح أو التنقل لصفحة أخرى، النظام يقوم بالمعالجة في الخلفية.': '⚠️ Please do not close the browser or leave this page; the system is processing in the background.',
