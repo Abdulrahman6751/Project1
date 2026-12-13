@@ -694,7 +694,6 @@ table.dt.cq-dt td.num, table.dt.cq-dt .pill { white-space: nowrap; word-break: n
           <h1>التحقق من التأمين الصحي (كابتشا)</h1>
           <p><b>الاستعلام اليدوي (المستقر):</b> ارفع ملف Excel فيه أرقام الهوية / الإقامة، ثم اضغط «بدء». لكل رقم تظهر صورة التحقق، فتكتب الحل وتضغط Enter، فتُحفظ النتيجة وينتقل الاستعلام إلى الرقم التالي تلقائياً.</p>
         </div>
-        <div class="warn cq-ext-banner" role="note"><strong>⚠️ يجب تثبيت إضافة CHI Helper على متصفح Chrome لكي تعمل هذه الصفحة.</strong></div>
         <div class="upload-grid">
           <section class="card upload">
             <label class="drop" id="cqDrop" for="cqFile">
@@ -4992,6 +4991,16 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   // «البيانات الشخصية» and «بيانات التغطية». «label | value» (from an HTML table) and «label: value» are read too.
   const NO_INS = /ليس لديك تأمين|لا يوجد (لديك )?تأمين|لا توجد بيانات تأمين|غير مؤمن|no (active )?insurance/i;
   const HEADING = /^(ال)?بيانات\s+(ال)?(شخصية|التغطية|الوثيقة|التأمين|المشترك)$|^(personal|coverage|policy|insurance)\s+(data|details|information)$/i;
+  // The labels of the CHI result page, in the order they are shown (personal data, then coverage). A value can
+  // take more than one line (the company name comes in Arabic, then English), so a line is a label only when it
+  // is one of these; every other line belongs to the label above it.
+  const LABELS = ['رقم بطاقة الأحوال / الإقامة', 'الاسم', 'اسم المشترك', 'الجنسية', 'تاريخ الميلاد', 'الجنس', 'نوع المشترك', 'صلة القرابة', 'رقم المشترك',
+    'اسم شركة التأمين', 'الشبكة الطبية', 'رقم بوليصة التأمين', 'رقم الوثيقة', 'اسم حامل الوثيقة', 'الفئة', 'نسبة التحمل', 'حدود التغطية',
+    'تاريخ بداية التأمين', 'تاريخ الرفع', 'تاريخ انتهاء التأمين', 'حالة الوثيقة', 'حالة التأمين'];
+  const normLabel = (t) => String(t).replace(/[:：ـ]/g, '').replace(/\s*\/\s*/g, ' / ').replace(/\s+/g, ' ').trim()
+    .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').toLowerCase();
+  const LABEL_OF = new Map(LABELS.map((l) => [normLabel(l), l]));
+  const labelOrder = (k) => { const i = LABELS.indexOf(String(k).replace(/ \(\d+\)$/, '')); return i < 0 ? LABELS.length : i; };
   const parsed = new Map();
   /** → { kind: 'insured'|'none'|'unknown', fields: [[label, value]], note } */
   function parseResult(text) {
@@ -5002,24 +5011,41 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     const noLine = lines.find((l) => NO_INS.test(l));
     if (noLine) out = { kind: 'none', fields: [], note: noLine };
     else {
-      const fields = [], seen = {};
+      const fields = [], seen = {}, extra = [];
       const add = (k, v) => {
-        k = String(k).replace(/[:：]\s*$/, '').trim(); if (!k) return;
+        k = String(k).replace(/[:：]\s*$/, '').trim(); if (!k) return null;
         seen[k] = (seen[k] || 0) + 1;
-        fields.push([seen[k] > 1 ? `${k} (${seen[k]})` : k, String(v).trim()]);
+        const f = [seen[k] > 1 ? `${k} (${seen[k]})` : k, String(v).trim()];
+        fields.push(f); return f;
       };
-      let label = null;
-      const extra = []; // a line left without a value (a heading not in the list, or plain text): kept as a note
-      const flush = () => { if (label !== null) { extra.push(label); label = null; } };
-      for (const l of lines) {
-        if (HEADING.test(l)) { flush(); continue; }
-        const cells = l.split(' | ');
-        if (cells.length === 2) { flush(); add(cells[0], cells[1]); continue; }
-        const m = label === null && /^([^:：]{2,40})[:：]\s*(.+)$/.exec(l);
-        if (m && /[A-Za-z؀-ۿ]/.test(m[1])) { add(m[1], m[2]); continue; }
-        if (label === null) label = l; else { add(label, l); label = null; }
+      const known = lines.filter((l) => LABEL_OF.has(normLabel(l)) || LABEL_OF.has(normLabel(l.split(/[:：]/)[0]))).length;
+      if (known >= 2) {
+        // label dictionary: each known label opens a field, the lines under it (one or more) are its value
+        let cur = null;
+        for (const l of lines) {
+          if (HEADING.test(l)) { cur = null; continue; }
+          const cells = l.split(' | ');
+          if (cells.length === 2) { add(LABEL_OF.get(normLabel(cells[0])) || cells[0], cells[1]); cur = null; continue; }
+          const lab = LABEL_OF.get(normLabel(l));
+          if (lab) { cur = add(lab, ''); continue; }
+          const m = /^([^:：]{2,40})[:：]\s*(.+)$/.exec(l);
+          if (m && LABEL_OF.has(normLabel(m[1]))) { cur = add(LABEL_OF.get(normLabel(m[1])), m[2]); continue; }
+          if (cur) cur[1] = cur[1] ? `${cur[1]} / ${l}` : l; else extra.push(l);
+        }
+      } else {
+        // unknown layout: «label | value», «label: value», else a label line followed by its value line
+        let label = null;
+        const flush = () => { if (label !== null) { extra.push(label); label = null; } };
+        for (const l of lines) {
+          if (HEADING.test(l)) { flush(); continue; }
+          const cells = l.split(' | ');
+          if (cells.length === 2) { flush(); add(cells[0], cells[1]); continue; }
+          const m = label === null && /^([^:：]{2,40})[:：]\s*(.+)$/.exec(l);
+          if (m && /[A-Za-z؀-ۿ]/.test(m[1])) { add(m[1], m[2]); continue; }
+          if (label === null) label = l; else { add(label, l); label = null; }
+        }
+        flush();
       }
-      flush();
       out = fields.some((f) => f[1]) ? { kind: 'insured', fields, note: extra.join(' · ') } : { kind: 'unknown', fields: [], note: key.trim() };
     }
     parsed.set(key, out);
@@ -5042,7 +5068,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       if (!cols.includes(k)) { cols.push(k); dupId[k] = true; }
       if (dupId[k] && C.normalizeId(v) !== r.id) dupId[k] = false;
     }
-    return cols.filter((k) => !dupId[k]);
+    return cols.filter((k) => !dupId[k]).map((k, i) => [k, i]).sort((a, b) => labelOrder(a[0]) - labelOrder(b[0]) || a[1] - b[1]).map((x) => x[0]);
   }
   const fieldOf = (m, k) => { const f = m.fields.find((x) => x[0] === k); return f ? f[1] : ''; };
   function filterBar(cur, rows, onPick) {
@@ -5068,7 +5094,14 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       st.fileName = file.name;
       st.items = [
         ...R.people.map((p) => ({ id: p.id, name: p.names[0] || '', rows: p.sources.length, status: 'pending', result: '', error: '', at: '' })),
-        ...R.others.map((p) => ({ id: C.displayId(p), name: p.names[0] || '', rows: p.sources.length, status: 'invalid', result: '', error: 'ليس رقم هوية وطنية أو إقامة صالحاً (فارغ أو رقم حدود أو جواز أو ناقص)', at: '' })),
+        // any other number made only of digits (border number, other prefix, failed check digit) is queried too:
+        // the CHI site answers for it; only an empty cell or one with letters (passport) is left out
+        ...R.others.map((p) => {
+          const n = C.normalizeId(C.displayId(p));
+          return /^\d{6,15}$/.test(n)
+            ? { id: n, name: p.names[0] || '', rows: p.sources.length, status: 'pending', result: '', error: '', at: '', odd: true }
+            : { id: C.displayId(p), name: p.names[0] || '', rows: p.sources.length, status: 'invalid', result: '', error: 'لا يوجد رقم (خانة فارغة) أو فيه حروف مثل رقم الجواز', at: '' };
+        }),
       ];
       st.idx = -1; st.session = null; st.exported = true; st.netErrors = 0; st.last = null;
       $('#cqLast').hidden = true;
@@ -5098,7 +5131,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         el('div', {},
           el('h3', {}, 'معاينة قبل البدء'),
           el('p', { class: 'muted' }, data(st.fileName), ` — ${fmtN(R.counts.rows)} صفاً، ${fmtN(valid.length)} رقماً فريداً سيُستعلم عنه`,
-            invalid ? ` · ${fmtN(invalid)} لا يُستعلم عنه (رقم غير صالح أو فارغ)` : '',
+            valid.some((x) => x.odd) ? ` (منها ${fmtN(valid.filter((x) => x.odd).length)} بصيغة غير معتادة، مثل رقم الحدود)` : '',
+            invalid ? ` · ${fmtN(invalid)} لا يُستعلم عنه (خانة فارغة أو فيها حروف)` : '',
             R.counts.duplicateRows ? ` · ${fmtN(R.counts.duplicateRows)} صفاً مكرراً دُمج` : ''),
           cols.length ? el('p', { class: 'chi-natline' }, 'أعمدة الرقم المقروءة: ', cols.map((c, i) => [i ? '، ' : '', keep(el('b', {}, el('bdi', {}, c)))])) : ''),
         el('div', { class: 'chi-roster-act' },
@@ -5109,7 +5143,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         el('thead', {}, el('tr', {}, ['#', 'الاسم', 'رقم الهوية / الإقامة', 'الصفوف', 'الحالة'].map((h) => el('th', {}, h)))),
         el('tbody', {}, st.items.slice(0, SHOW).map((x, i) => el('tr', {},
           el('td', { class: 'num' }, i + 1), el('td', {}, data(x.name || '—')), el('td', { class: 'num' }, data(x.id || '—')),
-          el('td', { class: 'num' }, fmtN(x.rows)), el('td', {}, x.status === 'invalid' ? el('span', { class: 'pill cq-s-invalid' }, STATUS.invalid) : 'سيُستعلم عنه')))))),
+          el('td', { class: 'num' }, fmtN(x.rows)), el('td', {}, x.status === 'invalid' ? el('span', { class: 'pill cq-s-invalid' }, STATUS.invalid) : x.odd ? 'سيُستعلم عنه (رقم بصيغة غير معتادة)' : 'سيُستعلم عنه')))))),
       st.items.length > SHOW ? el('p', { class: 'muted' }, `تُعرض أول ${fmtN(SHOW)} صفاً من ${fmtN(st.items.length)}.`) : '');
     syncStart();
   }

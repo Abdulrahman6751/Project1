@@ -61,8 +61,11 @@ const FAKE_EXT = ({ png, png2, rejectId, htmlId, chiId, realTimeouts }) => {
       }
       if (d.text !== 'ok123') return reply({ type: 'CAPTCHA_READY_TO_UI', b64: png2, error: 'رمز خاطئ' });
       // synthetic results: CHI-style «label» / «value» lines, a «no insurance» HTML message, and an HTML table
+      // same layout as the CHI page: the company name takes two value lines (Arabic, then English)
       const chi = ['البيانات الشخصية', 'رقم بطاقة الأحوال / الإقامة', X.current, 'الجنس', 'Male / ذكر', 'نوع المشترك', 'مشترك أساسي / Main',
-        'رقم المشترك', 'TEST-0001', 'بيانات التغطية', 'شركة التأمين', 'TEST-INS'].join('\n');
+        'رقم المشترك', 'TEST-0001', 'بيانات التغطية', 'اسم شركة التأمين', 'شركة اختبار التعاونية', 'Test Cooperative Insurance Co',
+        'الشبكة الطبية', 'NET-9', 'رقم بوليصة التأمين', 'POL-123', 'الفئة', 'C1', 'نسبة التحمل', '20 %', 'حدود التغطية', '75',
+        'تاريخ الرفع', '2026-01-02', 'تاريخ انتهاء التأمين', '2027-01-01'].join('\n');
       reply({ type: 'RESULT_READY_TO_UI', result: X.current === chiId ? chi
         : X.current === htmlId ? '<div>ليس لديك تأمين صحي او تم ادخال رقم هوية/ اقامة خاطئ</div><img src=x onerror="window.__pwned=1"><script>window.__pwned=1</script>'
         : `<table><tr><th>شركة التأمين</th><td>TEST-INS</td></tr><tr><th>رقم الوثيقة</th><td>R-${X.current}</td></tr></table>` });
@@ -111,7 +114,7 @@ await page.click('#nav [data-view="cq"]');
 check(await page.isVisible('#v-cq'), 'session lookup page opens from the sidebar');
 check((await page.textContent('#nav [data-view="cq"]')).includes('التحقق من التأمين الصحي (كابتشا)') && (await page.textContent('#v-cq h1')).includes('التحقق من التأمين الصحي (كابتشا)'), 'the page is named «التحقق من التأمين الصحي (كابتشا)»');
 check(!(await page.$('#cqAgree')) && !(await page.$('.cq-consent')), 'no data-protection acknowledgment box');
-check((await page.textContent('.cq-ext-banner')).includes('يجب تثبيت إضافة CHI Helper على متصفح Chrome'), 'the page warns that the CHI Helper extension is required');
+check(!(await page.$('.cq-ext-banner')) && !(await page.textContent('#v-cq')).includes('يجب تثبيت إضافة'), 'no «يجب تثبيت الإضافة» banner');
 await page.setInputFiles('#cqFile', xlsxPath);
 await page.waitForSelector('#cqPreview:not([hidden]) #cqStart');
 const prev = await page.textContent('#cqPreview');
@@ -186,7 +189,13 @@ const tbl = await page.textContent('#cqTable');
 const heads = await page.$$eval('#cqTable thead th', (t) => t.map((x) => x.textContent));
 const rowOf = (id) => page.$$eval('#cqTable tbody tr', (trs, id) => { const tr = trs.find((r) => r.children[1].textContent === id); return tr ? [...tr.children].map((c) => c.textContent) : null; }, id);
 const r0 = await rowOf(ids[0]), r1 = await rowOf(ids[1]);
-check(['الجنس', 'نوع المشترك', 'رقم المشترك', 'شركة التأمين', 'التأمين'].every((h) => heads.includes(h)), 'each field of the result gets its own column');
+const want = ['الجنس', 'نوع المشترك', 'رقم المشترك', 'اسم شركة التأمين', 'الشبكة الطبية', 'رقم بوليصة التأمين', 'الفئة', 'نسبة التحمل', 'حدود التغطية', 'تاريخ الرفع', 'تاريخ انتهاء التأمين'];
+check(want.every((h) => heads.includes(h)), 'each field of the result gets its own column');
+check(want.every((h, i) => !i || heads.indexOf(want[i - 1]) < heads.indexOf(h)), 'columns follow the order of the CHI page');
+const cell = (r, h) => r && r[heads.indexOf(h)];
+check(cell(r0, 'اسم شركة التأمين') === 'شركة اختبار التعاونية / Test Cooperative Insurance Co' && cell(r0, 'الشبكة الطبية') === 'NET-9' && cell(r0, 'رقم بوليصة التأمين') === 'POL-123'
+  && cell(r0, 'الفئة') === 'C1' && cell(r0, 'نسبة التحمل') === '20 %' && cell(r0, 'حدود التغطية') === '75' && cell(r0, 'تاريخ الرفع') === '2026-01-02' && cell(r0, 'تاريخ انتهاء التأمين') === '2027-01-01'
+  && !cell(r0, 'ملاحظة'), 'a two-line value (company in Arabic and English) stays in its column; every label keeps its own value');
 check(!heads.includes('رقم بطاقة الأحوال / الإقامة'), 'the ID field of the result is not repeated as a column');
 check(r0 && r0[heads.indexOf('الجنس')] === 'Male / ذكر' && r0[heads.indexOf('رقم المشترك')] === 'TEST-0001' && r0[heads.indexOf('التأمين')] === 'مؤمَّن', 'the solved number shows its values under the right columns, marked «مؤمَّن»');
 check(r1 && r1[heads.indexOf('التأمين')] === 'بدون تأمين' && r1[heads.indexOf('ملاحظة')].includes('ليس لديك تأمين'), 'the number with wrong answers got its real result: «بدون تأمين» with the message');
@@ -309,6 +318,14 @@ p2.on('pageerror', (e) => errors.push('pageerror(p2): ' + e.message));
 await p2.addInitScript(() => { window.CQ_EXT_TIMEOUTS = { captcha: 1200, result: 1200 }; });
 await p2.goto('file://' + new URL('../dist/index.html', import.meta.url).pathname);
 await p2.click('#nav [data-view="cq"]');
+const ws2 = XLSX.utils.aoa_to_sheet([['الاسم', 'رقم الهوية'], ['F', '3000000001'], ['G', 'AB12345']]);
+const wb2 = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb2, ws2, 'Sheet1');
+XLSX.writeFile(wb2, out + '/odd.xlsx');
+await p2.setInputFiles('#cqFile', out + '/odd.xlsx');
+await p2.waitForSelector('#cqPreview:not([hidden]) #cqStart');
+const pv2 = await p2.textContent('#cqPreview');
+check(pv2.includes('1 رقماً فريداً سيُستعلم عنه') && pv2.includes('3000000001') && pv2.includes('غير معتادة') && pv2.includes('1 لا يُستعلم عنه'), 'a number with another prefix (border number) is queried; one with letters is not');
+await p2.click('#cqCancel');
 await p2.setInputFiles('#cqFile', xlsxPath);
 await p2.waitForSelector('#cqPreview #cqStart:not([disabled])', { timeout: 10000 });
 await p2.click('#cqStart');
