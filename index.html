@@ -270,6 +270,7 @@
             <button class="btn small" type="button" id="cqRetry" hidden>إعادة محاولة الأخطاء</button>
             <button class="btn small" type="button" id="cqResave" hidden>إعادة الحفظ</button>
             <button class="btn small primary" type="button" id="cqExport"><svg class="i sm"><use href="#i-download"/></svg><span>تصدير Excel</span></button>
+            <button class="btn small" type="button" id="cqExportOrig" hidden title="نفس الملف الذي رفعته بأعمدته، مضافاً إليه أعمدة نتيجة التأمين"><svg class="i sm"><use href="#i-xls"/></svg><span>تصدير الملف الأصلي مع النتائج</span></button>
           </div>
           <div id="cqFilter"></div>
           <div id="cqTable"></div>
@@ -306,10 +307,33 @@
             <label class="adm-field"><b>مهلة انتظار الإضافة (بالثواني)</b>
               <input type="number" id="admWait" min="30" max="600" step="5" dir="ltr" required>
               <span class="muted">كم تنتظر الصفحة صورة التحقق أو النتيجة قبل أن تعرض «لم تصل». من 30 إلى 600.</span></label>
+            <label class="adm-field"><b>مدة «استُعلم سابقاً» (بالأيام)</b>
+              <input type="number" id="admPrevDays" min="0" max="365" step="1" dir="ltr" required>
+              <span class="muted">رقم له نتيجة ناجحة محفوظة خلال هذه المدة لا يُعاد الاستعلام عنه عند رفع الملف مرة أخرى. 0 = يُستعلم عن الكل دائماً.</span></label>
+            <label class="adm-field"><b>تنبيه «قريب الانتهاء» (بالأيام)</b>
+              <input type="number" id="admExpiryDays" min="1" max="365" step="1" dir="ltr" required>
+              <span class="muted">يُعلَّم التأمين الذي ينتهي خلال هذه المدة، والمنتهي، اعتماداً على «تاريخ انتهاء التأمين» في النتيجة.</span></label>
             <label class="chi-chk adm-field"><input type="checkbox" id="admCanHide"> <span><b>السماح للموظفين بحذف السجلات</b><br><span class="muted">الحذف يُخفي السجل فقط ويبقى محفوظاً؛ أنت وحدك ترى المحذوفة وتستعيدها أو تحذفها نهائياً.</span></span></label>
             <div><button class="btn primary" type="submit" id="admSave">حفظ الإعدادات</button></div>
           </form>
           <p class="chi-status" id="admMsg" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="card" id="admCountsCard">
+          <div class="tbar"><h3>استعلامات كل موظف</h3><span class="info">اليوم بتوقيت الرياض</span></div>
+          <div id="admCounts"></div>
+        </section>
+
+        <section class="card" id="admLogCard">
+          <div class="tbar"><h3>سجل النشاط</h3>
+            <select id="admLogFilter" aria-label="تصفية سجل النشاط">
+              <option value="all">كل العمليات</option>
+              <option value="records">حذف واستعادة السجلات</option>
+              <option value="staff">الموظفون</option>
+              <option value="settings">الإعدادات</option>
+            </select>
+            <span class="info">آخر 200 عملية</span></div>
+          <div id="admLog"></div>
         </section>
 
         <section class="card" id="admHiddenCard">

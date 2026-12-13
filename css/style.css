@@ -500,6 +500,11 @@ table.dt.cq-dt .cq-selcol { width: 28px; min-width: 28px; padding-inline: 6px; }
 .pill.cq-sv-prev { background: var(--brand-50); color: var(--brand-600); }
 .btn.cq-pick { white-space: nowrap; }
 .cq-prevline:empty { display: none; }
+.pill.cq-exp-soon { background: var(--warn-bg, #fff4e0); color: var(--warn, #a15c00); margin-inline-start: 4px; }
+.pill.cq-exp-gone { background: var(--bad-bg); color: var(--bad); margin-inline-start: 4px; }
+.cq-prevsearch { display: flex; gap: 10px; align-items: center; margin: 8px 0; }
+.cq-prevsearch input { flex: 0 1 320px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: var(--surface); color: var(--ink); }
+#admLogFilter { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: var(--surface); color: var(--ink); }
 /* history soft delete + staff admin */
 .cq-histbulk { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 table.dt.cq-dt td.cq-acts { white-space: nowrap; }

@@ -30,7 +30,8 @@ const dbRows = [{ id: 'row-older', id_number: '1999999990', status: 'success', r
 let rowSeq = 0;
 let dbDown = false, isStaff = false, isAdmin = false, lastLoginEmail = '';
 const rpcCalls = [];
-const settings = { wait_seconds: 120, staff_can_hide: true }; // public.app_settings
+const actLog = []; // admin_log as the triggers would write it
+const settings = { wait_seconds: 120, staff_can_hide: true, prev_days: 30, expiry_days: 30 }; // public.app_settings
 const staffList = [{ user_id: 'u1', username: 'testuser', note: '', is_admin: true, added_at: '2026-01-01T00:00:00Z', last_sign_in_at: null }];
 const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = b64u({ alg: 'HS256', typ: 'JWT' }) + '.' + b64u({ sub: 'u1', role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 }) + '.sig';
@@ -103,6 +104,7 @@ await ctx.route(SB + '/**', async (route) => {
     const denied = () => route.fulfill({ status: 403, headers, body: JSON.stringify({ code: '42501', message: 'not allowed' }) });
     if (fn === 'is_admin') return ok(isAdmin);
     if (fn === 'hide_results' && !isAdmin && !settings.staff_can_hide) return route.fulfill({ status: 403, headers, body: JSON.stringify({ code: '42501', message: 'الحذف موقوف للموظفين من لوحة الإدارة' }) });
+    if (fn === 'hide_results' || fn === 'restore_results') for (const id of b.p_ids) { const r = dbRows.find((x) => x.id === id); if (r) actLog.push({ at: new Date().toISOString(), username: 'testuser', action: fn === 'hide_results' ? 'hide' : 'restore', details: { id_number: r.id_number } }); }
     if (fn === 'hide_results') { let n = 0; for (const r of dbRows) if (b.p_ids.includes(r.id) && !r.hidden_at) { r.hidden_at = new Date().toISOString(); r.hidden_by = 'u1'; n++; } return ok(n); }
     if (!isAdmin) return denied();
     if (fn === 'restore_results') { let n = 0; for (const r of dbRows) if (b.p_ids.includes(r.id) && r.hidden_at) { r.hidden_at = null; r.hidden_by = null; n++; } return ok(n); }
@@ -111,7 +113,10 @@ await ctx.route(SB + '/**', async (route) => {
     if (fn === 'admin_stats') return ok({ staff: staffList.length, admins: staffList.filter((u) => u.is_admin).length, records: dbRows.filter((r) => !r.hidden_at).length,
       success: dbRows.filter((r) => !r.hidden_at && r.status === 'success').length, failed: dbRows.filter((r) => !r.hidden_at && r.status !== 'success').length,
       hidden: dbRows.filter((r) => r.hidden_at).length, today: dbRows.length });
-    if (fn === 'admin_save_settings') { Object.assign(settings, { wait_seconds: b.p_wait_seconds, staff_can_hide: b.p_staff_can_hide }); return ok(null); }
+    if (fn === 'admin_activity') return ok(actLog.slice().reverse());
+    if (fn === 'admin_staff_counts') return ok(staffList.map((u) => ({ user_id: u.user_id, username: u.username, today: u.user_id === 'u1' ? dbRows.length : 0, week: u.user_id === 'u1' ? dbRows.length : 0, total: u.user_id === 'u1' ? dbRows.length : 0, last_at: null })));
+    if (fn === 'admin_save_settings') { actLog.push({ at: new Date().toISOString(), username: 'testuser', action: 'settings', details: { wait_seconds: b.p_wait_seconds, staff_can_hide: b.p_staff_can_hide, prev_days: b.p_prev_days, expiry_days: b.p_expiry_days } }); }
+    if (fn === 'admin_save_settings') { Object.assign(settings, { wait_seconds: b.p_wait_seconds, staff_can_hide: b.p_staff_can_hide, prev_days: b.p_prev_days, expiry_days: b.p_expiry_days }); return ok(null); }
     if (fn === 'admin_create_staff') { staffList.push({ user_id: 'u' + (staffList.length + 1), username: b.p_username, note: b.p_note, is_admin: b.p_admin, added_at: new Date().toISOString(), last_sign_in_at: null }); return ok('new-id'); }
     return ok(null);
   }
@@ -230,7 +235,7 @@ check(cell(r0, 'اسم شركة التأمين') === 'شركة اختبار ال
   && cell(r0, 'الفئة') === 'C1' && cell(r0, 'نسبة التحمل') === '20 %' && cell(r0, 'حدود التغطية') === '75' && cell(r0, 'تاريخ الرفع') === '2026-01-02' && cell(r0, 'تاريخ انتهاء التأمين') === '2027-01-01'
   && !cell(r0, 'ملاحظة'), 'a two-line value (company in Arabic and English) stays in its column; every label keeps its own value');
 check(!heads.includes('رقم بطاقة الأحوال / الإقامة'), 'the ID field of the result is not repeated as a column');
-check(r0 && r0[heads.indexOf('الجنس')] === 'Male / ذكر' && r0[heads.indexOf('رقم المشترك')] === 'TEST-0001' && r0[heads.indexOf('التأمين')] === 'مؤمَّن', 'the solved number shows its values under the right columns, marked «مؤمَّن»');
+check(r0 && r0[heads.indexOf('الجنس')] === 'Male / ذكر' && r0[heads.indexOf('رقم المشترك')] === 'TEST-0001' && r0[heads.indexOf('التأمين')].startsWith('مؤمَّن'), 'the solved number shows its values under the right columns, marked «مؤمَّن»');
 check(r1 && r1[heads.indexOf('التأمين')] === 'بدون تأمين' && r1[heads.indexOf('ملاحظة')].includes('ليس لديك تأمين'), 'the number with wrong answers got its real result: «بدون تأمين» with the message');
 check(!tbl.includes('<div') && !(await page.evaluate(() => window.__pwned)), 'an HTML result becomes plain text; nothing in it runs');
 // insurance filter
@@ -284,6 +289,39 @@ const xp2 = out + '/export-none.xlsx'; await dl2.saveAs(xp2);
 const rows2 = XLSX.utils.sheet_to_json(XLSX.readFile(xp2).Sheets['النتائج']);
 check(rows2.length === 1 && String(rows2[0]['رقم الهوية']) === ids[1], 'export follows the filter');
 await page.click('#cqFilter [data-f="all"]');
+
+// insurance end date: the fixture ends on 2027-01-01 → flagged as ending soon (or ended, once that date has passed)
+const expDays = Math.round((new Date(2027, 0, 1) - new Date(new Date().setHours(0, 0, 0, 0))) / 864e5);
+const expRow = await page.evaluate((id) => { const tr = [...document.querySelectorAll('#cqTable tbody tr')].find((r) => r.children[1].textContent === id); const p = tr && tr.querySelector('[class*="cq-exp-"]'); return p ? p.className + '|' + p.textContent : ''; }, ids[0]);
+check(expDays > 30 ? !expRow : expDays < 0 ? expRow.includes('cq-exp-gone') && expRow.includes('منتهي') : expRow.includes('cq-exp-soon') && expRow.includes('ينتهي'), 'insurance ending within 30 days (or ended) is flagged next to «مؤمَّن»');
+if (expDays <= 30) {
+  await page.click('#cqFilter [data-f="exp"]');
+  check((await page.$$eval('#cqTable tbody tr', (r) => r.length)) === 1, '«قريب الانتهاء / منتهي» filter shows only those');
+  await page.click('#cqFilter [data-f="all"]');
+}
+check(expDays > 30 || /ينتهي|منتهي/.test(String(rows.find((r) => String(r['رقم الهوية']) === ids[0])['انتهاء التأمين'] || '')), 'the Excel export has the «انتهاء التأمين» column');
+
+// the original file with the result columns added (the normal export stays as it is)
+check(await page.isVisible('#cqExport') && await page.isVisible('#cqExportOrig'), '«تصدير الملف الأصلي مع النتائج» sits next to «تصدير Excel»');
+const [dl3] = await Promise.all([page.waitForEvent('download'), page.click('#cqExportOrig')]);
+const xp3 = out + '/export-orig.xlsx'; await dl3.saveAs(xp3);
+const orig = XLSX.utils.sheet_to_json(XLSX.readFile(xp3).Sheets['Sheet1'], { header: 1, defval: '' });
+const oh = orig[0];
+check(oh[0] === 'الاسم' && oh[1] === 'رقم الهوية' && oh.includes('نتيجة التأمين') && oh.includes('رقم المشترك') && orig.length === 7, 'same sheet, same columns and rows, with the result columns added at the right');
+const ob = orig.filter((r) => String(r[1]) === ids[1]);
+check(String(orig[1][1]) === ids[0] && orig[1][oh.indexOf('نتيجة التأمين')] === 'مؤمَّن' && orig[1][oh.indexOf('رقم المشترك')] === 'TEST-0001'
+  && ob.length === 2 && ob.every((r) => r[oh.indexOf('نتيجة التأمين')] === 'بدون تأمين') && orig[6][oh.indexOf('نتيجة التأمين')] === 'رقم غير صالح',
+  'each original row gets its own result (a person on two rows gets it on both; an empty number says so)');
+
+// search in the preview
+await page.fill('#cqPrevQ', 'c');
+check((await page.$$eval('#cqPrevBody tr', (r) => r.length)) === 1 && (await page.textContent('#cqPrevBody')).includes(ids[2]), 'preview search by name');
+await page.fill('#cqPrevQ', ids[3].slice(-5));
+check((await page.$$eval('#cqPrevBody tr', (r) => r.length)) === 1 && (await page.textContent('#cqPrevBody')).includes(ids[3]) && (await page.textContent('#cqPrevCount')).includes('1 من'), 'preview search by (part of) the number, with a count');
+await page.fill('#cqPrevQ', 'zzz');
+check((await page.textContent('#cqPrevBody')).includes('لا يوجد'), 'a search with no match says so');
+await page.fill('#cqPrevQ', '');
+check((await page.$$eval('#cqPrevBody tr', (r) => r.length)) === 5, 'clearing the search lists every row again');
 
 // «إعادة استعلام» on one error row: only that number is queried again
 const againIn = (box, id) => page.evaluate(([box, id]) => { const tr = [...document.querySelectorAll(box + ' tbody tr')].find((r) => [...r.children].some((c) => c.textContent === id) && r.querySelector('.cq-again')); if (!tr) return false; tr.querySelector('.cq-again').click(); return true; }, [box, id]);
@@ -340,11 +378,21 @@ await page.click('#navAdmin');
 check(await page.isVisible('#v-admin') && await page.isHidden('#v-cq') && (await page.textContent('#viewTitle')) === 'لوحة الإدارة', '«لوحة الإدارة» opens as its own page');
 await page.waitForSelector('#admStats .kpi');
 check((await page.textContent('#admStats [data-k="records"] .v')) === String(dbRows.filter((r) => !r.hidden_at).length) && (await page.textContent('#admStats')).includes('الموظفون'), 'the panel shows the figures from admin_stats');
-check((await page.inputValue('#admWait')) === '120' && await page.isChecked('#admCanHide'), 'the settings form shows the saved settings');
+check((await page.inputValue('#admWait')) === '120' && await page.isChecked('#admCanHide') && (await page.inputValue('#admPrevDays')) === '30' && (await page.inputValue('#admExpiryDays')) === '30', 'the settings form shows the saved settings');
 await page.fill('#admWait', '10'); await page.click('#admSave');
 check((await page.textContent('#admMsg')).includes('بين 30 و600') && settings.wait_seconds === 120, 'a wait outside 30–600 is refused before sending');
-await page.fill('#admWait', '90'); await page.uncheck('#admCanHide'); await page.click('#admSave');
+await page.fill('#admWait', '90'); await page.fill('#admPrevDays', '400'); await page.click('#admSave');
+check((await page.textContent('#admMsg')).includes('بين 0 و365'), '«استُعلم سابقاً» over 365 days is refused');
+await page.fill('#admPrevDays', '7'); await page.fill('#admExpiryDays', '45');
+await page.uncheck('#admCanHide'); await page.click('#admSave');
 await page.waitForFunction(() => document.querySelector('#admMsg').textContent.includes('حُفظت'));
+check(settings.prev_days === 7 && settings.expiry_days === 45, 'the admin sets the «استُعلم سابقاً» and «قريب الانتهاء» periods');
+check((await page.textContent('#admLog')).includes('غيّر الإعدادات') && (await page.textContent('#admLog')).includes('testuser'), 'the activity log lists who did what');
+check((await page.textContent('#admCounts')).includes('testuser') && (await page.textContent('#admCounts thead')).includes('آخر 7 أيام'), 'lookups per employee are listed');
+await page.selectOption('#admLogFilter', 'records');
+await page.waitForFunction(() => !document.querySelector('#admLog').textContent.includes('غيّر الإعدادات'));
+check((await page.textContent('#admLog')).includes('حذف سجلاً'), 'the activity log can be filtered (records only)');
+await page.selectOption('#admLogFilter', 'all');
 check(settings.wait_seconds === 90 && settings.staff_can_hide === false, 'the admin saves the settings (wait 90 s, staff may not delete)');
 check((await page.$$eval('#cqHistTable .cq-del', (b) => b.length)) > 0, 'the admin can still delete when staff may not');
 await page.click('#admShowHidden');
@@ -369,7 +417,7 @@ await page.fill('#cqEmail', 'TestUser'); await page.fill('#cqPass', 'pw-test'); 
 await page.waitForSelector('#cqHistTable tbody tr');
 check(!(await page.$('#cqHistTable .cq-del')) && !(await page.$('#cqHistTable .cq-hsel')) && await page.isHidden('#navAdmin'), 'staff_can_hide off: an employee has no «حذف» and no admin page');
 check(await page.evaluate(() => document.querySelector('#v-admin').classList.contains('on')) === false, 'the admin page is not open for an employee');
-settings.staff_can_hide = true; settings.wait_seconds = 120;
+settings.staff_can_hide = true; settings.wait_seconds = 120; settings.prev_days = 30; settings.expiry_days = 30;
 
 // database down: the result is kept on the page, marked «لم يُحفظ», and «إعادة الحفظ» sends it later
 dbDown = true;
@@ -462,6 +510,11 @@ p2.on('pageerror', (e) => errors.push('pageerror(p2): ' + e.message));
 await p2.addInitScript(() => { window.CQ_EXT_TIMEOUTS = { captcha: 1200, result: 1200 }; });
 await p2.goto('file://' + new URL('../dist/index.html', import.meta.url).pathname);
 await p2.click('#nav [data-view="cq"]');
+// the last file uploaded on this device comes back by itself after sign-in (the other tab's file)
+await p2.waitForFunction(() => document.querySelector('#cqStatus').textContent.includes('استُرجع آخر ملف'));
+check((await p2.textContent('#cqStatus')).includes('ids.xlsx') && (await p2.$$eval('#cqPrevBody tr', (r) => r.length)) === 5, 'the last uploaded file is restored on this device after sign-in');
+await p2.click('#cqCancel');
+check(await p2.evaluate(() => new Promise((res) => { const q = indexedDB.open('nsp-cq'); q.onsuccess = () => { const g = q.result.transaction('files').objectStore('files').get('last'); g.onsuccess = () => res(!g.result); }; })), '«إلغاء الملف» removes it from the device');
 const ws2 = XLSX.utils.aoa_to_sheet([['الاسم', 'رقم الهوية'], ['F', '3000000001'], ['G', 'AB12345']]);
 const wb2 = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb2, ws2, 'Sheet1');
 XLSX.writeFile(wb2, out + '/odd.xlsx');
@@ -501,6 +554,7 @@ const p3 = await ctx.newPage();
 p3.on('pageerror', (e) => errors.push('pageerror(p3): ' + e.message));
 p3.on('dialog', (d) => d.accept());
 await p3.clock.install();
+await p3.addInitScript(() => { indexedDB.deleteDatabase('nsp-cq'); });
 await p3.addInitScript(FAKE_EXT, { png: PNG, png2: PNG2, rejectId: ids[3], htmlId: ids[1], chiId: ids[0], realTimeouts: true });
 await p3.goto('file://' + new URL('../dist/index.html', import.meta.url).pathname);
 await p3.evaluate(() => { window.__ext.mode = 'hang'; });

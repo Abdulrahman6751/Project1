@@ -60,8 +60,6 @@
 
   const STATUS = { pending: 'بالانتظار', running: 'جارٍ الاستعلام', success: 'تم', failed: 'خطأ', skipped: 'تم التخطي', invalid: 'رقم غير صالح' };
   const SAVE = { saving: 'جارٍ الحفظ', saved: 'محفوظ', unsaved: 'لم يُحفظ', deleted: 'حُذف من السجل', prev: 'استُعلم سابقاً' };
-  // a number with a saved successful result from the last PREV_DAYS days counts as done when a file is uploaded again
-  const PREV_DAYS = 30;
   const st = {
     fileName: '', items: [], idx: -1, running: false, busy: false,
     session: null,          // set while a CAPTCHA is on screen and waiting for the employee's answer
@@ -69,7 +67,8 @@
     extSeen: false, pingTimer: 0, // pingTimer: set once the extension's heartbeat has been seen         // the extension has answered at least once since the page opened
     netErrors: 0, exported: true, seq: 0, // seq: drops a late answer after pause/resume or a new image
     user: null, staff: null, admin: false, // admin: public.is_admin() — sees hidden records, restores, deletes for good, manages staff
-    settings: { wait_seconds: 120, staff_can_hide: true }, // shared settings from public.app_settings
+    fileTok: 0,
+    settings: { wait_seconds: 120, staff_can_hide: true, prev_days: 30, expiry_days: 30 }, // shared settings from public.app_settings
     names: {},              // user id → username (admin view of who hid a record)  // staff: true/false from public.is_staff(), null while unknown
     filter: 'all',          // results table: all | insured | none | error
     hist: { rows: [], q: '', more: false, loading: false, filter: 'all', sel: new Set() }, // sel: ids of own rows ticked for deletion
@@ -270,15 +269,37 @@
     return out;
   }
   const INS = { insured: 'مؤمَّن', none: 'بدون تأمين', unknown: 'غير محدد', error: 'خطأ', pending: '—' };
-  const FILTERS = [['all', 'الكل'], ['insured', 'مع تأمين'], ['none', 'بدون تأمين'], ['error', 'أخطاء']];
+  const FILTERS = [['all', 'الكل'], ['insured', 'مع تأمين'], ['none', 'بدون تأمين'], ['error', 'أخطاء'], ['exp', 'قريب الانتهاء / منتهي']];
+  /** A date written as 2027-01-31, 2027/1/31 or 31/01/2027 (Gregorian only); null otherwise. */
+  function parseDate(v) {
+    const t = String(v || '');
+    let m = t.match(/(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/), y, mo, d;
+    if (m) { [y, mo, d] = [+m[1], +m[2], +m[3]]; } else if ((m = t.match(/(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/))) { [d, mo, y] = [+m[1], +m[2], +m[3]]; } else return null;
+    if (y < 1900 || mo < 1 || mo > 12 || d < 1 || d > 31) return null; // a Hijri year is not compared
+    return new Date(y, mo - 1, d);
+  }
+  /** Days until the insurance end date in the result fields (negative: already ended); null when there is none. */
+  function expiryDays(fields) {
+    const f = fields.find(([k]) => /انتهاء|expir/i.test(k));
+    const d = f && parseDate(f[1]);
+    if (!d) return null;
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    return Math.round((d - today) / 864e5);
+  }
+  const expClass = (days) => (days === null || days === undefined ? '' : days < 0 ? 'gone' : days <= (Number(st.settings.expiry_days) || 30) ? 'soon' : '');
+  const expText = (days) => (days < 0 ? `منتهي منذ ${fmtN(-days)} يوم` : days === 0 ? 'ينتهي اليوم' : `ينتهي خلال ${fmtN(days)} يوم`);
+  const expPill = (m) => (m.exp ? el('span', { class: 'pill cq-exp-' + m.exp, title: 'تاريخ انتهاء التأمين' }, expText(m.expDays)) : '');
   /** One table row model for both tables: { id, name, kind, fields, note, ... } */
   function rowModel(status, result, error) {
-    if (status === 'success') { const p = parseResult(result); return { kind: p.kind, fields: p.fields, note: p.note }; }
+    if (status === 'success') {
+      const p = parseResult(result), expDays = p.kind === 'insured' ? expiryDays(p.fields) : null;
+      return { kind: p.kind, fields: p.fields, note: p.note, expDays, exp: expClass(expDays) };
+    }
     if (status === 'failed' && NO_INS.test(String(error || ''))) return { kind: 'none', fields: [], note: error };
     if (status === 'failed' || status === 'skipped' || status === 'invalid') return { kind: 'error', fields: [], note: error || result || '' };
     return { kind: 'pending', fields: [], note: '' };
   }
-  const passes = (f, kind) => f === 'all' || f === kind;
+  const passes = (f, m) => f === 'all' || (f === 'exp' ? !!m.exp : f === m.kind);
   /** Field columns: every label in order of first appearance; the ID field is left out when it only repeats the ID column. */
   function fieldCols(rows) {
     const cols = [], dupId = {};
@@ -290,35 +311,38 @@
   }
   const fieldOf = (m, k) => { const f = m.fields.find((x) => x[0] === k); return f ? f[1] : ''; };
   function filterBar(cur, rows, onPick) {
-    const n = (f) => rows.filter((r) => passes(f, r.m.kind)).length;
+    const n = (f) => rows.filter((r) => passes(f, r.m)).length;
     return el('div', { class: 'cq-filter', role: 'group', 'aria-label': 'عرض النتائج' },
       el('span', { class: 'muted' }, 'عرض:'),
-      FILTERS.map(([f, t]) => el('button', { type: 'button', class: 'btn small' + (cur === f ? ' primary' : ''), 'aria-pressed': cur === f ? 'true' : 'false', 'data-f': f, onclick: () => onPick(f) },
+      FILTERS.filter(([f]) => f !== 'exp' || cur === 'exp' || n('exp')).map(([f, t]) => el('button', { type: 'button', class: 'btn small' + (cur === f ? ' primary' : ''), 'aria-pressed': cur === f ? 'true' : 'false', 'data-f': f, onclick: () => onPick(f) },
         t, ' ', el('span', { class: 'cq-fn' }, `(${fmtN(n(f))})`))));
   }
   const insPill = (kind) => el('span', { class: 'pill cq-ins-' + kind }, INS[kind]);
 
   /* ---------------- file ---------------- */
-  async function onFile(file) {
+  async function onFile(file, restored) {
     const status = $('#cqStatus');
     if (st.running) { status.className = 'status err'; status.textContent = 'أوقف الاستعلام الجاري أولاً قبل رفع ملف جديد.'; return; }
     if (st.items.some((x) => x.save === 'unsaved' || x.save === 'saving') && !confirm('توجد نتائج لم تُحفظ في قاعدة البيانات بعد وستُمسح من الصفحة. متابعة؟')) return;
     status.className = 'status'; status.textContent = 'جاري قراءة الملف...';
     try {
-      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+      const tok = ++st.fileTok;
+      const buf = await file.arrayBuffer();
+      if (tok !== st.fileTok) return; // another file was chosen meanwhile
+      const wb = XLSX.read(buf, { type: 'array', cellDates: true });
       const book = E.readWorkbook(XLSX, wb);
       const R = C.buildRoster(book, E);
       const noId = R.sheets.filter((s) => s.idCol < 0 && s.headers.length);
       st.fileName = file.name;
       st.items = [
-        ...R.people.map((p) => ({ id: p.id, name: p.names[0] || '', rows: p.sources.length, status: 'pending', result: '', error: '', at: '' })),
+        ...R.people.map((p) => ({ id: p.id, name: p.names[0] || '', rows: p.sources.length, src: p.sources, status: 'pending', result: '', error: '', at: '' })),
         // any other number made only of digits (border number, other prefix, failed check digit) is queried too:
         // the CHI site answers for it; only an empty cell or one with letters (passport) is left out
         ...R.others.map((p) => {
           const n = C.normalizeId(C.displayId(p));
           return /^\d{6,15}$/.test(n)
-            ? { id: n, name: p.names[0] || '', rows: p.sources.length, status: 'pending', result: '', error: '', at: '', odd: true }
-            : { id: C.displayId(p), name: p.names[0] || '', rows: p.sources.length, status: 'invalid', result: '', error: 'لا يوجد رقم (خانة فارغة) أو فيه حروف مثل رقم الجواز', at: '' };
+            ? { id: n, name: p.names[0] || '', rows: p.sources.length, src: p.sources, status: 'pending', result: '', error: '', at: '', odd: true }
+            : { id: C.displayId(p), name: p.names[0] || '', rows: p.sources.length, src: p.sources, status: 'invalid', result: '', error: 'لا يوجد رقم (خانة فارغة) أو فيه حروف مثل رقم الجواز', at: '' };
         }),
       ];
       st.idx = -1; st.session = null; st.exported = true; st.netErrors = 0; st.last = null;
@@ -328,7 +352,9 @@
         status.className = 'status err';
         status.textContent = noId.length ? 'لم يُعثر على عمود «رقم الهوية» في الملف.' : 'لا توجد أرقام هوية أو إقامة صالحة في الملف.';
       }
-      st.R = R; st.prevChecked = false; st.prevChecking = false; st.next = null;
+      st.R = R; st.prevChecked = false; st.prevChecking = false; st.next = null; st.fileBuf = buf; st.prevQ = '';
+      if (restored) { status.className = 'status'; status.textContent = `استُرجع آخر ملف رفعته على هذا الجهاز: ${file.name} — «إلغاء الملف» يحذفه من الجهاز.`; }
+      else if (R.people.length || R.others.length) keepFile(file.name, buf);
       renderPreview(R);
       $('#cqRun').hidden = true;
       renderResults();
@@ -359,6 +385,10 @@
           el('button', { class: 'btn', type: 'button', id: 'cqCancel', onclick: cancelFile }, el('span', {}, 'إلغاء الملف')),
           el('button', { class: 'btn primary', type: 'button', id: 'cqStart', onclick: start }, el('span', {}, 'بدء')))),
       el('div', { class: 'warn cq-hint', id: 'cqStartHint', role: 'status', hidden: true }),
+      el('div', { class: 'cq-prevsearch' },
+        el('input', { type: 'search', id: 'cqPrevQ', placeholder: 'ابحث بالاسم أو رقم الهوية', 'aria-label': 'ابحث في الملف بالاسم أو رقم الهوية', value: st.prevQ || '',
+          oninput: (e) => { st.prevQ = e.target.value; syncPreview(); } }),
+        el('span', { class: 'muted', id: 'cqPrevCount' })),
       el('div', { class: 'tscroll cq-prevscroll' }, el('table', { class: 'dt' },
         el('thead', {}, el('tr', {}, ['#', 'الاسم', 'رقم الهوية / الإقامة', 'الصفوف', 'الحالة', ''].map((h) => el('th', {}, h)))),
         el('tbody', { id: 'cqPrevBody' }))));
@@ -371,12 +401,18 @@
     const ps = $('#cqPrevLine');
     const prevN = st.items.filter((x) => x.prev).length;
     if (ps) ps.textContent = !st.user ? '' : !st.prevChecked ? 'جاري التحقق من الأرقام المستعلم عنها سابقاً...'
-      : prevN ? `${fmtN(prevN)} رقماً استُعلم عنه سابقاً (آخر ${fmtN(PREV_DAYS)} يوماً) — لن يُعاد، ونتيجته في جدول النتائج.` : '';
+      : prevN ? `${fmtN(prevN)} رقماً استُعلم عنه سابقاً (آخر ${fmtN(st.settings.prev_days)} يوماً) — لن يُعاد، ونتيجته في جدول النتائج.` : '';
     const state = (x) => x.status === 'invalid' ? el('span', { class: 'pill cq-s-invalid' }, STATUS.invalid)
       : x.prev ? el('span', { class: 'pill cq-sv-prev' }, SAVE.prev, x.at ? [' ', data(fmtShort(x.at))] : '')
       : x.status === 'pending' ? (x.odd ? 'سيُستعلم عنه (رقم بصيغة غير معتادة)' : 'سيُستعلم عنه')
       : el('span', { class: 'pill cq-s-' + x.status }, STATUS[x.status]);
-    body.replaceChildren(...st.items.map((x, i) => el('tr', { class: i === st.idx && st.running ? 'cq-now' : undefined },
+    // search by name or number (digits typed in Arabic or with spaces are matched too)
+    const q = String(st.prevQ || '').trim().toLowerCase(), qd = C.normalizeId(q) || q.replace(/\s/g, '');
+    const hit = (x) => !q || String(x.name || '').toLowerCase().includes(q) || (qd && String(x.id || '').includes(qd));
+    const list = st.items.map((x, i) => [x, i]).filter(([x]) => hit(x));
+    const pc = $('#cqPrevCount'); if (pc) pc.textContent = q ? `${fmtN(list.length)} من ${fmtN(st.items.length)}` : '';
+    if (q && !list.length) { body.replaceChildren(el('tr', {}, el('td', { colspan: 6, class: 'muted' }, 'لا يوجد في الملف اسم أو رقم بهذا البحث.'))); return; }
+    body.replaceChildren(...list.map(([x, i]) => el('tr', { class: i === st.idx && st.running ? 'cq-now' : undefined },
       el('td', { class: 'num' }, i + 1), el('td', {}, data(x.name || '—')), el('td', { class: 'num' }, data(x.id || '—')),
       el('td', { class: 'num' }, fmtN(x.rows)), el('td', {}, state(x)), el('td', { class: 'cq-acts' }, nowBtn(x)))));
   }
@@ -405,14 +441,15 @@
     start();
     if (!st.running) { st.next = null; renderResults(); if ($('#cqStartHint')) $('#cqStartHint').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
   }
-  /** Numbers of this file that already have a saved successful result (any employee, last PREV_DAYS days)
+  /** Numbers of this file that already have a saved successful result (any employee, last app_settings.prev_days days)
    *  are marked «استُعلم سابقاً» with that result, so a run that was stopped (or a page that was closed)
    *  carries on with the rest when the file is uploaded again. */
   async function markPrevious() {
     if (!sb || !st.user || st.staff === false || st.running || st.prevChecked || !st.items.length) { syncPreview(); return; }
+    if (!(Number(st.settings.prev_days) > 0)) { st.prevChecked = true; syncPreview(); return; } // the admin set 0: always query again
     const items = st.items, want = [...new Set(items.filter((x) => x.status === 'pending').map((x) => x.id))];
     st.prevChecking = true; syncStart(); syncPreview();
-    const since = new Date(Date.now() - PREV_DAYS * 864e5).toISOString(), found = new Map();
+    const since = new Date(Date.now() - Number(st.settings.prev_days) * 864e5).toISOString(), found = new Map();
     try {
       for (let i = 0; i < want.length; i += 100) {
         const { data: rows, error } = await sb.from(TABLE).select('id_number,result,created_at').in('id_number', want.slice(i, i + 100))
@@ -441,7 +478,8 @@
     if (st.running && !confirm('الاستعلام جارٍ الآن. إيقافه وإلغاء الملف؟')) return;
     if (st.items.some((x) => x.save === 'unsaved' || x.save === 'saving') && !confirm('توجد نتائج لم تُحفظ في قاعدة البيانات بعد وستُمسح من الصفحة. متابعة؟')) return;
     clearWait();
-    Object.assign(st, { running: false, busy: false, session: null, items: [], idx: -1, fileName: '', last: null, netErrors: 0, exported: true, filter: 'all', next: null, R: null, prevChecking: false, prevChecked: false });
+    Object.assign(st, { running: false, busy: false, session: null, items: [], idx: -1, fileName: '', last: null, netErrors: 0, exported: true, filter: 'all', next: null, R: null, prevChecking: false, prevChecked: false, fileBuf: null, prevQ: '' });
+    dropFile();
     st.seq++;
     ['#cqPreview', '#cqRun', '#cqResults', '#cqLast'].forEach((s) => { $(s).hidden = true; });
     $('#cqPreview').replaceChildren();
@@ -631,7 +669,7 @@
     $('#cqInfo').textContent = `${fmtN(st.items.length)} رقم`;
     const rows = st.items.map((x, i) => ({ x, i, id: x.id, m: rowModel(x.status, x.result, x.error) }));
     $('#cqFilter').replaceChildren(filterBar(st.filter, rows, (f) => { st.filter = f; renderResults(); }));
-    const shown = rows.filter((r) => passes(st.filter, r.m.kind));
+    const shown = rows.filter((r) => passes(st.filter, r.m));
     const cols = fieldCols(rows);
     $('#cqTable').replaceChildren(!shown.length ? el('p', { class: 'muted' }, 'لا توجد أرقام بهذا التصنيف.') : el('div', { class: 'tscroll' }, el('table', { class: 'dt cq-dt' },
       el('thead', {}, el('tr', {}, ['#', 'رقم الهوية / الإقامة', 'الاسم', 'التأمين', ...cols, 'ملاحظة', 'الوقت / الحفظ'].map((h) => el('th', {}, data(h))))),
@@ -640,13 +678,14 @@
         el('td', { class: 'num' }, data(x.id || '—')),
         el('td', {}, data(x.name || '—')),
         // insurance once there is a result; before that the run state (waiting / running / skipped / invalid)
-        el('td', {}, m.kind === 'pending' || x.status === 'skipped' || x.status === 'invalid' ? el('span', { class: 'pill cq-s-' + x.status }, STATUS[x.status]) : insPill(m.kind)),
+        el('td', {}, m.kind === 'pending' || x.status === 'skipped' || x.status === 'invalid' ? el('span', { class: 'pill cq-s-' + x.status }, STATUS[x.status]) : [insPill(m.kind), expPill(m)]),
         cols.map((k) => el('td', { class: 'cq-fv' }, data(fieldOf(m, k)))),
         el('td', { class: 'cq-res' }, m.note ? el('span', { class: m.kind === 'error' ? 'cq-err' : undefined }, data(m.note)) : '',
           (x.status === 'failed' || x.status === 'skipped') ? el('button', { class: 'btn small cq-again', type: 'button', onclick: () => requery(x) }, 'إعادة استعلام') : nowBtn(x)),
         el('td', { class: 'cq-when' }, x.at ? el('span', { class: 'num', title: fmtDT(x.at) }, data(fmtShort(x.at))) : '',
           x.save ? el('span', { class: 'pill cq-sv-' + x.save, title: x.saveErr || undefined }, SAVE[x.save]) : '')))))));
     $('#cqResave').hidden = !st.items.some((x) => x.save === 'unsaved');
+    $('#cqExportOrig').hidden = !st.fileBuf || !st.R;
     renderLastSave();
     syncPreview();
   }
@@ -724,7 +763,7 @@
       onclick: () => { st.hist.filter = 'hidden'; st.hist.sel.clear(); renderHist(); } }, 'المحذوفة ', el('span', { class: 'cq-fn' }, `(${fmtN(hiddenRows.length)})`)));
     $('#cqHistFilter').replaceChildren(fb);
     const inHidden = st.hist.filter === 'hidden';
-    const shown = inHidden ? hiddenRows.map(model) : rows.filter((x) => passes(st.hist.filter, x.m.kind));
+    const shown = inHidden ? hiddenRows.map(model) : rows.filter((x) => passes(st.hist.filter, x.m));
     const cols = fieldCols(inHidden ? hiddenRows.map(model) : rows);
     for (const id of [...st.hist.sel]) if (!shown.some((x) => x.r.id === id)) st.hist.sel.delete(id);
     const n = st.hist.sel.size, ids = () => [...st.hist.sel];
@@ -752,7 +791,7 @@
       el('tbody', {}, shown.map(({ r, m }) => el('tr', { class: r.hidden_at ? 'cq-hidden' : undefined },
         ticks ? el('td', { class: 'cq-selcol' }, r.id ? tick(r) : '') : '',
         el('td', { class: 'num' }, data(r.id_number || '—')),
-        el('td', {}, insPill(m.kind)),
+        el('td', {}, insPill(m.kind), expPill(m)),
         cols.map((k) => el('td', { class: 'cq-fv' }, data(fieldOf(m, k)))),
         el('td', { class: 'cq-res' }, m.note ? el('span', { class: m.kind === 'error' ? 'cq-err' : undefined }, data(m.note)) : '',
           !r.hidden_at && r.status !== 'success' && C.normalizeId(r.id_number) ? el('button', { class: 'btn small cq-again', type: 'button', onclick: () => requeryId(C.normalizeId(r.id_number)) }, 'إعادة استعلام') : ''),
@@ -878,13 +917,13 @@
   /* ---------------- shared settings + «لوحة الإدارة» (admin only) ---------------- */
   const canHide = () => st.admin || st.settings.staff_can_hide !== false;
   function applySettings(s) {
-    st.settings = Object.assign({ wait_seconds: 120, staff_can_hide: true }, s || {});
+    st.settings = Object.assign({ wait_seconds: 120, staff_can_hide: true, prev_days: 30, expiry_days: 30 }, s || {});
     if (!T_FIXED) T.captcha = T.result = Math.max(30, Number(st.settings.wait_seconds) || 120) * 1000;
   }
   async function loadSettings() {
     if (!sb || !st.user) return applySettings(null);
     try {
-      const { data: d, error } = await sb.from('app_settings').select('wait_seconds,staff_can_hide').eq('id', 1).maybeSingle();
+      const { data: d, error } = await sb.from('app_settings').select('*').eq('id', 1).maybeSingle();
       if (error) throw error;
       applySettings(d);
     } catch (e) { applySettings(null); } // an older database without the table: defaults
@@ -903,6 +942,9 @@
     }
     $('#admWait').value = st.settings.wait_seconds;
     $('#admCanHide').checked = st.settings.staff_can_hide !== false;
+    $('#admPrevDays').value = st.settings.prev_days;
+    $('#admExpiryDays').value = st.settings.expiry_days;
+    loadActivity(); loadCounts();
     try {
       const { data: s, error } = await sb.rpc('admin_stats');
       if (error) throw error;
@@ -918,13 +960,19 @@
   }
   async function saveSettings(ev) {
     ev.preventDefault();
-    const wait = Math.round(Number($('#admWait').value));
+    const num = (sel) => ($(sel).value.trim() === '' ? NaN : Math.round(Number($(sel).value)));
+    const wait = num('#admWait'), prevDays = num('#admPrevDays'), expDays = num('#admExpiryDays');
     if (!(wait >= 30 && wait <= 600)) return admMsg('مهلة الانتظار بين 30 و600 ثانية.', true);
+    if (!(prevDays >= 0 && prevDays <= 365)) return admMsg('مدة «استُعلم سابقاً» بين 0 و365 يوماً.', true);
+    if (!(expDays >= 1 && expDays <= 365)) return admMsg('مدة «قريب الانتهاء» بين 1 و365 يوماً.', true);
     $('#admSave').disabled = true;
     try {
-      const { error } = await sb.rpc('admin_save_settings', { p_wait_seconds: wait, p_staff_can_hide: $('#admCanHide').checked });
+      const v = { wait_seconds: wait, staff_can_hide: $('#admCanHide').checked, prev_days: prevDays, expiry_days: expDays };
+      const { error } = await sb.rpc('admin_save_settings', { p_wait_seconds: wait, p_staff_can_hide: v.staff_can_hide, p_prev_days: prevDays, p_expiry_days: expDays });
       if (error) throw error;
-      applySettings({ wait_seconds: wait, staff_can_hide: $('#admCanHide').checked });
+      applySettings(v);
+      renderResults();
+      loadActivity();
       admMsg('حُفظت الإعدادات — تسري على كل الموظفين عند دخولهم أو تحديث الصفحة.');
     } catch (e) { admMsg('تعذّر الحفظ: ' + dbErr(e), true); }
     finally { $('#admSave').disabled = false; }
@@ -939,6 +987,101 @@
     if (st.hist.filter !== 'hidden') $('#cqHistMsg').textContent = 'لا توجد سجلات محذوفة في الصفحات المحمّلة.';
   }
 
+  const ACT = { hide: 'حذف سجلاً (إخفاء)', restore: 'استعاد سجلاً', purge: 'حذف سجلاً نهائياً', staff_add: 'أضاف موظفاً', staff_remove: 'أزال موظفاً',
+    staff_admin: 'غيّر صلاحية المسؤول', staff_password: 'غيّر كلمة مرور', settings: 'غيّر الإعدادات' };
+  function actDetail(a) {
+    const d = a.details || {};
+    if (d.id_number) return d.id_number;
+    if (a.action === 'staff_admin') return `${d.username || ''} ← ${d.is_admin ? 'مسؤول' : 'موظف'}`;
+    if (a.action === 'staff_add') return `${d.username || ''}${d.is_admin ? ' (مسؤول)' : ''}`;
+    if (d.username) return d.username;
+    if (a.action === 'settings') return `المهلة ${fmtN(d.wait_seconds)} ث · حذف الموظفين ${d.staff_can_hide ? 'مسموح' : 'موقوف'} · «استُعلم سابقاً» ${fmtN(d.prev_days)} يوم · «قريب الانتهاء» ${fmtN(d.expiry_days)} يوم`;
+    return '';
+  }
+  async function loadActivity() {
+    if (!st.admin) return;
+    const box = $('#admLog');
+    try {
+      const { data: rows, error } = await sb.rpc('admin_activity', { p_limit: 200 });
+      if (error) throw error;
+      const f = st.logFilter || 'all';
+      const shown = (rows || []).filter((a) => f === 'all' || (f === 'records' ? ['hide', 'restore', 'purge'].includes(a.action) : f === 'staff' ? a.action.startsWith('staff') : a.action === f));
+      box.replaceChildren(!shown.length ? el('p', { class: 'muted' }, 'لا يوجد نشاط مسجّل بعد.') : el('div', { class: 'tscroll cq-prevscroll' }, el('table', { class: 'dt cq-dt' },
+        el('thead', {}, el('tr', {}, ['الوقت', 'المستخدم', 'العملية', 'التفاصيل'].map((h) => el('th', {}, h)))),
+        el('tbody', {}, shown.map((a) => el('tr', { 'data-a': a.action },
+          el('td', { class: 'num' }, data(fmtDT(a.at))), el('td', {}, data(a.username || '—')),
+          el('td', {}, ACT[a.action] || data(a.action)), el('td', {}, data(actDetail(a)))))))));
+    } catch (e) { box.replaceChildren(el('p', { class: 'chi-status err' }, 'تعذّر تحميل سجل النشاط: ' + dbErr(e))); }
+  }
+  async function loadCounts() {
+    if (!st.admin) return;
+    const box = $('#admCounts');
+    try {
+      const { data: rows, error } = await sb.rpc('admin_staff_counts');
+      if (error) throw error;
+      box.replaceChildren(el('div', { class: 'tscroll' }, el('table', { class: 'dt cq-dt' },
+        el('thead', {}, el('tr', {}, ['الموظف', 'اليوم', 'آخر 7 أيام', 'الإجمالي', 'آخر استعلام'].map((h) => el('th', {}, h)))),
+        el('tbody', {}, (rows || []).map((u) => el('tr', {},
+          el('td', {}, data(u.username)), el('td', { class: 'num' }, fmtN(u.today)), el('td', { class: 'num' }, fmtN(u.week)),
+          el('td', { class: 'num' }, fmtN(u.total)), el('td', { class: 'num' }, data(u.last_at ? fmtDT(u.last_at) : '—'))))))));
+    } catch (e) { box.replaceChildren(el('p', { class: 'chi-status err' }, 'تعذّر تحميل عدد الاستعلامات: ' + dbErr(e))); }
+  }
+
+  /* ---------------- the last uploaded file, kept on this device (IndexedDB) ----------------
+     Restored only after a staff sign-in; removed by «إلغاء الملف» and by «تسجيل الخروج». */
+  const IDB = { db: 'nsp-cq', store: 'files', key: 'last' };
+  function idb(mode, fn) {
+    return new Promise((resolve) => {
+      let req;
+      try { req = indexedDB.open(IDB.db, 1); } catch (e) { return resolve(null); }
+      req.onupgradeneeded = () => req.result.createObjectStore(IDB.store);
+      req.onerror = () => resolve(null);
+      req.onsuccess = () => {
+        try {
+          const tx = req.result.transaction(IDB.store, mode), r = fn(tx.objectStore(IDB.store));
+          tx.oncomplete = () => { resolve(r && 'result' in r ? r.result : null); req.result.close(); };
+          tx.onerror = () => { resolve(null); req.result.close(); };
+        } catch (e) { resolve(null); }
+      };
+    });
+  }
+  const keepFile = (name, buf) => idb('readwrite', (s) => s.put({ name, buf, at: Date.now() }, IDB.key));
+  const dropFile = () => idb('readwrite', (s) => s.delete(IDB.key));
+  async function restoreFile() {
+    if (st.items.length || st.running || !st.user || st.staff === false) return;
+    const f = await idb('readonly', (s) => s.get(IDB.key));
+    if (!f || !f.buf || st.items.length || !st.user || st.fileTok) return; // a file was chosen meanwhile
+    await onFile(new File([f.buf], f.name || 'ملف.xlsx'), true);
+  }
+
+  /** «تصدير الملف الأصلي مع النتائج»: the uploaded workbook as it was, with the result columns added at the right of every sheet. */
+  function exportOriginal() {
+    if (!st.fileBuf || !st.R) return;
+    const wb = XLSX.read(st.fileBuf, { type: 'array', cellDates: true, cellStyles: true });
+    const all = st.items.map((x) => ({ x, id: x.id, m: rowModel(x.status, x.result, x.error) }));
+    const cols = fieldCols(all);
+    const byRow = new Map();
+    all.forEach((r) => (r.x.src || []).forEach((s) => byRow.set(s.sheet + '\u0000' + s.row, r)));
+    const heads = ['نتيجة التأمين', 'انتهاء التأمين', ...cols, 'ملاحظة', 'وقت الاستعلام'];
+    for (const sh of st.R.sheets) {
+      const ws = wb.Sheets[sh.name];
+      if (!ws || !ws['!ref'] || sh.idCol < 0 || !sh.headerRow) continue;
+      const range = XLSX.utils.decode_range(ws['!ref']), c0 = range.e.c + 1;
+      XLSX.utils.sheet_add_aoa(ws, [heads], { origin: { r: sh.headerRow - 1, c: c0 } });
+      for (let r = sh.headerRow; r <= range.e.r; r++) {
+        const hit = byRow.get(sh.name + '\u0000' + (r + 1));
+        if (!hit) continue;
+        const { x, m } = hit;
+        const ins = x.status === 'invalid' ? STATUS.invalid : m.kind === 'pending' ? STATUS[x.status] : INS[m.kind];
+        XLSX.utils.sheet_add_aoa(ws, [[ins, m.exp ? expText(m.expDays) : '', ...cols.map((k) => fieldOf(m, k)), m.note || '', fmtDT(x.at)]], { origin: { r, c: c0 } });
+      }
+      ws['!cols'] = (ws['!cols'] || []).slice(0, c0).concat(heads.map((h, i) => ({ wch: i === heads.length - 2 ? 40 : 20 })));
+    }
+    const base = String(st.fileName || 'الملف').replace(/\.[^.]+$/, '');
+    XLSX.writeFile(wb, `${base} - مع نتائج التأمين.xlsx`, { compression: true });
+    st.exported = true;
+  }
+
   /* ---------------- sign-in ---------------- */
   const authMsg = (text, err) => { const m = $('#cqAuthMsg'); m.className = 'chi-status' + (err ? ' err' : ''); m.textContent = text; };
   function setUser(u) {
@@ -949,7 +1092,7 @@
     $('#cqWhoEmail').textContent = st.user ? shownName(st.user.email) : '';
     if (!st.user && st.running) pause('انتهت جلسة الدخول — سجّل الدخول ثم اضغط «متابعة».');
     syncStart();
-    if (changed) { st.staff = null; st.admin = false; st.hist.rows = []; st.hist.sel.clear(); $('#cqAdminBadge').hidden = true; renderStaff(); renderAdmin(); checkStaff().then(() => { loadHist(); markPrevious(); }); } else renderHist();
+    if (changed) { st.staff = null; st.admin = false; st.hist.rows = []; st.hist.sel.clear(); $('#cqAdminBadge').hidden = true; renderStaff(); renderAdmin(); checkStaff().then(() => { loadHist(); if (st.items.length) markPrevious(); else restoreFile(); }); } else renderHist();
   }
   /** Is this account on the staff list (public.is_staff)? Without it the database returns nothing and refuses saves. */
   async function checkStaff() {
@@ -985,6 +1128,7 @@
   async function logout() {
     if (st.running) pause();
     try { await sb.auth.signOut(); } catch (e) { /* local session is cleared anyway */ }
+    await dropFile(); // the kept file is not left for the next person on this device
     setUser(null);
   }
 
@@ -1022,15 +1166,15 @@
     if (!st.items.length) return;
     // the rows shown under the current filter, one column per result field
     const all = st.items.map((x) => ({ x, id: x.id, m: rowModel(x.status, x.result, x.error) }));
-    const shown = all.filter((r) => passes(st.filter, r.m.kind));
+    const shown = all.filter((r) => passes(st.filter, r.m));
     if (!shown.length) return;
     const cols = fieldCols(all);
     const rows = shown.map(({ x, m }) => Object.assign(
-      { 'رقم الهوية': x.id, 'الاسم': x.name, 'التأمين': INS[m.kind] },
+      { 'رقم الهوية': x.id, 'الاسم': x.name, 'التأمين': INS[m.kind], 'انتهاء التأمين': m.exp ? expText(m.expDays) : '' },
       Object.fromEntries(cols.map((k) => [k, fieldOf(m, k)])),
       { 'ملاحظة': m.note, 'الحالة': STATUS[x.status], 'وقت الاستعلام': fmtDT(x.at) }));
     const ws = XLSX.utils.json_to_sheet(rows);
-    ws['!cols'] = [{ wch: 14 }, { wch: 30 }, { wch: 12 }, ...cols.map(() => ({ wch: 22 })), { wch: 50 }, { wch: 12 }, { wch: 20 }];
+    ws['!cols'] = [{ wch: 14 }, { wch: 30 }, { wch: 12 }, { wch: 18 }, ...cols.map(() => ({ wch: 22 })), { wch: 50 }, { wch: 12 }, { wch: 20 }];
     const wb = XLSX.utils.book_new();
     wb.Workbook = { Views: [{ RTL: true }] };
     XLSX.utils.book_append_sheet(wb, ws, 'النتائج');
@@ -1052,6 +1196,8 @@
   $('#cqPause').addEventListener('click', () => { if (st.running) pause(); else { $('#cqPause').textContent = 'إيقاف مؤقت'; start(); } });
   $('#cqRetry').addEventListener('click', retryFailed);
   $('#cqExport').addEventListener('click', exportXlsx);
+  $('#cqExportOrig').addEventListener('click', exportOriginal);
+  $('#admLogFilter').addEventListener('change', (e) => { st.logFilter = e.target.value; loadActivity(); });
   $('#cqResave').addEventListener('click', resaveAll);
   $('#cqLogin').addEventListener('submit', login);
   $('#cqLogout').addEventListener('click', logout);
