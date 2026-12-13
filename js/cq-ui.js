@@ -134,7 +134,7 @@
           cols.length ? el('p', { class: 'chi-natline' }, 'أعمدة الرقم المقروءة: ', cols.map((c, i) => [i ? '، ' : '', keep(el('b', {}, el('bdi', {}, c)))])) : ''),
         el('div', { class: 'chi-roster-act' },
           el('button', { class: 'btn primary', type: 'button', id: 'cqStart', onclick: start }, el('span', {}, 'بدء')))),
-      el('p', { class: 'muted', id: 'cqStartHint' }),
+      el('div', { class: 'warn cq-hint', id: 'cqStartHint', role: 'status', hidden: true }),
       el('div', { class: 'tscroll' }, el('table', { class: 'dt' },
         el('thead', {}, el('tr', {}, ['#', 'الاسم', 'رقم الهوية / الإقامة', 'الصفوف', 'الحالة'].map((h) => el('th', {}, h)))),
         el('tbody', {}, st.items.slice(0, SHOW).map((x, i) => el('tr', {},
@@ -149,7 +149,12 @@
     const pending = st.items.some((x) => x.status === 'pending');
     const why = !pending ? 'لا توجد أرقام بانتظار الاستعلام.' : !sb ? 'تعذّر تحميل مكتبة قاعدة البيانات — أعد تحميل الصفحة.' : !st.user ? 'سجّل الدخول أولاً — النتائج تُحفظ في قاعدة البيانات باسم حسابك.' : st.staff === false ? 'حسابك غير مفعّل لهذه الصفحة — اطلب من المسؤول إضافته لقائمة الموظفين.' : !urlOk() ? 'أدخل رابط خدمة صحيحاً (https).' : !$('#cqAgree').checked ? 'فعّل الإقرار في «تنبيه حماية البيانات» أولاً.' : '';
     b.disabled = !!why || st.running;
-    $('#cqStartHint').textContent = st.running ? '' : why;
+    const h = $('#cqStartHint');
+    h.hidden = st.running || !why;
+    // say plainly why «بدء» is not available, with a shortcut to the box that fixes it
+    const goto = !st.user || st.staff === false ? ['#cqAuth', '#cqEmail', 'الذهاب لتسجيل الدخول'] : !urlOk() ? ['#cqUrl', '#cqUrl', 'الذهاب لرابط الخدمة'] : !$('#cqAgree').checked ? ['.cq-consent', '#cqAgree', 'الذهاب للإقرار'] : null;
+    h.replaceChildren(el('strong', {}, 'زر «بدء» غير متاح بعد'), el('span', {}, why),
+      goto ? el('button', { class: 'btn small', type: 'button', onclick: () => { $(goto[0]).scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => $(goto[1]).focus(), 300); } }, goto[2]) : '');
   }
 
   /* ---------------- run ---------------- */
