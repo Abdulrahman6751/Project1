@@ -507,6 +507,16 @@ table.dt.cq-dt .cq-selcol { width: 28px; min-width: 28px; padding-inline: 6px; }
 .btn.cq-del, .btn.cq-delbtn { color: var(--bad); border-color: var(--bad-bg); }
 .btn.cq-del:hover, .btn.cq-delbtn:hover { background: var(--bad-bg); }
 .pill.cq-sv-deleted { background: var(--line-2); color: var(--ink-3); }
+/* history soft delete + staff admin */
+.cq-histbulk { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+table.dt.cq-dt td.cq-acts { white-space: nowrap; }
+table.dt.cq-dt td.cq-acts .btn { margin-inline-end: 4px; }
+.btn.cq-purge { color: var(--bad); border-color: var(--bad); }
+.btn.cq-purge:hover { background: var(--bad-bg); }
+table.dt.cq-dt tr.cq-hidden td { opacity: .75; }
+.cq-hidinfo { display: inline-block; margin-top: 4px; white-space: nowrap; }
+.cq-staffadd { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.cq-staffadd input[type=text], .cq-staffadd input[type=password] { flex: 1 1 160px; min-width: 140px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: var(--surface); color: var(--ink); }
 
 </style>
 <script>try { var t = localStorage.getItem('nsp-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
@@ -722,7 +732,7 @@ table.dt.cq-dt .cq-selcol { width: 28px; min-width: 28px; padding-inline: 6px; }
                 <input type="password" id="cqPass" dir="ltr" placeholder="كلمة المرور" autocomplete="current-password" required>
                 <button class="btn primary" type="submit" id="cqLoginBtn">دخول</button>
               </form>
-              <div class="cq-who" id="cqWho" hidden><span>مسجّل الدخول: <b><bdi id="cqWhoEmail" data-keep></bdi></b></span><button class="btn small" type="button" id="cqLogout">خروج</button></div>
+              <div class="cq-who" id="cqWho" hidden><span>مسجّل الدخول: <b><bdi id="cqWhoEmail" data-keep></bdi></b> <span class="pill cq-sv-saved" id="cqAdminBadge" hidden>مسؤول</span></span><button class="btn small" type="button" id="cqLogout">خروج</button></div>
               <p class="chi-status" id="cqAuthMsg" role="status" aria-live="polite"></p>
             </div>
           </aside>
@@ -779,13 +789,26 @@ table.dt.cq-dt .cq-selcol { width: 28px; min-width: 28px; padding-inline: 6px; }
             <h3>سجل الاستعلامات السابقة</h3>
             <input type="search" id="cqHistQ" class="cq-histq" dir="ltr" inputmode="numeric" placeholder="ابحث برقم الهوية">
             <button class="btn small" type="button" id="cqHistRefresh">تحديث</button>
-            <button class="btn small cq-delbtn" type="button" id="cqHistDel" hidden>حذف المحدد</button>
+            <span class="cq-histbulk" id="cqHistBulk"></span>
             <span class="info" id="cqHistInfo"></span>
           </div>
           <p class="muted" id="cqHistMsg"></p>
           <div id="cqHistFilter"></div>
           <div id="cqHistTable"></div>
           <button class="btn small" type="button" id="cqHistMore" hidden>تحميل المزيد</button>
+        </section>
+
+        <section class="card" id="cqStaff" hidden>
+          <div class="tbar"><h3>إدارة الموظفين</h3><span class="info">للمسؤول فقط</span></div>
+          <form id="cqStaffAdd" class="cq-staffadd" autocomplete="off">
+            <input type="text" id="cqNewUser" dir="ltr" placeholder="اسم المستخدم" autocapitalize="none" spellcheck="false" required>
+            <input type="password" id="cqNewPass" dir="ltr" placeholder="كلمة المرور (8 أحرف على الأقل)" autocomplete="new-password" required>
+            <input type="text" id="cqNewNote" placeholder="ملاحظة (اختياري)">
+            <label class="chi-chk"><input type="checkbox" id="cqNewAdmin"> مسؤول</label>
+            <button class="btn primary" type="submit" id="cqNewBtn">إضافة موظف</button>
+          </form>
+          <p class="chi-status" id="cqStaffMsg" role="status" aria-live="polite"></p>
+          <div id="cqStaffTable"></div>
         </section>
       </section>
 
@@ -2058,6 +2081,11 @@ window.I18N_EN = {
     'لا يمكن الاستعلام آلياً': 'Cannot be checked automatically',
     'اضغط لنسخ الرقم': 'Click to copy the number',
     'نسخ': 'Copy',
+    'مسؤول': 'Admin', 'موظف': 'Staff', 'استعادة': 'Restore', 'حذف نهائي': 'Delete for good', 'المحذوفة ': 'Deleted ',
+    'إدارة الموظفين': 'Staff management', 'للمسؤول فقط': 'Admin only', 'إضافة موظف': 'Add staff member',
+    'اسم المستخدم': 'Username', 'ملاحظة (اختياري)': 'Note (optional)', 'كلمة المرور (8 أحرف على الأقل)': 'Password (at least 8 characters)',
+    'الصلاحية': 'Role', 'آخر دخول': 'Last sign-in', 'تغيير كلمة المرور': 'Change password', 'إلغاء المسؤول': 'Remove admin',
+    'جعله مسؤولاً': 'Make admin', 'إزالة': 'Remove', ' (أنت)': ' (you)', 'جاري الاستعادة...': 'Restoring...',
     'حذف': 'Delete',
     'حذف المحدد': 'Delete selected',
     'حُذف من السجل': 'Deleted from history',
@@ -4836,7 +4864,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   const toLogin = (v) => { const t = String(v || '').trim().toLowerCase(); return t.includes('@') ? t : `${t}@${USER_DOMAIN}`; };
   const shownName = (email) => String(email || '').replace(new RegExp('@' + USER_DOMAIN.replace('.', '\\.') + '$', 'i'), '');
   const HIST_PAGE = 100;
-  const HIST_COLS = 'id,id_number,status,result,error,created_at,created_by';
+  const HIST_COLS = 'id,id_number,status,result,error,created_at,created_by,hidden_at,hidden_by';
   const sb = window.supabase && window.supabase.createClient
     ? window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'nsp-cq-auth' } })
     : null;
@@ -4865,7 +4893,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     wait: null,             // { kind: 'captcha'|'result', item, my, timer } — what the page expects from the extension
     extSeen: false, pingTimer: 0, // pingTimer: set once the extension's heartbeat has been seen         // the extension has answered at least once since the page opened
     netErrors: 0, exported: true, seq: 0, // seq: drops a late answer after pause/resume or a new image
-    user: null, staff: null,  // staff: true/false from public.is_staff(), null while unknown
+    user: null, staff: null, admin: false, // admin: public.is_admin() — sees hidden records, restores, deletes for good, manages staff
+    names: {},              // user id → username (admin view of who hid a record)  // staff: true/false from public.is_staff(), null while unknown
     filter: 'all',          // results table: all | insured | none | error
     hist: { rows: [], q: '', more: false, loading: false, filter: 'all', sel: new Set() }, // sel: ids of own rows ticked for deletion
   };
@@ -5374,7 +5403,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   /* ---------------- database ---------------- */
   const dbErr = (e) => {
     const m = String((e && (e.message || e.error_description || e.msg)) || e || '');
-    if (/row-level security|permission denied|JWT|not authorized/i.test(m)) return 'لا توجد صلاحية — تأكد أن حسابك مفعّل وسجّل الدخول من جديد';
+    if (/[\u0600-\u06FF]/.test(m)) return m; // our own database messages are already in Arabic
+    if (/row-level security|permission denied|JWT|not authorized|not allowed/i.test(m)) return 'لا توجد صلاحية — تأكد أن حسابك مفعّل وسجّل الدخول من جديد';
     if (/Failed to fetch|NetworkError|network/i.test(m)) return 'تعذّر الاتصال بقاعدة البيانات';
     return m || 'خطأ غير معروف';
   };
@@ -5399,7 +5429,6 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 
   /* ---------------- history (all employees) ---------------- */
   const HIST_STATUS = { success: 'تم', failed: 'خطأ' };
-  const mine = (r) => !!(st.user && r.id && r.created_by === st.user.id); // RLS lets an employee delete only their own records
   function histMatches(r) { return !st.hist.q || String(r.id_number || '').includes(st.hist.q); }
   function histPrepend(r) { if (!st.user || !histMatches(r)) return; st.hist.rows.unshift(r); renderHist(); }
   async function loadHist(append) {
@@ -5414,6 +5443,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       const { data: rows, error } = await q;
       if (error) throw error;
       st.hist.rows = append ? st.hist.rows.concat(rows) : rows;
+      loadNames();
       st.hist.more = rows.length === HIST_PAGE;
       $('#cqHistMsg').textContent = '';
     } catch (e) {
@@ -5421,62 +5451,174 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     } finally { st.hist.loading = false; }
     renderHist();
   }
+  // «حذف» hides a record (any employee, any record): it stays in the database and only the admin still sees it.
+  // The admin can restore a hidden record or delete it for good.
   function renderHist() {
     const box = $('#cqHistTable');
     $('#cqHistMore').hidden = !st.user || !st.hist.more;
     $('#cqHistRefresh').disabled = !st.user;
     $('#cqHistQ').disabled = !st.user;
-    if (!st.user || st.staff === false) $('#cqHistFilter').replaceChildren();
+    const bar = $('#cqHistBulk');
+    if (!st.user || st.staff === false) { $('#cqHistFilter').replaceChildren(); bar.replaceChildren(); }
     if (!st.user) { $('#cqHistInfo').textContent = ''; $('#cqHistMsg').textContent = 'سجّل الدخول لعرض الاستعلامات السابقة.'; box.replaceChildren(); return; }
     if (st.staff === false) { $('#cqHistInfo').textContent = ''; $('#cqHistMsg').textContent = 'حسابك غير مفعّل لعرض السجل.'; box.replaceChildren(); return; }
-    $('#cqHistInfo').textContent = `${fmtN(st.hist.rows.length)} سجل` + (st.hist.more ? '+' : '');
-    if (!st.hist.rows.length) { $('#cqHistFilter').replaceChildren(); box.replaceChildren(el('p', { class: 'muted' }, st.hist.q ? 'لا توجد نتائج لهذا الرقم.' : 'لا توجد استعلامات محفوظة بعد.')); return; }
-    const rows = st.hist.rows.map((r) => ({ r, id: r.id_number, m: rowModel(r.status === 'success' ? 'success' : 'failed', r.result, r.error) }));
-    $('#cqHistFilter').replaceChildren(filterBar(st.hist.filter, rows, (f) => { st.hist.filter = f; renderHist(); }));
-    const shown = rows.filter((x) => passes(st.hist.filter, x.m.kind));
-    const cols = fieldCols(rows);
+    const visible = st.hist.rows.filter((r) => !r.hidden_at), hiddenRows = st.hist.rows.filter((r) => r.hidden_at);
+    $('#cqHistInfo').textContent = `${fmtN(visible.length)} سجل` + (st.hist.more ? '+' : '') + (st.admin && hiddenRows.length ? ` · ${fmtN(hiddenRows.length)} محذوف` : '');
+    if (st.hist.filter === 'hidden' && (!st.admin || !hiddenRows.length)) st.hist.filter = 'all';
+    if (!st.hist.rows.length) { $('#cqHistFilter').replaceChildren(); bar.replaceChildren(); box.replaceChildren(el('p', { class: 'muted' }, st.hist.q ? 'لا توجد نتائج لهذا الرقم.' : 'لا توجد استعلامات محفوظة بعد.')); return; }
+    const model = (r) => ({ r, id: r.id_number, m: rowModel(r.status === 'success' ? 'success' : 'failed', r.result, r.error) });
+    const rows = visible.map(model);
+    const fb = filterBar(st.hist.filter, rows, (f) => { st.hist.filter = f; st.hist.sel.clear(); renderHist(); });
+    if (st.admin && hiddenRows.length) fb.append(el('button', { type: 'button', class: 'btn small cq-hidbtn' + (st.hist.filter === 'hidden' ? ' primary' : ''), 'aria-pressed': st.hist.filter === 'hidden' ? 'true' : 'false', 'data-f': 'hidden',
+      onclick: () => { st.hist.filter = 'hidden'; st.hist.sel.clear(); renderHist(); } }, 'المحذوفة ', el('span', { class: 'cq-fn' }, `(${fmtN(hiddenRows.length)})`)));
+    $('#cqHistFilter').replaceChildren(fb);
+    const inHidden = st.hist.filter === 'hidden';
+    const shown = inHidden ? hiddenRows.map(model) : rows.filter((x) => passes(st.hist.filter, x.m.kind));
+    const cols = fieldCols(inHidden ? hiddenRows.map(model) : rows);
+    for (const id of [...st.hist.sel]) if (!shown.some((x) => x.r.id === id)) st.hist.sel.delete(id);
+    const n = st.hist.sel.size, ids = () => [...st.hist.sel];
+    bar.replaceChildren(...(!n ? [] : inHidden
+      ? [el('button', { class: 'btn small', type: 'button', id: 'cqHistRestoreSel', onclick: () => histAction('restore', ids()) }, `استعادة المحدد (${fmtN(n)})`),
+         el('button', { class: 'btn small cq-delbtn', type: 'button', id: 'cqHistPurgeSel', onclick: () => histAction('purge', ids()) }, `حذف نهائي للمحدد (${fmtN(n)})`)]
+      : [el('button', { class: 'btn small cq-delbtn', type: 'button', id: 'cqHistDel', onclick: () => histAction('hide', ids()) }, `حذف المحدد (${fmtN(n)})`),
+         st.admin ? el('button', { class: 'btn small cq-delbtn', type: 'button', id: 'cqHistPurgeSel', onclick: () => histAction('purge', ids()) }, `حذف نهائي للمحدد (${fmtN(n)})`) : '']));
     if (!shown.length) { box.replaceChildren(el('p', { class: 'muted' }, 'لا توجد سجلات بهذا التصنيف.')); return; }
-    const ownShown = shown.filter((x) => mine(x.r));
-    for (const id of [...st.hist.sel]) if (!st.hist.rows.some((r) => r.id === id && mine(r))) st.hist.sel.delete(id);
-    const allTicked = ownShown.length > 0 && ownShown.every((x) => st.hist.sel.has(x.r.id));
-    $('#cqHistDel').hidden = !st.hist.sel.size;
-    $('#cqHistDel').textContent = `حذف المحدد (${fmtN(st.hist.sel.size)})`;
-    const tick = (r) => el('input', { type: 'checkbox', class: 'cq-hsel', 'aria-label': 'تحديد السجل للحذف', checked: st.hist.sel.has(r.id) || undefined,
+    const allTicked = shown.every((x) => st.hist.sel.has(x.r.id));
+    const tick = (r) => el('input', { type: 'checkbox', class: 'cq-hsel', 'aria-label': 'تحديد السجل', checked: st.hist.sel.has(r.id) || undefined,
       onchange: (e) => { if (e.target.checked) st.hist.sel.add(r.id); else st.hist.sel.delete(r.id); renderHist(); } });
+    const actions = (r) => r.hidden_at
+      ? [el('button', { class: 'btn small cq-restore', type: 'button', onclick: () => histAction('restore', [r.id]) }, 'استعادة'),
+         el('button', { class: 'btn small cq-purge', type: 'button', onclick: () => histAction('purge', [r.id]) }, 'حذف نهائي')]
+      : [el('button', { class: 'btn small cq-del', type: 'button', title: 'يُخفى السجل من المنصة ويبقى محفوظاً', onclick: () => histAction('hide', [r.id]) }, 'حذف'),
+         st.admin ? el('button', { class: 'btn small cq-purge', type: 'button', onclick: () => histAction('purge', [r.id]) }, 'حذف نهائي') : ''];
     box.replaceChildren(el('div', { class: 'tscroll' }, el('table', { class: 'dt cq-dt' },
       el('thead', {}, el('tr', {},
-        el('th', { class: 'cq-selcol' }, ownShown.length ? el('input', { type: 'checkbox', id: 'cqHistAll', 'aria-label': 'تحديد كل سجلاتي الظاهرة', title: 'تحديد كل سجلاتي الظاهرة', checked: allTicked || undefined,
-          onchange: (e) => { ownShown.forEach((x) => (e.target.checked ? st.hist.sel.add(x.r.id) : st.hist.sel.delete(x.r.id))); renderHist(); } }) : ''),
+        el('th', { class: 'cq-selcol' }, el('input', { type: 'checkbox', id: 'cqHistAll', 'aria-label': 'تحديد كل السجلات الظاهرة', title: 'تحديد كل السجلات الظاهرة', checked: allTicked || undefined,
+          onchange: (e) => { shown.forEach((x) => (e.target.checked ? st.hist.sel.add(x.r.id) : st.hist.sel.delete(x.r.id))); renderHist(); } })),
         ['رقم الهوية / الإقامة', 'التأمين', ...cols, 'ملاحظة', 'وقت الاستعلام', ''].map((h) => el('th', {}, data(h))))),
-      el('tbody', {}, shown.map(({ r, m }) => el('tr', {},
-        el('td', { class: 'cq-selcol' }, mine(r) ? tick(r) : ''),
+      el('tbody', {}, shown.map(({ r, m }) => el('tr', { class: r.hidden_at ? 'cq-hidden' : undefined },
+        el('td', { class: 'cq-selcol' }, r.id ? tick(r) : ''),
         el('td', { class: 'num' }, data(r.id_number || '—')),
         el('td', {}, insPill(m.kind)),
         cols.map((k) => el('td', { class: 'cq-fv' }, data(fieldOf(m, k)))),
         el('td', { class: 'cq-res' }, m.note ? el('span', { class: m.kind === 'error' ? 'cq-err' : undefined }, data(m.note)) : '',
-          r.status !== 'success' && C.normalizeId(r.id_number) ? el('button', { class: 'btn small cq-again', type: 'button', onclick: () => requeryId(C.normalizeId(r.id_number)) }, 'إعادة استعلام') : ''),
-        el('td', { class: 'num' }, data(fmtDT(r.created_at))),
-        el('td', {}, mine(r) ? el('button', { class: 'btn small cq-del', type: 'button', title: 'حذف هذا السجل', onclick: () => deleteHist([r.id]) }, 'حذف') : '')))))));
+          !r.hidden_at && r.status !== 'success' && C.normalizeId(r.id_number) ? el('button', { class: 'btn small cq-again', type: 'button', onclick: () => requeryId(C.normalizeId(r.id_number)) }, 'إعادة استعلام') : ''),
+        el('td', { class: 'num' }, data(fmtDT(r.created_at)),
+          r.hidden_at ? el('span', { class: 'pill cq-sv-deleted cq-hidinfo' }, 'حُذف ', data(fmtShort(r.hidden_at)), st.names[r.hidden_by] ? [' — ', data(st.names[r.hidden_by])] : '') : ''),
+        el('td', { class: 'cq-acts' }, r.id ? actions(r) : '')))))));
   }
-  /** Delete the employee's own records (RLS refuses anyone else's). Asks first; the rows go from the page once the database confirms. */
-  async function deleteHist(ids) {
-    ids = ids.filter((id) => st.hist.rows.some((r) => r.id === id && mine(r)));
+  /** hide (any employee) · restore / purge (admin). Asks first; the page follows what the database confirms. */
+  async function histAction(kind, ids) {
+    ids = ids.filter((id) => st.hist.rows.some((r) => r.id === id));
     if (!ids.length || !sb) return;
-    if (!confirm(ids.length === 1 ? 'حذف هذا السجل من قاعدة البيانات؟ لا يمكن التراجع.' : `حذف ${fmtN(ids.length)} سجلات من قاعدة البيانات؟ لا يمكن التراجع.`)) return;
-    $('#cqHistMsg').textContent = 'جاري الحذف...';
+    const many = ids.length > 1 ? `${fmtN(ids.length)} سجلات` : 'هذا السجل';
+    const ask = { hide: `حذف ${many}؟ سيختفي من المنصة لكل الموظفين ويبقى محفوظاً في قاعدة البيانات.`,
+      restore: `استعادة ${many}؟ سيظهر من جديد لكل الموظفين.`,
+      purge: `حذف ${many} نهائياً من قاعدة البيانات؟ لا يمكن التراجع.` }[kind];
+    if (!confirm(ask)) return;
+    $('#cqHistMsg').textContent = kind === 'restore' ? 'جاري الاستعادة...' : 'جاري الحذف...';
     try {
-      const { data: gone, error } = await sb.from(TABLE).delete().in('id', ids).select('id');
-      if (error) throw error;
-      const done = new Set((gone || []).map((g) => g.id));
-      st.hist.rows = st.hist.rows.filter((r) => !done.has(r.id));
-      done.forEach((id) => st.hist.sel.delete(id));
-      st.items.forEach((x) => { if (x.dbId && done.has(x.dbId)) x.save = 'deleted'; });
-      $('#cqHistMsg').textContent = done.size === ids.length ? `حُذف ${fmtN(done.size)} سجل.` : `حُذف ${fmtN(done.size)} من ${fmtN(ids.length)} — الباقي لا تملك صلاحية حذفه.`;
+      let done = 0;
+      if (kind === 'purge') {
+        const { data: gone, error } = await sb.from(TABLE).delete().in('id', ids).select('id');
+        if (error) throw error;
+        const g = new Set((gone || []).map((x) => x.id)); done = g.size;
+        st.hist.rows = st.hist.rows.filter((r) => !g.has(r.id));
+        st.items.forEach((x) => { if (x.dbId && g.has(x.dbId)) x.save = 'deleted'; });
+      } else {
+        const { data: cnt, error } = await sb.rpc(kind === 'hide' ? 'hide_results' : 'restore_results', { p_ids: ids });
+        if (error) throw error;
+        done = Number(cnt) || 0;
+        const set = new Set(ids), now = new Date().toISOString();
+        if (kind === 'hide') {
+          // staff no longer see hidden records; the admin keeps them, marked
+          st.hist.rows = st.admin ? st.hist.rows.map((r) => (set.has(r.id) ? Object.assign({}, r, { hidden_at: now, hidden_by: st.user.id }) : r)) : st.hist.rows.filter((r) => !set.has(r.id));
+          st.names[st.user.id] = shownName(st.user.email);
+          st.items.forEach((x) => { if (x.dbId && set.has(x.dbId)) x.save = 'deleted'; });
+        } else {
+          st.hist.rows = st.hist.rows.map((r) => (set.has(r.id) ? Object.assign({}, r, { hidden_at: null, hidden_by: null }) : r));
+          st.items.forEach((x) => { if (x.dbId && set.has(x.dbId)) x.save = 'saved'; });
+        }
+      }
+      ids.forEach((id) => st.hist.sel.delete(id));
+      const verb = { hide: 'حُذف', restore: 'استُعيد', purge: 'حُذف نهائياً' }[kind];
+      $('#cqHistMsg').textContent = `${verb} ${fmtN(done)} سجل.` + (done < ids.length ? ` (${fmtN(ids.length - done)} لم يتغير)` : '');
       renderResults();
     } catch (e) {
-      $('#cqHistMsg').textContent = 'تعذّر الحذف: ' + dbErr(e);
+      $('#cqHistMsg').textContent = 'تعذّر تنفيذ الطلب: ' + dbErr(e);
     }
     renderHist();
+  }
+  /** Admin: usernames of whoever hid records. */
+  async function loadNames() {
+    if (!st.admin) return;
+    const want = [...new Set(st.hist.rows.map((r) => r.hidden_by).filter((u) => u && !st.names[u]))];
+    if (!want.length) return;
+    try { const { data: d } = await sb.rpc('admin_usernames', { p_ids: want }); (d || []).forEach((x) => { st.names[x.user_id] = x.username; }); renderHist(); } catch (e) { /* names are a nicety */ }
+  }
+
+  /* ---------------- staff accounts (admin only) ---------------- */
+  const staffMsg = (t, err) => { const m = $('#cqStaffMsg'); m.className = 'chi-status' + (err ? ' err' : ''); m.textContent = t; };
+  let staffRows = [];
+  async function renderStaff(reload = true) {
+    const box = $('#cqStaff'); if (!box) return;
+    box.hidden = !st.admin;
+    if (!st.admin) { staffRows = []; $('#cqStaffTable').replaceChildren(); return; }
+    if (reload) {
+      try { const { data: d, error } = await sb.rpc('admin_list_staff'); if (error) throw error; staffRows = d || []; }
+      catch (e) { staffMsg('تعذّر تحميل قائمة الموظفين: ' + dbErr(e), true); }
+    }
+    const act = (label, cls, fn) => el('button', { class: 'btn small ' + cls, type: 'button', onclick: fn }, label);
+    $('#cqStaffTable').replaceChildren(el('div', { class: 'tscroll' }, el('table', { class: 'dt cq-dt' },
+      el('thead', {}, el('tr', {}, ['اسم المستخدم', 'ملاحظة', 'الصلاحية', 'آخر دخول', ''].map((h) => el('th', {}, h)))),
+      el('tbody', {}, staffRows.map((u) => {
+        const me = st.user && u.user_id === st.user.id;
+        return el('tr', {},
+          el('td', {}, data(u.username), me ? ' (أنت)' : ''),
+          el('td', {}, data(u.note || '')),
+          el('td', {}, el('span', { class: 'pill ' + (u.is_admin ? 'cq-sv-saved' : 'cq-s-pending') }, u.is_admin ? 'مسؤول' : 'موظف')),
+          el('td', { class: 'num' }, data(u.last_sign_in_at ? fmtDT(u.last_sign_in_at) : '—')),
+          el('td', { class: 'cq-acts' },
+            act('تغيير كلمة المرور', '', () => staffCall('pw', u)),
+            me ? '' : act(u.is_admin ? 'إلغاء المسؤول' : 'جعله مسؤولاً', '', () => staffCall('admin', u)),
+            me ? '' : act('إزالة', 'cq-purge', () => staffCall('remove', u))));
+      })))));
+  }
+  async function staffCall(kind, u) {
+    try {
+      if (kind === 'pw') {
+        const pw = prompt(`كلمة المرور الجديدة لـ ${u.username} (8 أحرف على الأقل):`);
+        if (pw === null) return;
+        const { error } = await sb.rpc('admin_reset_staff_password', { p_user: u.user_id, p_password: pw });
+        if (error) throw error;
+        staffMsg(`تم تغيير كلمة مرور ${u.username}.`);
+      } else if (kind === 'admin') {
+        const { error } = await sb.rpc('admin_set_staff_admin', { p_user: u.user_id, p_admin: !u.is_admin });
+        if (error) throw error;
+        staffMsg(u.is_admin ? `${u.username} صار موظفاً عادياً.` : `${u.username} صار مسؤولاً.`);
+      } else if (kind === 'remove') {
+        if (!confirm(`إزالة ${u.username} من قائمة الموظفين؟ لن يستطيع الدخول للصفحة أو رؤية السجل. سجلاته تبقى.`)) return;
+        const { error } = await sb.rpc('admin_remove_staff', { p_user: u.user_id });
+        if (error) throw error;
+        staffMsg(`أُزيل ${u.username} من قائمة الموظفين.`);
+      }
+    } catch (e) { staffMsg('تعذّر التنفيذ: ' + dbErr(e), true); }
+    renderStaff();
+  }
+  async function addStaff(ev) {
+    ev.preventDefault();
+    const user = $('#cqNewUser').value.trim().toLowerCase(), pw = $('#cqNewPass').value;
+    if (!/^[a-z0-9._-]{3,32}$/.test(user)) return staffMsg('اسم المستخدم: 3 إلى 32 حرفاً إنجليزياً أو رقماً أو . _ -', true);
+    if (pw.length < 8) return staffMsg('كلمة المرور 8 أحرف على الأقل.', true);
+    $('#cqNewBtn').disabled = true;
+    try {
+      const { error } = await sb.rpc('admin_create_staff', { p_username: user, p_password: pw, p_note: $('#cqNewNote').value, p_admin: $('#cqNewAdmin').checked });
+      if (error) throw error;
+      $('#cqStaffAdd').reset();
+      staffMsg(`أُنشئ الحساب ${user} — يدخل باسم المستخدم وكلمة المرور.`);
+    } catch (e) { staffMsg('تعذّر إنشاء الحساب: ' + dbErr(e), true); }
+    finally { $('#cqNewBtn').disabled = false; }
+    renderStaff();
   }
 
   /* ---------------- sign-in ---------------- */
@@ -5489,7 +5631,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     $('#cqWhoEmail').textContent = st.user ? shownName(st.user.email) : '';
     if (!st.user && st.running) pause('انتهت جلسة الدخول — سجّل الدخول ثم اضغط «متابعة».');
     syncStart();
-    if (changed) { st.staff = null; st.hist.rows = []; checkStaff().then(() => loadHist()); } else renderHist();
+    if (changed) { st.staff = null; st.admin = false; st.hist.rows = []; st.hist.sel.clear(); $('#cqAdminBadge').hidden = true; renderStaff(); checkStaff().then(() => loadHist()); } else renderHist();
   }
   /** Is this account on the staff list (public.is_staff)? Without it the database returns nothing and refuses saves. */
   async function checkStaff() {
@@ -5499,6 +5641,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       if (error) throw error;
       st.staff = ok === true;
     } catch (e) { st.staff = null; } // unknown (older database without the function): let RLS decide
+    try { const { data: a } = await sb.rpc('is_admin'); st.admin = a === true; } catch (e) { st.admin = false; }
+    $('#cqAdminBadge').hidden = !st.admin;
+    renderStaff();
     if (st.staff === false) authMsg('حسابك غير مفعّل لهذه الصفحة — اطلب من المسؤول إضافته لقائمة الموظفين.', true);
     syncStart();
   }
@@ -5590,9 +5735,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   $('#cqResave').addEventListener('click', resaveAll);
   $('#cqLogin').addEventListener('submit', login);
   $('#cqLogout').addEventListener('click', logout);
+  $('#cqStaffAdd').addEventListener('submit', addStaff);
   $('#cqHistRefresh').addEventListener('click', () => loadHist());
   $('#cqHistMore').addEventListener('click', () => loadHist(true));
-  $('#cqHistDel').addEventListener('click', () => deleteHist([...st.hist.sel]));
   let histTimer = 0;
   $('#cqHistQ').addEventListener('input', () => {
     clearTimeout(histTimer);

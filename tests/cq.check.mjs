@@ -28,7 +28,9 @@ const SB = 'https://eqtsihgozsuhbmhcpubh.supabase.co';
 const PNG2 = PNG.replace('AAAAC0lEQVR42mNk', 'AAAAC0lEQVR42mNl'); // a "different" image for the wrong-answer reply
 const dbRows = [{ id: 'row-older', id_number: '1999999990', status: 'success', result: 'OLDER-RESULT', error: null, created_at: '2026-12-01T08:00:00Z', created_by: 'someone-else' }];
 let rowSeq = 0;
-let dbDown = false, isStaff = false, lastLoginEmail = '';
+let dbDown = false, isStaff = false, isAdmin = false, lastLoginEmail = '';
+const rpcCalls = [];
+const staffList = [{ user_id: 'u1', username: 'testuser', note: '', is_admin: true, added_at: '2026-01-01T00:00:00Z', last_sign_in_at: null }];
 const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = b64u({ alg: 'HS256', typ: 'JWT' }) + '.' + b64u({ sub: 'u1', role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 }) + '.sig';
 // fake extension (runs in the page before the app): same message names and same-window posting as the real one
@@ -93,6 +95,20 @@ await ctx.route(SB + '/**', async (route) => {
   }
   if (url.pathname === '/auth/v1/logout') return route.fulfill({ status: 204, headers });
   if (url.pathname === '/rest/v1/rpc/is_staff') return route.fulfill({ status: 200, headers, body: JSON.stringify(isStaff) });
+  if (url.pathname.startsWith('/rest/v1/rpc/')) {
+    const fn = url.pathname.slice('/rest/v1/rpc/'.length), b = JSON.parse(req.postData() || '{}');
+    rpcCalls.push({ fn, b });
+    const ok = (v) => route.fulfill({ status: 200, headers, body: JSON.stringify(v) });
+    const denied = () => route.fulfill({ status: 403, headers, body: JSON.stringify({ code: '42501', message: 'not allowed' }) });
+    if (fn === 'is_admin') return ok(isAdmin);
+    if (fn === 'hide_results') { let n = 0; for (const r of dbRows) if (b.p_ids.includes(r.id) && !r.hidden_at) { r.hidden_at = new Date().toISOString(); r.hidden_by = 'u1'; n++; } return ok(n); }
+    if (!isAdmin) return denied();
+    if (fn === 'restore_results') { let n = 0; for (const r of dbRows) if (b.p_ids.includes(r.id) && r.hidden_at) { r.hidden_at = null; r.hidden_by = null; n++; } return ok(n); }
+    if (fn === 'admin_usernames') return ok(b.p_ids.map((id) => ({ user_id: id, username: id === 'u1' ? 'testuser' : 'other' })));
+    if (fn === 'admin_list_staff') return ok(staffList);
+    if (fn === 'admin_create_staff') { staffList.push({ user_id: 'u' + (staffList.length + 1), username: b.p_username, note: b.p_note, is_admin: b.p_admin, added_at: new Date().toISOString(), last_sign_in_at: null }); return ok('new-id'); }
+    return ok(null);
+  }
   if (url.pathname === '/rest/v1/insurance_results') {
     const auth = req.headers()['authorization'] || '';
     if (!auth.includes(jwt)) return route.fulfill({ status: 401, headers, body: JSON.stringify({ message: 'permission denied for table insurance_results' }) });
@@ -102,13 +118,13 @@ await ctx.route(SB + '/**', async (route) => {
       dbRows.unshift(row);
       return route.fulfill({ status: 201, headers, body: JSON.stringify((req.headers()['accept'] || '').includes('pgrst.object') ? row : [row]) });
     }
-    if (req.method() === 'DELETE') { // RLS: only the signed-in user's own rows (u1)
+    if (req.method() === 'DELETE') { // RLS: delete for good = admin only
       const want = (url.searchParams.get('id') || '').replace(/^in\.\(|\)$/g, '').split(',').map((x) => x.replace(/"/g, ''));
-      const gone = dbRows.filter((r) => want.includes(r.id) && r.created_by === 'u1');
+      const gone = isAdmin ? dbRows.filter((r) => want.includes(r.id)) : [];
       for (const g of gone) dbRows.splice(dbRows.indexOf(g), 1);
       return route.fulfill({ status: 200, headers, body: JSON.stringify(gone.map((g) => ({ id: g.id }))) });
     }
-    let rows = dbRows.slice();
+    let rows = dbRows.filter((r) => isAdmin || !r.hidden_at); // RLS: hidden records only for the admin
     const like = url.searchParams.get('id_number');
     if (like) { const needle = like.replace(/^ilike\./, '').replace(/[%*]/g, ''); rows = rows.filter((r) => r.id_number.includes(needle)); }
     return route.fulfill({ status: 200, headers, body: JSON.stringify(rows) });
@@ -274,22 +290,50 @@ await page.waitForFunction((n) => window.__ext.seen.start.length > n, sb0);
 await page.waitForFunction(() => document.querySelector('#cqNowTitle').textContent.includes('اكتمل'));
 check((await ext()).start.slice(sb0).join() === ids[3], '«إعادة استعلام» in the history queries that number again');
 
-// delete own history records (one, then selected); someone else's record has no delete option
-const delCount = () => page.$$eval('#cqHistTable .cq-del', (b) => b.length);
-const histOwn = dbRows.filter((r) => r.created_by === 'u1').length;
-check((await delCount()) === histOwn && !(await page.evaluate(() => { const tr = [...document.querySelectorAll('#cqHistTable tbody tr')].find((r) => r.textContent.includes('OLDER-RESULT')); return !!(tr && tr.querySelector('.cq-del, .cq-hsel')); })),
-  'each of my records has «حذف»; another employee\'s record has none');
-const firstOwn = dbRows.find((r) => r.created_by === 'u1');
-await page.evaluate((id) => { const tr = [...document.querySelectorAll('#cqHistTable tbody tr')].find((r) => r.children[1].textContent === id); tr.querySelector('.cq-del').click(); }, firstOwn.id_number);
-await page.waitForFunction((n) => document.querySelectorAll('#cqHistTable .cq-del').length === n, histOwn - 1);
-check(!dbRows.includes(firstOwn) && (await page.textContent('#cqHistMsg')).includes('حُذف 1'), '«حذف» removes that record from the database and the page (after confirming)');
+// «حذف» = hide: any employee, any record; it stays in the database. Only the admin restores or deletes for good.
+const histIds = () => page.$$eval('#cqHistTable tbody tr', (trs) => trs.map((r) => r.children[1].textContent));
+const clickIn = (sel, id, btn) => page.evaluate(([sel, id, btn]) => { const tr = [...document.querySelectorAll(sel + ' tbody tr')].find((r) => r.children[1].textContent === id); const b = tr && tr.querySelector(btn); if (b) b.click(); return !!b; }, [sel, id, btn]);
+const shownRows = (await histIds()).length;
+check((await page.$$eval('#cqHistTable .cq-del', (b) => b.length)) === shownRows && !(await page.$('#cqHistTable .cq-purge')) && await page.isHidden('#cqStaff') && await page.isHidden('#cqAdminBadge'),
+  'an employee has «حذف» on every record (theirs and others\'), no «حذف نهائي», no staff panel');
+const before2 = dbRows.length;
+check(await clickIn('#cqHistTable', '1999999990', '.cq-del'), 'an employee can delete another employee\'s record');
+await page.waitForFunction(() => ![...document.querySelectorAll('#cqHistTable tbody tr')].some((r) => r.textContent.includes('OLDER-RESULT')));
+check(dbRows.length === before2 && dbRows.find((r) => r.id === 'row-older').hidden_at, '«حذف» hides the record from the page; it stays in the database');
 await page.check('#cqHistAll');
-check(await page.isVisible('#cqHistDel') && (await page.textContent('#cqHistDel')).includes(String(histOwn - 1)), 'select-all ticks my visible records and offers «حذف المحدد»');
 await page.click('#cqHistDel');
-await page.waitForFunction(() => !document.querySelector('#cqHistTable .cq-del'));
-check(dbRows.filter((r) => r.created_by === 'u1').length === 0 && dbRows.some((r) => r.result === 'OLDER-RESULT') && (await page.textContent('#cqHistTable')).includes('OLDER-RESULT'),
-  '«حذف المحدد» deletes all my selected records; the other employee\'s record stays');
+await page.waitForFunction(() => !document.querySelector('#cqHistTable tbody tr'));
+check(dbRows.length === before2 && dbRows.every((r) => r.hidden_at), '«حذف المحدد» hides every selected record; none is removed from the database');
 check((await page.$$eval('#cqTable .cq-sv-deleted', (e) => e.length)) > 0, 'rows of this run whose record was deleted are marked «حُذف من السجل»');
+// the admin: sees hidden records, restores, deletes for good, manages staff
+isAdmin = true;
+await page.click('#cqLogout'); await page.waitForSelector('#cqLogin:not([hidden])');
+await page.fill('#cqEmail', 'TestUser'); await page.fill('#cqPass', 'pw-test'); await page.click('#cqLoginBtn');
+await page.waitForSelector('#cqAdminBadge:not([hidden])');
+await page.waitForSelector('#cqHistFilter [data-f="hidden"]');
+check((await page.textContent('#cqHistFilter [data-f="hidden"]')).includes(`(${before2})`) && (await histIds()).length === 0, 'admin: hidden records are kept out of the normal view and listed under «المحذوفة»');
+await page.click('#cqHistFilter [data-f="hidden"]');
+await page.waitForSelector('#cqHistTable .cq-restore');
+check((await page.textContent('#cqHistTable')).includes('testuser'), 'admin sees who deleted each record');
+check(await clickIn('#cqHistTable', '1999999990', '.cq-restore'), 'admin can restore');
+await page.waitForFunction(() => !document.querySelector('#cqHistTable').textContent.includes('OLDER-RESULT'));
+check(!dbRows.find((r) => r.id === 'row-older').hidden_at, '«استعادة» shows the record again for everyone');
+const victim = dbRows.find((r) => r.hidden_at);
+check(await clickIn('#cqHistTable', victim.id_number, '.cq-purge'), 'admin has «حذف نهائي»');
+await page.waitForFunction((n) => document.querySelectorAll('#cqHistTable tbody tr').length === n, before2 - 2);
+check(!dbRows.includes(victim) && dbRows.length === before2 - 1, '«حذف نهائي» removes the record from the database');
+await page.click('#cqHistFilter [data-f="all"]');
+// staff panel
+await page.waitForSelector('#cqStaff:not([hidden]) #cqStaffTable tbody tr');
+check((await page.textContent('#cqStaffTable')).includes('testuser') && (await page.textContent('#cqStaffTable')).includes('(أنت)'), 'admin sees the staff list');
+await page.fill('#cqNewUser', 'New.Staff'); await page.fill('#cqNewPass', 'short'); await page.click('#cqNewBtn');
+check((await page.textContent('#cqStaffMsg')).includes('8 أحرف'), 'a short password is refused before sending');
+await page.fill('#cqNewPass', 'long-enough-pw'); await page.click('#cqNewBtn');
+await page.waitForFunction(() => document.querySelector('#cqStaffTable').textContent.includes('new.staff'));
+const cr = rpcCalls.find((c) => c.fn === 'admin_create_staff');
+check(cr && cr.b.p_username === 'new.staff' && cr.b.p_password === 'long-enough-pw' && (await page.inputValue('#cqNewPass')) === '', 'admin creates a staff account from the page (form cleared)');
+await page.screenshot({ path: out + '/6-admin.png', fullPage: true });
+isAdmin = false;
 
 // database down: the result is kept on the page, marked «لم يُحفظ», and «إعادة الحفظ» sends it later
 dbDown = true;

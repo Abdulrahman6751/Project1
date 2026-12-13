@@ -221,7 +221,7 @@
                 <input type="password" id="cqPass" dir="ltr" placeholder="كلمة المرور" autocomplete="current-password" required>
                 <button class="btn primary" type="submit" id="cqLoginBtn">دخول</button>
               </form>
-              <div class="cq-who" id="cqWho" hidden><span>مسجّل الدخول: <b><bdi id="cqWhoEmail" data-keep></bdi></b></span><button class="btn small" type="button" id="cqLogout">خروج</button></div>
+              <div class="cq-who" id="cqWho" hidden><span>مسجّل الدخول: <b><bdi id="cqWhoEmail" data-keep></bdi></b> <span class="pill cq-sv-saved" id="cqAdminBadge" hidden>مسؤول</span></span><button class="btn small" type="button" id="cqLogout">خروج</button></div>
               <p class="chi-status" id="cqAuthMsg" role="status" aria-live="polite"></p>
             </div>
           </aside>
@@ -278,13 +278,26 @@
             <h3>سجل الاستعلامات السابقة</h3>
             <input type="search" id="cqHistQ" class="cq-histq" dir="ltr" inputmode="numeric" placeholder="ابحث برقم الهوية">
             <button class="btn small" type="button" id="cqHistRefresh">تحديث</button>
-            <button class="btn small cq-delbtn" type="button" id="cqHistDel" hidden>حذف المحدد</button>
+            <span class="cq-histbulk" id="cqHistBulk"></span>
             <span class="info" id="cqHistInfo"></span>
           </div>
           <p class="muted" id="cqHistMsg"></p>
           <div id="cqHistFilter"></div>
           <div id="cqHistTable"></div>
           <button class="btn small" type="button" id="cqHistMore" hidden>تحميل المزيد</button>
+        </section>
+
+        <section class="card" id="cqStaff" hidden>
+          <div class="tbar"><h3>إدارة الموظفين</h3><span class="info">للمسؤول فقط</span></div>
+          <form id="cqStaffAdd" class="cq-staffadd" autocomplete="off">
+            <input type="text" id="cqNewUser" dir="ltr" placeholder="اسم المستخدم" autocapitalize="none" spellcheck="false" required>
+            <input type="password" id="cqNewPass" dir="ltr" placeholder="كلمة المرور (8 أحرف على الأقل)" autocomplete="new-password" required>
+            <input type="text" id="cqNewNote" placeholder="ملاحظة (اختياري)">
+            <label class="chi-chk"><input type="checkbox" id="cqNewAdmin"> مسؤول</label>
+            <button class="btn primary" type="submit" id="cqNewBtn">إضافة موظف</button>
+          </form>
+          <p class="chi-status" id="cqStaffMsg" role="status" aria-live="polite"></p>
+          <div id="cqStaffTable"></div>
         </section>
       </section>
 

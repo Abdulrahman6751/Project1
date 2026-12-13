@@ -497,3 +497,13 @@ table.dt.cq-dt .cq-selcol { width: 28px; min-width: 28px; padding-inline: 6px; }
 .btn.cq-del, .btn.cq-delbtn { color: var(--bad); border-color: var(--bad-bg); }
 .btn.cq-del:hover, .btn.cq-delbtn:hover { background: var(--bad-bg); }
 .pill.cq-sv-deleted { background: var(--line-2); color: var(--ink-3); }
+/* history soft delete + staff admin */
+.cq-histbulk { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+table.dt.cq-dt td.cq-acts { white-space: nowrap; }
+table.dt.cq-dt td.cq-acts .btn { margin-inline-end: 4px; }
+.btn.cq-purge { color: var(--bad); border-color: var(--bad); }
+.btn.cq-purge:hover { background: var(--bad-bg); }
+table.dt.cq-dt tr.cq-hidden td { opacity: .75; }
+.cq-hidinfo { display: inline-block; margin-top: 4px; white-space: nowrap; }
+.cq-staffadd { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.cq-staffadd input[type=text], .cq-staffadd input[type=password] { flex: 1 1 160px; min-width: 140px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: var(--surface); color: var(--ink); }

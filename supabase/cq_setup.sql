@@ -43,11 +43,4 @@ revoke truncate, trigger, references on public.notes from authenticated;
 -- Create the account in Authentication → Users → Add user with that address and Auto Confirm, then enable it:
 --   insert into public.staff (user_id, note) select id, 'اسم الموظف' from auth.users where email = 'username@staff.local';
 
--- Delete: an employee on the staff list may delete only the records they created
--- (migration cq_insurance_results_delete_own). Checked in the database: own row deleted,
--- another employee's row not deleted, a removed employee cannot delete, anon refused.
-grant delete on table public.insurance_results to authenticated;
-drop policy if exists "staff can delete own results" on public.insurance_results;
-create policy "staff can delete own results" on public.insurance_results
-  for delete to authenticated
-  using ((select public.is_staff()) and created_by = (select auth.uid()));
+-- Delete / soft delete / admin: superseded by supabase/cq_admin.sql (migration cq_admin_soft_delete).
