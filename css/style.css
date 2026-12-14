@@ -549,3 +549,13 @@ table.dt.cq-dt tr.cq-hidden td { opacity: .75; }
 .bp-count span { color: var(--ink-2); font-size: 13px; }
 .bp-count[data-k="errors"] b { color: var(--bad); }
 .bp-count[data-k="done"] b { color: var(--ok); }
+
+/* preview: sortable columns, excluded rows */
+.cq-sortbtn { font: inherit; font-weight: 600; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; white-space: nowrap; }
+.cq-sortbtn.on { color: var(--brand-600); }
+.cq-sortbtn:disabled { cursor: default; }
+.pill.cq-s-excluded { background: var(--line-2); color: var(--ink-3); text-decoration: line-through; }
+table.dt tr.cq-excl td { opacity: .6; }
+table.dt tr.cq-excl td.cq-acts { opacity: 1; }
+.cq-rowno { color: var(--ink-3); }
+.cq-prevsearch { flex-wrap: wrap; }

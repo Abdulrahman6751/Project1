@@ -137,6 +137,29 @@ await page.evaluate(() => window.__worker.solve('ok'));
 await page.waitForTimeout(200);
 check(saved.length === before, 'an answer that arrives while paused is ignored');
 
+
+// choosing who is processed: Excel row numbers, sort, exclude, «ابدأ من هنا»
+await page.click('#bpCancel').catch(() => {});
+const titled = [['تقرير'], [''], ['الاسم', 'رقم الهوية'], ['ليلى', '3000000601'], ['أحمد', '3000000602'], ['سارة', '3000000603']];
+const wb5 = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb5, XLSX.utils.aoa_to_sheet(titled), 'Sheet1');
+XLSX.writeFile(wb5, out + '/titled.xlsx');
+await page.setInputFiles('#bpFile', out + '/titled.xlsx');
+await page.waitForSelector('#bpPrevBody tr');
+const prow = () => page.$$eval('#bpPrevBody tr', (t) => t.map((r) => r.querySelector('.cq-rowno').textContent + ':' + r.children[2].textContent));
+check(JSON.stringify(await prow()) === JSON.stringify(['4:ليلى', '5:أحمد', '6:سارة']), 'batch preview keeps the Excel row numbers and order');
+await page.click('#bpPrevHead [data-sort="name"]');
+check((await prow())[0].endsWith('أحمد'), 'batch preview sorts by name');
+await page.click('#bpPrevHead [data-sort="row"]');
+await page.evaluate(() => [...document.querySelectorAll('#bpPrevBody tr')].find((r) => r.children[2].textContent === 'ليلى').querySelector('.cq-psel').click());
+await page.click('#bpExclude');
+check((await page.$$eval('#bpPrevBody .cq-s-excluded', (e) => e.length)) === 1 && (await page.textContent('#bpCounts')).includes('2'), '«استبعاد» leaves the number out of the queue');
+await page.evaluate(() => [...document.querySelectorAll('#bpPrevBody tr')].find((r) => r.children[2].textContent === 'سارة').querySelector('.cq-from').click());
+const jobsBefore = await page.evaluate(() => window.__worker.jobs.length);
+await page.click('#bpStart');
+await page.waitForFunction((n) => window.__worker.jobs.length > n, jobsBefore);
+check((await page.evaluate(() => window.__worker.jobs.at(-1))) === '3000000603', '«ابدأ من هنا»: the queue starts from that row');
+await page.click('#bpPause');
+
 await browser.close();
 console.log(errors.length ? 'errors: ' + JSON.stringify(errors, null, 1) : 'errors: none');
 process.exit(errors.length ? 1 : 0);

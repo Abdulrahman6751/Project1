@@ -340,7 +340,7 @@ check((await ext()).start.slice(sb0).join() === ids[3], '«إعادة استعل
 
 // «حذف» = hide: any employee, any record; it stays in the database. Only the admin restores or deletes for good.
 const histIds = () => page.$$eval('#cqHistTable tbody tr', (trs) => trs.map((r) => r.children[1].textContent));
-const clickIn = (sel, id, btn) => page.evaluate(([sel, id, btn]) => { const tr = [...document.querySelectorAll(sel + ' tbody tr')].find((r) => r.children[1].textContent === id); const b = tr && tr.querySelector(btn); if (b) b.click(); return !!b; }, [sel, id, btn]);
+const clickIn = (sel, id, btn) => page.evaluate(([sel, id, btn]) => { const tr = [...document.querySelectorAll(sel + ' tbody tr')].find((r) => [...r.children].some((c) => c.textContent === id) && r.querySelector(btn)); const b = tr && tr.querySelector(btn); if (b) b.click(); return !!b; }, [sel, id, btn]);
 const shownRows = (await histIds()).length;
 check((await page.$$eval('#cqHistTable .cq-del', (b) => b.length)) === shownRows && !(await page.$('#cqHistTable .cq-purge')) && await page.isHidden('#cqStaff') && await page.isHidden('#cqAdminBadge'),
   'an employee has «حذف» on every record (theirs and others\'), no «حذف نهائي», no staff panel');
@@ -530,6 +530,47 @@ XLSX.writeFile(wb3, out + '/big.xlsx');
 await p2.setInputFiles('#cqFile', out + '/big.xlsx');
 await p2.waitForSelector('#cqPreview:not([hidden]) #cqStart');
 check((await p2.$$eval('#cqPreview tbody tr', (r) => r.length)) === 120 && !(await p2.textContent('#cqPreview')).includes('تُعرض أول') && (await p2.textContent('#cqPreview')).includes('3000000219'), 'a 120-row file: the preview lists all 120 rows');
+await p2.click('#cqCancel');
+
+// a file whose names start at Excel row 5 (a title above the header): rows keep their real numbers, in file order
+const titled = [['تقرير المراجعين'], [''], ['تاريخ التقرير'], ['الاسم', 'رقم الهوية'], ['ليلى', '3000000501'], ['أحمد', '3000000502'], ['سارة', '3000000503'], ['بدر', '3000000504']];
+const wb4 = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb4, XLSX.utils.aoa_to_sheet(titled), 'Sheet1');
+XLSX.writeFile(wb4, out + '/titled.xlsx');
+await p2.setInputFiles('#cqFile', out + '/titled.xlsx');
+await p2.waitForSelector('#cqPreview:not([hidden]) #cqPrevBody tr');
+const prevRows = () => p2.$$eval('#cqPrevBody tr', (trs) => trs.map((r) => r.querySelector('.cq-rowno').textContent + ':' + r.children[2].textContent));
+check(JSON.stringify(await prevRows()) === JSON.stringify(['5:ليلى', '6:أحمد', '7:سارة', '8:بدر']), 'rows keep their Excel row numbers (data from row 5) and the file order');
+await p2.click('#cqPrevHead [data-sort="name"]');
+check(JSON.stringify((await prevRows()).map((r) => r.split(':')[1])) === JSON.stringify(['أحمد', 'بدر', 'سارة', 'ليلى']), 'sort by name');
+await p2.click('#cqPrevHead [data-sort="name"]');
+check((await prevRows())[0].endsWith('ليلى'), 'a second click reverses the sort');
+await p2.click('#cqPrevHead [data-sort="row"]');
+check((await prevRows())[0] === '5:ليلى', 'back to the Excel order');
+// tick two → «استبعاد», then «إرجاع»
+const tick = (name) => p2.evaluate((n) => { const tr = [...document.querySelectorAll('#cqPrevBody tr')].find((r) => r.children[2].textContent === n); tr.querySelector('.cq-psel').click(); }, name);
+await tick('ليلى'); await tick('سارة');
+check((await p2.textContent('#cqPrevBulk')).includes('المحدد: 2'), 'ticked numbers are counted');
+await p2.click('#cqPrevExclude');
+check((await p2.$$eval('#cqPrevBody .cq-s-excluded', (e) => e.length)) === 2 && (await p2.textContent('#cqPrevNote')).includes('استُبعد 2'), '«استبعاد» marks them «مستبعد» (not queried)');
+await p2.evaluate(() => [...document.querySelectorAll('#cqPrevBody tr')].find((r) => r.children[2].textContent === 'سارة').querySelector('.cq-back').click());
+check((await p2.$$eval('#cqPrevBody .cq-s-excluded', (e) => e.length)) === 1, '«إرجاع» puts one back');
+await p2.evaluate(() => [...document.querySelectorAll('#cqPrevBody tr')].find((r) => r.children[2].textContent === 'ليلى').querySelector('.cq-back').click());
+// «ابدأ من هنا» on row 7: rows 5 and 6 are set aside, the run starts at row 7
+await p2.evaluate(() => { window.__sent = []; window.addEventListener('message', (e) => { if (e.data && e.data.type === 'START_QUERY_FROM_UI') window.__sent.push(e.data.idNumber); }); });
+check(!(await p2.$('#cqPrevBody tr:first-child .cq-from')), 'the first waiting row has no «ابدأ من هنا»');
+await p2.evaluate(() => [...document.querySelectorAll('#cqPrevBody tr')].find((r) => r.children[2].textContent === 'سارة').querySelector('.cq-from').click());
+check((await p2.$$eval('#cqPrevBody .cq-s-excluded', (e) => e.length)) === 2 && (await p2.textContent('#cqPrevNote')).includes('من الصف 7'), '«ابدأ من هنا» sets aside the rows before it');
+await p2.click('#cqStart');
+await p2.waitForFunction(() => window.__sent.length >= 1);
+check((await p2.evaluate(() => window.__sent[0])) === '3000000503', 'the run starts from that row');
+await p2.click('#cqPause').catch(() => {});
+await p2.waitForFunction(() => !document.querySelector('#cqStart').disabled || document.querySelector('#cqPause').textContent.includes('متابعة'));
+// «الاستعلام عن المحدد فقط»
+await p2.evaluate(() => [...document.querySelectorAll('#cqPrevBody .cq-back')].forEach((b) => b.click()));
+await tick('بدر');
+await p2.click('#cqPrevOnly');
+const states = await p2.$$eval('#cqPrevBody tr', (trs) => trs.map((r) => r.children[2].textContent + ':' + (r.querySelector('.cq-s-excluded') ? 'x' : '-')));
+check(states.filter((x) => x.endsWith(':x')).length === 3 && states.includes('بدر:-'), '«الاستعلام عن المحدد فقط» sets aside everyone else still waiting');
 await p2.click('#cqCancel');
 forget();
 await p2.setInputFiles('#cqFile', xlsxPath);

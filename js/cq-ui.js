@@ -58,7 +58,8 @@
   const keep = (n) => { n.setAttribute('data-keep', ''); return n; };
   const data = (v) => keep(el('bdi', {}, v));
 
-  const STATUS = { pending: 'بالانتظار', running: 'جارٍ الاستعلام', success: 'تم', failed: 'خطأ', skipped: 'تم التخطي', invalid: 'رقم غير صالح' };
+  const STATUS = { pending: 'بالانتظار', running: 'جارٍ الاستعلام', success: 'تم', failed: 'خطأ', skipped: 'تم التخطي', invalid: 'رقم غير صالح', excluded: 'مستبعد' };
+  const FO = window.FileOrder;
   const SAVE = { saving: 'جارٍ الحفظ', saved: 'محفوظ', unsaved: 'لم يُحفظ', deleted: 'حُذف من السجل', prev: 'استُعلم سابقاً' };
   const st = {
     fileName: '', items: [], idx: -1, running: false, busy: false,
@@ -345,7 +346,9 @@
             : { id: C.displayId(p), name: p.names[0] || '', rows: p.sources.length, src: p.sources, status: 'invalid', result: '', error: 'لا يوجد رقم (خانة فارغة) أو فيه حروف مثل رقم الجواز', at: '' };
         }),
       ];
+      FO.inFileOrder(st.items, R); // as in the Excel file, each with its real row number
       st.idx = -1; st.session = null; st.exported = true; st.netErrors = 0; st.last = null;
+      st.sort = { key: 'row', dir: 1 }; st.psel = new Set();
       $('#cqLast').hidden = true;
       status.textContent = '';
       if (!R.people.length) {
@@ -385,12 +388,14 @@
           el('button', { class: 'btn', type: 'button', id: 'cqCancel', onclick: cancelFile }, el('span', {}, 'إلغاء الملف')),
           el('button', { class: 'btn primary', type: 'button', id: 'cqStart', onclick: start }, el('span', {}, 'بدء')))),
       el('div', { class: 'warn cq-hint', id: 'cqStartHint', role: 'status', hidden: true }),
+      el('p', { class: 'chi-status', id: 'cqPrevNote', role: 'status', 'aria-live': 'polite' }),
       el('div', { class: 'cq-prevsearch' },
+        el('span', { class: 'cq-histbulk', id: 'cqPrevBulk' }),
         el('input', { type: 'search', id: 'cqPrevQ', placeholder: 'ابحث بالاسم أو رقم الهوية', 'aria-label': 'ابحث في الملف بالاسم أو رقم الهوية', value: st.prevQ || '',
           oninput: (e) => { st.prevQ = e.target.value; syncPreview(); } }),
         el('span', { class: 'muted', id: 'cqPrevCount' })),
       el('div', { class: 'tscroll cq-prevscroll' }, el('table', { class: 'dt' },
-        el('thead', {}, el('tr', {}, ['#', 'الاسم', 'رقم الهوية / الإقامة', 'الصفوف', 'الحالة', ''].map((h) => el('th', {}, h)))),
+        el('thead', { id: 'cqPrevHead' }),
         el('tbody', { id: 'cqPrevBody' }))));
     syncPreview();
     syncStart();
@@ -411,11 +416,75 @@
     const hit = (x) => !q || String(x.name || '').toLowerCase().includes(q) || (qd && String(x.id || '').includes(qd));
     const list = st.items.map((x, i) => [x, i]).filter(([x]) => hit(x));
     const pc = $('#cqPrevCount'); if (pc) pc.textContent = q ? `${fmtN(list.length)} من ${fmtN(st.items.length)}` : '';
-    if (q && !list.length) { body.replaceChildren(el('tr', {}, el('td', { colspan: 6, class: 'muted' }, 'لا يوجد في الملف اسم أو رقم بهذا البحث.'))); return; }
-    body.replaceChildren(...list.map(([x, i]) => el('tr', { class: i === st.idx && st.running ? 'cq-now' : undefined },
-      el('td', { class: 'num' }, i + 1), el('td', {}, data(x.name || '—')), el('td', { class: 'num' }, data(x.id || '—')),
-      el('td', { class: 'num' }, fmtN(x.rows)), el('td', {}, state(x)), el('td', { class: 'cq-acts' }, nowBtn(x)))));
+    // header: sortable columns + «select all shown»
+    const multi = FO.multiSheet(st.items), sel = st.psel || (st.psel = new Set());
+    for (const x of [...sel]) if (!st.items.includes(x)) sel.delete(x);
+    const pickable = (x) => x.status !== 'invalid' && x.status !== 'running';
+    const shownPick = list.map(([x]) => x).filter(pickable);
+    const sortTh = (key, label) => {
+      const on = st.sort && st.sort.key === key;
+      return el('th', { 'aria-sort': on ? (st.sort.dir === 1 ? 'ascending' : 'descending') : 'none' },
+        el('button', { type: 'button', class: 'cq-sortbtn' + (on ? ' on' : ''), 'data-sort': key, disabled: st.running || undefined, title: 'ترتيب حسب ' + label,
+          onclick: () => sortBy(key) }, label, on ? (st.sort.dir === 1 ? ' ▲' : ' ▼') : ''));
+    };
+    $('#cqPrevHead').replaceChildren(el('tr', {},
+      el('th', { class: 'cq-selcol' }, el('input', { type: 'checkbox', id: 'cqPrevAll', 'aria-label': 'تحديد كل الظاهرين', title: 'تحديد كل الظاهرين',
+        checked: shownPick.length && shownPick.every((x) => sel.has(x)) || undefined,
+        onchange: (e) => { shownPick.forEach((x) => (e.target.checked ? sel.add(x) : sel.delete(x))); syncPreview(); } })),
+      sortTh('row', 'صف Excel'), sortTh('name', 'الاسم'), sortTh('id', 'رقم الهوية / الإقامة'),
+      el('th', {}, 'الصفوف'), el('th', {}, 'الحالة'), el('th', {})));
+    // bulk actions for the ticked numbers
+    const n = sel.size, picked = [...sel];
+    const canEx = picked.filter((x) => x.status === 'pending').length, canBack = picked.filter((x) => x.status === 'excluded').length;
+    $('#cqPrevBulk').replaceChildren(...(!n ? [] : [
+      el('span', { class: 'muted' }, `المحدد: ${fmtN(n)}`),
+      canEx ? el('button', { class: 'btn small cq-delbtn', type: 'button', id: 'cqPrevExclude', title: 'لن يُستعلم عنها (مثلاً استُعلم عنها خارج المنصة)', onclick: () => setExcluded(picked, true) }, `استبعاد (${fmtN(canEx)})`) : '',
+      canBack ? el('button', { class: 'btn small', type: 'button', id: 'cqPrevInclude', onclick: () => setExcluded(picked, false) }, `إرجاع (${fmtN(canBack)})`) : '',
+      el('button', { class: 'btn small', type: 'button', id: 'cqPrevOnly', title: 'يُستبعد كل من لم يُحدد ممن ينتظر', onclick: () => onlySelected(picked) }, 'الاستعلام عن المحدد فقط'),
+      el('button', { class: 'btn small', type: 'button', onclick: () => { sel.clear(); syncPreview(); } }, 'إلغاء التحديد')]));
+    if (q && !list.length) { body.replaceChildren(el('tr', {}, el('td', { colspan: 7, class: 'muted' }, 'لا يوجد في الملف اسم أو رقم بهذا البحث.'))); return; }
+    body.replaceChildren(...list.map(([x, i]) => el('tr', { class: [i === st.idx && st.running ? 'cq-now' : '', x.status === 'excluded' ? 'cq-excl' : ''].join(' ').trim() || undefined },
+      el('td', { class: 'cq-selcol' }, pickable(x) ? el('input', { type: 'checkbox', class: 'cq-psel', 'aria-label': 'تحديد ' + (x.name || x.id), checked: sel.has(x) || undefined,
+        onchange: (e) => { if (e.target.checked) sel.add(x); else sel.delete(x); syncPreview(); } }) : ''),
+      el('td', { class: 'num cq-rowno' }, data(FO.rowLabel(x, multi))), el('td', {}, data(x.name || '—')), el('td', { class: 'num' }, data(x.id || '—')),
+      el('td', { class: 'num' }, fmtN(x.rows)), el('td', {}, state(x)), el('td', { class: 'cq-acts' }, nowBtn(x), fromBtn(x, i)))));
   }
+  /** Sort the list (and so the order of the run) by Excel row, name or number; a second click reverses it. */
+  function sortBy(key) {
+    if (st.running) return;
+    const dir = st.sort && st.sort.key === key ? -st.sort.dir : 1;
+    st.sort = { key, dir };
+    FO.sortItems(st.items, key, dir);
+    st.idx = -1;
+    renderResults();
+  }
+  /** «استبعاد»: not queried (e.g. already looked up outside the platform); «إرجاع» puts it back in the queue. */
+  function setExcluded(list, on) {
+    let n = 0;
+    for (const x of list) {
+      if (on && x.status === 'pending') { x.status = 'excluded'; n++; if (st.next === x) st.next = null; }
+      else if (!on && x.status === 'excluded') { x.status = 'pending'; n++; }
+    }
+    st.psel.clear();
+    setPrevNote(n ? (on ? `استُبعد ${fmtN(n)} — لن يُستعلم عنه.` : `أُرجع ${fmtN(n)} إلى قائمة الانتظار.`) : '');
+    renderProgress(); renderResults(); syncStart();
+  }
+  function onlySelected(list) {
+    const keep = new Set(list);
+    const out = st.items.filter((x) => x.status === 'pending' && !keep.has(x));
+    for (const x of list) if (x.status === 'excluded') x.status = 'pending';
+    for (const x of out) { x.status = 'excluded'; if (st.next === x) st.next = null; }
+    st.psel.clear();
+    setPrevNote(`سيُستعلم عن المحدد فقط — استُبعد ${fmtN(out.length)} غيره (يمكن إرجاعهم).`);
+    renderProgress(); renderResults(); syncStart();
+  }
+  /** «ابدأ من هنا»: everyone still waiting above this row (in the order shown) is set aside. */
+  function fromBtn(x, i) {
+    if (x.status !== 'pending' || st.running || !st.items.slice(0, i).some((y) => y.status === 'pending')) return '';
+    return el('button', { class: 'btn small cq-from', type: 'button', title: 'استبعاد كل من قبله ممن ينتظر، فيبدأ الاستعلام من هذا الصف',
+      onclick: () => { const before = st.items.slice(0, i).filter((y) => y.status === 'pending'); setExcluded(before, true); setPrevNote(`يبدأ الاستعلام من الصف ${FO.rowLabel(x, FO.multiSheet(st.items))} — استُبعد ${fmtN(before.length)} قبله (يمكن إرجاعهم).`); } }, 'ابدأ من هنا');
+  }
+  const setPrevNote = (t) => { const m = $('#cqPrevNote'); if (m) m.textContent = t; };
   /** The per-row button: «استعلم الآن» (idle) / «التالي» (during a run) for a waiting number; «استعلام من جديد» for an earlier result. */
   function nowBtn(x) {
     if (x.status === 'pending') {
@@ -423,6 +492,7 @@
       return el('button', { class: 'btn small cq-pick', type: 'button', title: 'الاستعلام عن هذا الشخص قبل غيره', onclick: () => queryNow(x) }, st.running ? 'اجعله التالي' : 'استعلم الآن');
     }
     if (x.prev) return el('button', { class: 'btn small cq-again', type: 'button', onclick: () => queryNow(x) }, 'استعلام من جديد');
+    if (x.status === 'excluded') return el('button', { class: 'btn small cq-back', type: 'button', onclick: () => setExcluded([x], false) }, 'إرجاع');
     return '';
   }
   /** Take one number out of order: now if nothing is running, otherwise right after the current one. */
@@ -650,7 +720,7 @@
 
   /* ---------------- progress & results ---------------- */
   function renderProgress() {
-    const q = st.items.filter((x) => x.status !== 'invalid');
+    const q = st.items.filter((x) => x.status !== 'invalid' && x.status !== 'excluded');
     const done = q.filter((x) => x.status === 'success' || x.status === 'failed' || x.status === 'skipped').length;
     const pct = q.length ? Math.round((done / q.length) * 100) : 0;
     $('#cqBar').style.width = pct + '%';
@@ -661,20 +731,20 @@
 
   function renderResults() {
     const box = $('#cqResults');
-    const touched = st.items.some((x) => x.status !== 'pending' && x.status !== 'invalid');
+    const touched = st.items.some((x) => x.status !== 'pending' && x.status !== 'invalid' && x.status !== 'excluded');
     box.hidden = !st.items.length || (!touched && !st.running);
-    if (box.hidden) return;
+    if (box.hidden) { syncPreview(); $('#cqExportOrig').hidden = true; return; }
     const failed = st.items.filter((x) => x.status === 'failed' || x.status === 'skipped').length;
     $('#cqRetry').hidden = !failed || st.running;
     $('#cqInfo').textContent = `${fmtN(st.items.length)} رقم`;
     const rows = st.items.map((x, i) => ({ x, i, id: x.id, m: rowModel(x.status, x.result, x.error) }));
     $('#cqFilter').replaceChildren(filterBar(st.filter, rows, (f) => { st.filter = f; renderResults(); }));
     const shown = rows.filter((r) => passes(st.filter, r.m));
-    const cols = fieldCols(rows);
+    const cols = fieldCols(rows), multiR = FO.multiSheet(st.items);
     $('#cqTable').replaceChildren(!shown.length ? el('p', { class: 'muted' }, 'لا توجد أرقام بهذا التصنيف.') : el('div', { class: 'tscroll' }, el('table', { class: 'dt cq-dt' },
-      el('thead', {}, el('tr', {}, ['#', 'رقم الهوية / الإقامة', 'الاسم', 'التأمين', ...cols, 'ملاحظة', 'الوقت / الحفظ'].map((h) => el('th', {}, data(h))))),
+      el('thead', {}, el('tr', {}, ['صف Excel', 'رقم الهوية / الإقامة', 'الاسم', 'التأمين', ...cols, 'ملاحظة', 'الوقت / الحفظ'].map((h) => el('th', {}, data(h))))),
       el('tbody', {}, shown.map(({ x, i, m }) => el('tr', { class: i === st.idx && st.running ? 'cq-now' : undefined },
-        el('td', { class: 'num' }, i + 1),
+        el('td', { class: 'num cq-rowno' }, data(FO.rowLabel(x, multiR))),
         el('td', { class: 'num' }, data(x.id || '—')),
         el('td', {}, data(x.name || '—')),
         // insurance once there is a result; before that the run state (waiting / running / skipped / invalid)
@@ -1170,11 +1240,11 @@
     if (!shown.length) return;
     const cols = fieldCols(all);
     const rows = shown.map(({ x, m }) => Object.assign(
-      { 'رقم الهوية': x.id, 'الاسم': x.name, 'التأمين': INS[m.kind], 'انتهاء التأمين': m.exp ? expText(m.expDays) : '' },
+      { 'صف Excel': FO.rowLabel(x, FO.multiSheet(st.items)), 'رقم الهوية': x.id, 'الاسم': x.name, 'التأمين': m.kind === 'pending' ? STATUS[x.status] : INS[m.kind], 'انتهاء التأمين': m.exp ? expText(m.expDays) : '' },
       Object.fromEntries(cols.map((k) => [k, fieldOf(m, k)])),
       { 'ملاحظة': m.note, 'الحالة': STATUS[x.status], 'وقت الاستعلام': fmtDT(x.at) }));
     const ws = XLSX.utils.json_to_sheet(rows);
-    ws['!cols'] = [{ wch: 14 }, { wch: 30 }, { wch: 12 }, { wch: 18 }, ...cols.map(() => ({ wch: 22 })), { wch: 50 }, { wch: 12 }, { wch: 20 }];
+    ws['!cols'] = [{ wch: 9 }, { wch: 14 }, { wch: 30 }, { wch: 12 }, { wch: 18 }, ...cols.map(() => ({ wch: 22 })), { wch: 50 }, { wch: 12 }, { wch: 20 }];
     const wb = XLSX.utils.book_new();
     wb.Workbook = { Views: [{ RTL: true }] };
     XLSX.utils.book_append_sheet(wb, ws, 'النتائج');
