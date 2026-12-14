@@ -1,4 +1,4 @@
-/* «مراقب العمليات الدفعية» — a queue of ID numbers handed one at a time to the browser extension.
+/* «الاستعلام الذكي» — a queue of ID numbers handed one at a time to the browser extension.
  *
  *   page → extension : { type: 'DISPATCH_BATCH_JOB', payload: '<ID number>' }
  *   extension → page : { type: 'BATCH_JOB_COMPLETED', payload?: '<ID number>', result?: '…', error?: '…' }
@@ -325,7 +325,7 @@
     wb.Workbook = { Views: [{ RTL: true }] };
     XLSX.utils.book_append_sheet(wb, ws, 'النتائج');
     const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '-');
-    XLSX.writeFile(wb, `مراقب العمليات - ${tag} - ${stamp}.xlsx`, { compression: true });
+    XLSX.writeFile(wb, `الاستعلام الذكي - ${tag} - ${stamp}.xlsx`, { compression: true });
     msg.className = 'chi-status'; msg.textContent = `صُدّر ${fmtN(list.length)} صفاً (${tag}).`;
   }
   const FILTER_NAME = { all: 'الكل', insured: 'مع تأمين', none: 'بدون تأمين', error: 'أخطاء', exp: 'قريب الانتهاء' };

@@ -133,7 +133,7 @@ window.I18N_EN = {
     'يُستبعد كل من لم يُحدد ممن ينتظر': 'Every waiting number not selected is excluded',
     'استبعاد كل من قبله ممن ينتظر، فيبدأ الاستعلام من هذا الصف': 'Exclude every waiting number above it, so querying starts from this row',
     'استبعاد كل من قبله ممن ينتظر، فتبدأ المعالجة من هذا الصف': 'Exclude every waiting number above it, so processing starts from this row',
-    'مراقب العمليات الدفعية': 'Batch Processor Monitor',
+    'الاستعلام الذكي': 'Smart Lookup',
     'ارفع ملف Excel فيه أرقام الهوية / الإقامة ثم اضغط «بدء المعالجة». تُرسل الأرقام للإضافة واحداً بعد الآخر؛ لكل رقم تفتح الإضافة نافذتها ليكتب الموظف رمز التحقق بنفسه، ثم تُحفظ النتيجة وينتقل الطابور للرقم التالي.': 'Upload an Excel file of ID / Iqama numbers, then press «Start processing». The numbers go to the extension one at a time; for each, the extension opens its window where the employee types the CAPTCHA, then the result is saved and the queue moves on.',
     'الأداة (Worker):': 'Worker:',
     'تُعرض «متصلة» ما دامت الأداة ترسل إشارة WORKER_CONNECTED، وتصبح «غير متصلة» إذا انقطعت 5 ثوانٍ.': 'Shown as connected while the worker sends WORKER_CONNECTED; disconnected after 5 seconds without it.',

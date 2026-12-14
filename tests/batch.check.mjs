@@ -1,4 +1,4 @@
-// Browser check of «مراقب العمليات الدفعية» (not part of `npm test`):  node tests/batch.check.mjs <outdir>
+// Browser check of «الاستعلام الذكي» (not part of `npm test`):  node tests/batch.check.mjs <outdir>
 // The extension is replaced by a TEST-ONLY fake: it records DISPATCH_BATCH_JOB and answers BATCH_JOB_COMPLETED
 // only when the test calls window.__worker.solve(code) — standing in for the employee typing the CAPTCHA in the
 // extension's window. Supabase is mocked with page.route. No real extension, CAPTCHA, database or ID data.
@@ -74,7 +74,7 @@ await page.goto('file://' + new URL('../dist/index.html', import.meta.url).pathn
 // the CAPTCHA page is still there, unchanged; the new page is a separate entry
 check(await page.isVisible('#nav [data-view="cq"]') && await page.isVisible('#nav [data-view="batch"]'), 'both pages are in the sidebar');
 await page.click('#nav [data-view="batch"]');
-check(await page.isVisible('#v-batch') && await page.isHidden('#v-cq') && (await page.textContent('#viewTitle')) === 'مراقب العمليات الدفعية', '«مراقب العمليات الدفعية» opens as its own page');
+check(await page.isVisible('#v-batch') && await page.isHidden('#v-cq') && (await page.textContent('#viewTitle')) === 'الاستعلام الذكي', '«الاستعلام الذكي» opens as its own page');
 check(!(await page.$('#v-batch input[type="text"]')), 'no manual input on the page');
 
 // worker heartbeat

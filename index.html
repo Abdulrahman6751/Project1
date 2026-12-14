@@ -32,6 +32,7 @@
 <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2-5 4 10 2-5h6"/></symbol>
 <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></symbol>
 <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/></symbol>
 <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5z"/><path d="M2 13l10 5 10-5"/></symbol>
 <symbol id="i-id" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16a3 3 0 0 1 6 0M14 10h4M14 14h3"/></symbol>
 <symbol id="i-merge" viewBox="0 0 24 24"><path d="M6 3v6a6 6 0 0 0 6 6h6M15 12l3 3-3 3M6 21v-3"/></symbol>
@@ -57,11 +58,11 @@
       <button type="button" data-view="upload" class="on"><svg class="i"><use href="#i-upload"/></svg><span>تحليل ملف جديد</span></button>
       <div class="nav-group">النتائج</div>
       <button type="button" data-view="data" disabled><svg class="i"><use href="#i-users"/></svg><span>قاعدة البيانات التفصيلية</span><span class="badge" id="navPatients" hidden></span></button>
-      <button type="button" data-view="ai" disabled><svg class="i"><use href="#i-spark"/></svg><span>المساعد الذكي</span></button>
+      <button type="button" data-view="ai" disabled><svg class="i"><use href="#i-chat"/></svg><span>المساعد الذكي</span></button>
       <button type="button" data-view="report" disabled><svg class="i"><use href="#i-report"/></svg><span>التقارير والتصدير</span></button>
       <div class="nav-group">التأمين الصحي</div>
       <button type="button" data-view="cq"><svg class="i"><use href="#i-shield"/></svg><span>التحقق من التأمين الصحي (كابتشا)</span></button>
-      <button type="button" data-view="batch"><svg class="i"><use href="#i-layers"/></svg><span>مراقب العمليات الدفعية</span></button>
+      <button type="button" data-view="batch"><svg class="i"><use href="#i-spark"/></svg><span>الاستعلام الذكي</span></button>
       <div class="nav-group" id="navAdminGroup" hidden>الإدارة</div>
       <button type="button" data-view="admin" id="navAdmin" hidden><svg class="i"><use href="#i-lock"/></svg><span>لوحة الإدارة</span></button>
     </nav>
@@ -223,14 +224,14 @@
       <!-- ------------------------------ batch monitor: the extension shows each CAPTCHA to the employee in its own window ------------------------------ -->
       <section class="view" id="v-batch">
         <div class="page-h">
-          <h1>مراقب العمليات الدفعية</h1>
+          <h1>الاستعلام الذكي</h1>
           <p>ارفع ملف Excel فيه أرقام الهوية / الإقامة ثم اضغط «بدء المعالجة». تُرسل الأرقام للإضافة واحداً بعد الآخر؛ لكل رقم تفتح الإضافة نافذتها ليكتب الموظف رمز التحقق بنفسه، ثم تُحفظ النتيجة وينتقل الطابور للرقم التالي.</p>
         </div>
         <div class="upload-grid">
           <section class="card upload">
             <label class="drop" id="bpDrop" for="bpFile">
               <input type="file" id="bpFile" accept=".xlsx,.xlsm,.xls,.xlsb,.csv,.ods">
-              <span class="drop-icon" aria-hidden="true"><svg class="i"><use href="#i-layers"/></svg></span>
+              <span class="drop-icon" aria-hidden="true"><svg class="i"><use href="#i-spark"/></svg></span>
               <strong>ارفع ملف أرقام الهوية</strong>
               <span class="muted">xlsx أو csv — يُكتشف عمود «رقم الهوية» تلقائياً</span>
               <span class="btn primary drop-btn"><svg class="i sm"><use href="#i-xls"/></svg>اختيار ملف من الجهاز</span>
@@ -376,7 +377,7 @@
           <section class="ai" id="ai">
             <div class="card ai-chat">
               <div class="ai-log" id="aiLog" aria-live="polite"></div>
-              <div class="ai-empty"><span class="ai-empty-ic"><svg class="i"><use href="#i-spark"/></svg></span><b>اسأل عن البيانات</b><span class="muted">اختر سؤالاً جاهزاً أو اكتب سؤالك</span></div>
+              <div class="ai-empty"><span class="ai-empty-ic"><svg class="i"><use href="#i-chat"/></svg></span><b>اسأل عن البيانات</b><span class="muted">اختر سؤالاً جاهزاً أو اكتب سؤالك</span></div>
               <div class="ai-chips" id="aiChips"></div>
               <form class="ai-form" id="aiForm">
                 <input type="text" id="aiInput" placeholder="اسأل عن البيانات… مثال: كم مريض مصري لدى بوبا في قسم الطوارئ؟" autocomplete="off">

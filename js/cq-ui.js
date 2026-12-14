@@ -1304,7 +1304,7 @@
     if (!x) { x = { id, name: '', rows: 0, status: 'failed', result: '', error: '', at: '' }; st.items.push(x); }
     else if (x.status === 'success') Object.assign(x, { status: 'failed', prev: false });
     if (!st.fileName) st.fileName = 'إعادة استعلام من السجل';
-    // pressed in the history shown on «مراقب العمليات الدفعية»: the CAPTCHA lookup runs on its own page
+    // pressed in the history shown on «الاستعلام الذكي»: the CAPTCHA lookup runs on its own page
     if (!$('#v-cq').classList.contains('on') && window.UIShell) window.UIShell.go('cq');
     $('#cqResults').scrollIntoView({ behavior: 'smooth', block: 'start' });
     requery(x);
@@ -1396,8 +1396,8 @@
   });
   // results are in the database now: warn only if something could not be saved (or is being saved)
   window.addEventListener('beforeunload', (e) => { if (st.items.some((x) => x.save === 'unsaved' || x.save === 'saving')) { e.preventDefault(); e.returnValue = ''; } });
-  // shared with the «مراقب العمليات الدفعية» page (js/batch-ui.js): the same sign-in and the same result reading
-  // «سجل الاستعلامات السابقة» is one section: it shows on the CAPTCHA page and, moved over, on «مراقب العمليات الدفعية»
+  // shared with the «الاستعلام الذكي» page (js/batch-ui.js): the same sign-in and the same result reading
+  // «سجل الاستعلامات السابقة» is one section: it shows on the CAPTCHA page and, moved over, on «الاستعلام الذكي»
   const histHome = document.createComment('cqHist'); $('#cqHist').before(histHome);
   document.addEventListener('ui:view', (e) => {
     const h = $('#cqHist'), slot = $('#bpHistSlot');

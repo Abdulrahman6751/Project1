@@ -1,4 +1,4 @@
-/* Order of the uploaded numbers — shared by «التحقق من التأمين الصحي (كابتشا)» and «مراقب العمليات الدفعية».
+/* Order of the uploaded numbers — shared by «التحقق من التأمين الصحي (كابتشا)» and «الاستعلام الذكي».
  *  - every number keeps the sheet and the Excel row it first appears on (row 5 stays «5», not «1»);
  *  - the list follows the file (sheet by sheet, top to bottom) unless the employee sorts it by name or number.
  */
