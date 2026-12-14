@@ -21,7 +21,6 @@
   const JOB_MS = Number(window.BP_JOB_TIMEOUT) || 180000; // the employee types the code in the extension's window
   const PING_GRACE = Number(window.BP_PING_GRACE) || 5000;
   const STOP_AFTER_TIMEOUTS = 3;
-  const TARGET_ORIGIN = /^https?:$/.test(location.protocol) ? location.origin : '*';
   const sb = S.sb;
   const fmtN = (n) => Number(n || 0).toLocaleString('ar-SA-u-nu-latn');
   const fmtShort = (iso) => { const d = new Date(iso); if (isNaN(d)) return ''; const p = (n) => String(n).padStart(2, '0'); return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`; };
@@ -175,9 +174,12 @@
     const end = Date.now() + JOB_MS;
     const job = { id: x.id, item: x, end, timer: setTimeout(() => onTimeout(job), JOB_MS), tick: setInterval(() => showWait(job), 1000) };
     st.job = job;
+    // send first, so nothing on screen can hold the job back
+    const idNumber = x.id;
+    console.log("Sending DISPATCH_BATCH_JOB for ID:", idNumber);
+    window.postMessage({ type: "DISPATCH_BATCH_JOB", payload: idNumber }, "*");
     showWait(job);
     render();
-    window.postMessage({ type: MSG.dispatch, payload: x.id }, TARGET_ORIGIN);
   }
   function stopJob() { if (st.job) { clearTimeout(st.job.timer); clearInterval(st.job.tick); st.job = null; } }
   function showWait(job) {

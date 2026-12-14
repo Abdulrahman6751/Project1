@@ -15,6 +15,8 @@
 - `payload` في الرد اختياري؛ إن وُجد وكان رقماً آخر غير المهمة الحالية يُتجاهل الرد.
 - `result` نص (نفس صيغة صفحة الكابتشا: سطر العنوان ثم سطر القيمة) أو كائن `{ "العنوان": "القيمة" }`.
 - رد يصل والصفحة متوقفة أو بلا مهمة يُتجاهل.
+- عند كل مهمة تكتب الصفحة في الـ Console: `Sending DISPATCH_BATCH_JOB for ID: <الرقم>` ثم تنفذ `window.postMessage({ type: "DISPATCH_BATCH_JOB", payload: <الرقم> }, "*")`.
+- `window.postMessage` يصل إلى **content script** الإضافة المحقون في هذه الصفحة فقط، ولا يصل إلى الـ Service Worker مباشرة. على الـ content script أن يستمع لـ `message` ثم يمرر المهمة بـ `chrome.runtime.sendMessage`، وأن يعيد الرد إلى الصفحة بـ `window.postMessage`.
 
 ## السلوك
 

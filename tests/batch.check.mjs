@@ -41,6 +41,8 @@ const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 } }
 const page = await ctx.newPage();
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
 page.on('dialog', (d) => d.accept());
+const consoleLines = [];
+page.on('console', (m) => consoleLines.push(m.text()));
 await page.addInitScript(FAKE_WORKER);
 await ctx.route(SB + '/**', async (route) => {
   const req = route.request(), url = new URL(req.url());
@@ -102,6 +104,7 @@ check((await page.textContent('#bpWorker')) === 'الأداة متصلة وجا�
 await page.click('#bpStart');
 await page.waitForFunction(() => window.__worker.jobs.length === 1);
 check((await page.evaluate(() => window.__worker.jobs))[0] === ids[0], 'DISPATCH_BATCH_JOB carries the first number as payload');
+check(consoleLines.includes('Sending DISPATCH_BATCH_JOB for ID: ' + ids[0]), 'the console shows «Sending DISPATCH_BATCH_JOB for ID: …» before each dispatch');
 check((await page.textContent('#bpMsg')).includes('جاري معالجة المهمة... يرجى حل رمز التحقق في نافذة الإضافة'), 'loading message asks to solve the code in the extension window');
 await page.waitForTimeout(300);
 check((await page.evaluate(() => window.__worker.jobs.length)) === 1, 'the next number is not sent before an answer');
