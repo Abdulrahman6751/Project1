@@ -5124,6 +5124,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   if (!$('#v-batch') || !C || !E || !S) return;
 
   const MSG = { dispatch: 'DISPATCH_BATCH_JOB', done: 'BATCH_JOB_COMPLETED', ping: 'WORKER_CONNECTED' };
+  // the same extension's heartbeat on the CAPTCHA page is EXTENSION_CONNECTED: either one means it is there
+  const PINGS = new Set([MSG.ping, 'EXTENSION_CONNECTED']);
   const WAIT_TEXT = 'جاري معالجة المهمة... يرجى حل رمز التحقق في نافذة الإضافة';
   const JOB_MS = Number(window.BP_JOB_TIMEOUT) || 180000; // the employee types the code in the extension's window
   const PING_GRACE = Number(window.BP_PING_GRACE) || 5000;
@@ -5143,7 +5145,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   }
   const data = (t) => el('span', { 'data-keep': '' }, t); // file / result text: never translated
 
-  const st = { items: [], fileName: '', running: false, idx: -1, job: null, timeouts: 0, user: null, staff: null };
+  const st = { worker: false, items: [], fileName: '', running: false, idx: -1, job: null, timeouts: 0, user: null, staff: null };
   const STATE = { pending: 'بالانتظار', running: 'جارٍ', success: 'مكتمل', failed: 'خطأ', skipped: 'تم التخطي', invalid: 'رقم غير صالح' };
   const SAVE = { saving: 'جارٍ الحفظ', saved: 'محفوظ', unsaved: 'لم يُحفظ' };
 
@@ -5151,9 +5153,12 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   let pingTimer = 0;
   function workerState(ok, text) { const b = $('#bpWorker'); b.textContent = text; b.className = 'pill ' + (ok ? 'cq-sv-saved' : 'cq-sv-unsaved'); }
   function onPing() {
+    const was = st.worker;
+    st.worker = true;
     workerState(true, 'الأداة متصلة وجاهزة');
     clearTimeout(pingTimer);
-    pingTimer = setTimeout(() => workerState(false, 'الأداة غير متصلة'), PING_GRACE);
+    pingTimer = setTimeout(() => { st.worker = false; workerState(false, 'الأداة غير متصلة'); syncStart(); }, PING_GRACE);
+    if (!was) syncStart();
   }
 
   /* ---------------- sign-in (shared with the CAPTCHA page) ---------------- */
@@ -5175,7 +5180,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     return !st.items.some((x) => x.status === 'pending') ? 'لا توجد أرقام بانتظار المعالجة.'
       : !sb ? 'تعذّر تحميل مكتبة قاعدة البيانات — أعد تحميل الصفحة.'
       : !st.user ? 'سجّل الدخول أولاً (من صفحة «التحقق من التأمين الصحي (كابتشا)») — النتائج تُحفظ باسم حسابك.'
-      : st.staff === false ? 'حسابك غير مفعّل لهذه الصفحة.' : '';
+      : st.staff === false ? 'حسابك غير مفعّل لهذه الصفحة.'
+      : !st.worker ? 'الأداة غير متصلة — افتح الإضافة وتأكد أنها مفعّلة؛ يتفعّل الزر عند وصول إشارة الاتصال منها.' : '';
   }
 
   /* ---------------- file ---------------- */
@@ -5386,8 +5392,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   window.addEventListener('message', (ev) => {
     if (ev.source !== window) return; // only this window's own messages (the extension's content script posts here)
     const d = ev.data;
+    if (typeof d === 'string' && PINGS.has(d)) return onPing(); // the heartbeat sent as plain text
     if (!d || typeof d !== 'object') return;
-    if (d.type === MSG.ping) onPing();
+    if (PINGS.has(d.type)) onPing();
     else if (d.type === MSG.done) onDone(d);
   });
   $('#bpFile').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) onFile(f); e.target.value = ''; });

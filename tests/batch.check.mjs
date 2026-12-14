@@ -73,6 +73,13 @@ await page.waitForFunction(() => document.querySelector('#bpWorker').textContent
 check((await page.$eval('#bpWorker', (e) => e.className)).includes('cq-sv-saved'), 'WORKER_CONNECTED: green «الأداة متصلة وجاهزة»');
 await page.waitForFunction(() => document.querySelector('#bpWorker').textContent === 'الأداة غير متصلة', null, { timeout: 4000 });
 check(true, 'no heartbeat: red «الأداة غير متصلة»');
+await page.evaluate(() => window.postMessage({ type: 'EXTENSION_CONNECTED' }, '*'));
+await page.waitForFunction(() => document.querySelector('#bpWorker').textContent === 'الأداة متصلة وجاهزة');
+check(true, 'the CAPTCHA page heartbeat (EXTENSION_CONNECTED) also counts');
+await page.evaluate(() => window.postMessage('WORKER_CONNECTED', '*'));
+await page.waitForTimeout(100);
+check((await page.textContent('#bpWorker')) === 'الأداة متصلة وجاهزة', 'a heartbeat sent as plain text also counts');
+await page.waitForFunction(() => document.querySelector('#bpWorker').textContent === 'الأداة غير متصلة', null, { timeout: 4000 });
 
 // file + preview; start needs a sign-in
 await page.setInputFiles('#bpFile', xlsxPath);
@@ -83,8 +90,13 @@ await page.click('#nav [data-view="cq"]');
 await page.fill('#cqEmail', 'tester'); await page.fill('#cqPass', 'pw-test'); await page.click('#cqLoginBtn');
 await page.waitForSelector('#cqWho:not([hidden])');
 await page.click('#nav [data-view="batch"]');
-await page.waitForFunction(() => !document.querySelector('#bpStart').disabled);
+await page.waitForFunction(() => document.querySelector('#bpHint').textContent.includes('الأداة غير متصلة'));
+check(await page.isDisabled('#bpStart'), 'signed in but the worker is not connected: start stays disabled and says why');
 check((await page.textContent('#bpWho')).includes('tester'), 'the same sign-in as the CAPTCHA page');
+// the extension keeps sending its heartbeat every 500 ms from now on
+await page.evaluate(() => { window.__worker.beat = setInterval(() => window.postMessage({ type: 'WORKER_CONNECTED' }, '*'), 500); });
+await page.waitForFunction(() => !document.querySelector('#bpStart').disabled);
+check((await page.textContent('#bpWorker')) === 'الأداة متصلة وجاهزة', 'WORKER_CONNECTED turns the status green and enables «بدء المعالجة»');
 
 // run: one job at a time, each waits for the employee
 await page.click('#bpStart');
