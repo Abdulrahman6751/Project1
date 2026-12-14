@@ -202,6 +202,16 @@
             <span class="cq-histbulk" id="cqHistBulk"></span>
             <span class="info" id="cqHistInfo"></span>
           </div>
+          <div class="cq-histdates" id="cqHistDates">
+            <span class="muted">التاريخ:</span>
+            <button class="btn small" type="button" data-day="today">اليوم</button>
+            <button class="btn small" type="button" data-day="yesterday">أمس</button>
+            <button class="btn small" type="button" data-day="all">كل الأيام</button>
+            <label>من <input type="date" id="cqHistFrom" class="cq-histq"></label>
+            <label>إلى <input type="date" id="cqHistTo" class="cq-histq"></label>
+            <button class="btn small" type="button" id="cqHistOrder" title="عكس ترتيب السجل حسب وقت الاستعلام">الأحدث أولاً</button>
+            <button class="btn small" type="button" id="cqHistExport" title="تصدير السجلات الظاهرة (بالتاريخ والتصنيف المختارين) إلى Excel">تصدير السجل الظاهر</button>
+          </div>
           <p class="muted" id="cqHistMsg"></p>
           <div id="cqHistFilter"></div>
           <div id="cqHistTable"></div>

@@ -559,3 +559,8 @@ table.dt tr.cq-excl td { opacity: .6; }
 table.dt tr.cq-excl td.cq-acts { opacity: 1; }
 .cq-rowno { color: var(--ink-3); }
 .cq-prevsearch { flex-wrap: wrap; }
+
+/* history: pick the day(s) */
+.cq-histdates { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 10px; }
+.cq-histdates label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted, inherit); }
+.cq-histdates input[type="date"] { min-width: 0; width: 150px; }

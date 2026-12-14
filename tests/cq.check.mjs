@@ -141,7 +141,11 @@ await ctx.route(SB + '/**', async (route) => {
     if (like && like.startsWith('ilike.')) { const needle = like.replace(/^ilike\./, '').replace(/[%*]/g, ''); rows = rows.filter((r) => r.id_number.includes(needle)); }
     if (like && like.startsWith('in.')) { const set = like.slice(4, -1).split(',').map((x) => x.replace(/"/g, '')); rows = rows.filter((r) => set.includes(r.id_number)); }
     const stq = url.searchParams.get('status'); if (stq) rows = rows.filter((r) => r.status === stq.replace(/^eq\./, ''));
-    const since = url.searchParams.get('created_at'); if (since) rows = rows.filter((r) => r.created_at >= since.replace(/^gte\./, ''));
+    for (const c of url.searchParams.getAll('created_at')) {
+      if (c.startsWith('gte.')) rows = rows.filter((r) => r.created_at >= c.slice(4));
+      else if (c.startsWith('lt.')) rows = rows.filter((r) => r.created_at < c.slice(3));
+    }
+    if ((url.searchParams.get('order') || '').includes('created_at.asc')) rows = rows.slice().sort((x, y) => (x.created_at < y.created_at ? -1 : 1));
     return route.fulfill({ status: 200, headers, body: JSON.stringify(rows) });
   }
   return route.fulfill({ status: 404, headers, body: '{}' });
@@ -271,6 +275,35 @@ await page.fill('#cqHistQ', ids[0]);
 await page.waitForFunction((id) => { const t = document.querySelector('#cqHistTable').textContent; return t.includes(id) && !t.includes('OLDER-RESULT'); }, ids[0]);
 check(true, 'history search by ID number');
 await page.fill('#cqHistQ', '');
+await page.waitForFunction(() => document.querySelector('#cqHistTable').textContent.includes('OLDER-RESULT'));
+// history by day
+const histTxt = () => page.textContent('#cqHistTable');
+await page.click('#cqHistDates [data-day="today"]');
+await page.waitForFunction(() => !document.querySelector('#cqHistTable').textContent.includes('OLDER-RESULT'));
+check((await histTxt()).includes('TEST-0001') && (await page.getAttribute('#cqHistDates [data-day="today"]', 'aria-pressed')) === 'true' && (await page.textContent('#cqHistInfo')).includes('يوم '),
+  '«اليوم» shows only today\'s queries');
+await page.fill('#cqHistFrom', '2026-12-01'); await page.dispatchEvent('#cqHistFrom', 'change');
+await page.fill('#cqHistTo', '2026-12-01'); await page.dispatchEvent('#cqHistTo', 'change');
+await page.waitForFunction(() => { const t = document.querySelector('#cqHistTable').textContent; return t.includes('OLDER-RESULT') && !t.includes('TEST-0001'); });
+check((await page.textContent('#cqHistInfo')).includes('يوم 01/12/2026'), 'a chosen date shows only that day\'s queries');
+await page.click('#cqHistDates [data-day="yesterday"]');
+await page.waitForFunction(() => /لا توجد استعلامات في التاريخ المختار/.test(document.querySelector('#cqHistTable').textContent));
+check(true, 'a day with no queries says so');
+await page.click('#cqHistDates [data-day="all"]');
+await page.waitForFunction(() => { const t = document.querySelector('#cqHistTable').textContent; return t.includes('OLDER-RESULT') && t.includes('TEST-0001'); });
+await page.click('#cqHistOrder');
+await page.waitForFunction(() => (document.querySelector('#cqHistTable tbody tr') || {}).textContent?.includes('1999999990'));
+check((await page.textContent('#cqHistOrder')) === 'الأقدم أولاً', '«الأقدم أولاً» puts the oldest query first');
+await page.click('#cqHistOrder');
+await page.waitForFunction(() => !(document.querySelector('#cqHistTable tbody tr') || {}).textContent?.includes('1999999990'));
+await page.click('#cqHistDates [data-day="today"]');
+await page.waitForFunction(() => !document.querySelector('#cqHistTable').textContent.includes('OLDER-RESULT'));
+const [hdl] = await Promise.all([page.waitForEvent('download'), page.click('#cqHistExport')]);
+const hwb = XLSX.read(readFileSync(await hdl.path()));
+const hrows = XLSX.utils.sheet_to_json(hwb.Sheets[hwb.SheetNames[0]]);
+check(hrows.length >= 3 && hrows.every((r) => r['رقم الهوية'] !== '1999999990') && 'وقت الاستعلام' in hrows[0], '«تصدير السجل الظاهر» exports only the chosen day');
+await page.click('#cqHistDates [data-day="all"]');
+await page.waitForFunction(() => document.querySelector('#cqHistTable').textContent.includes('OLDER-RESULT'));
 check((await ext()).start.length === 4 && !(await ext()).start.includes(''), 'one START_QUERY_FROM_UI per valid number; the empty number is never sent');
 check((await page.textContent('#cqProgTxt')).includes('4 / 4'), 'progress shows 4 / 4');
 check(await page.isVisible('#cqRetry'), 'retry-errors button offered');

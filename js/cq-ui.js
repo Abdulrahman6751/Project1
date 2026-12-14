@@ -72,7 +72,7 @@
     settings: { wait_seconds: 120, staff_can_hide: true, prev_days: 30, expiry_days: 30 }, // shared settings from public.app_settings
     names: {},              // user id → username (admin view of who hid a record)  // staff: true/false from public.is_staff(), null while unknown
     filter: 'all',          // results table: all | insured | none | error
-    hist: { rows: [], q: '', more: false, loading: false, filter: 'all', sel: new Set() }, // sel: ids of own rows ticked for deletion
+    hist: { rows: [], q: '', more: false, loading: false, filter: 'all', sel: new Set(), from: '', to: '', asc: false, shown: [] }, // sel: ids of own rows ticked for deletion
   };
 
   /* ---------------- channel: CHI Helper extension ---------------- */
@@ -789,8 +789,36 @@
 
   /* ---------------- history (all employees) ---------------- */
   const HIST_STATUS = { success: 'تم', failed: 'خطأ' };
-  function histMatches(r) { return !st.hist.q || String(r.id_number || '').includes(st.hist.q); }
-  function histPrepend(r) { if (!st.user || !histMatches(r)) return; st.hist.rows.unshift(r); renderHist(); }
+  // the chosen days are local calendar days (yyyy-mm-dd); the query uses [start of «من», start of the day after «إلى»)
+  const dayStart = (ymd, plus) => { const [y, m, d] = ymd.split('-').map(Number); return new Date(y, m - 1, d + (plus || 0)); };
+  const ymdOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const dmyOf = (ymd) => ymd.split('-').reverse().join('/');
+  function histRange() {
+    const h = st.hist;
+    return { gte: h.from ? dayStart(h.from).toISOString() : '', lt: h.to ? dayStart(h.to, 1).toISOString() : '' };
+  }
+  function histMatches(r) {
+    const { gte, lt } = histRange(), t = new Date(r.created_at).toISOString();
+    return (!st.hist.q || String(r.id_number || '').includes(st.hist.q)) && (!gte || t >= gte) && (!lt || t < lt);
+  }
+  function histPrepend(r) { if (!st.user || !histMatches(r)) return; if (st.hist.asc) { if (!st.hist.more) st.hist.rows.push(r); } else st.hist.rows.unshift(r); renderHist(); }
+  /** «اليوم» / «أمس» / «كل الأيام» or the «من» / «إلى» boxes. */
+  function setHistDays(from, to) {
+    if (from && to && from > to) [from, to] = [to, from];
+    st.hist.from = from || ''; st.hist.to = to || '';
+    st.hist.sel.clear();
+    loadHist();
+  }
+  function syncHistDates() {
+    const h = st.hist, today = ymdOf(new Date()), yest = ymdOf(dayStart(today, -1));
+    const on = !h.from && !h.to ? 'all' : h.from === today && h.to === today ? 'today' : h.from === yest && h.to === yest ? 'yesterday' : '';
+    document.querySelectorAll('#cqHistDates [data-day]').forEach((b) => { b.classList.toggle('primary', b.dataset.day === on); b.setAttribute('aria-pressed', b.dataset.day === on ? 'true' : 'false'); b.disabled = !st.user; });
+    $('#cqHistFrom').value = h.from; $('#cqHistTo').value = h.to;
+    $('#cqHistFrom').disabled = $('#cqHistTo').disabled = $('#cqHistOrder').disabled = !st.user;
+    $('#cqHistOrder').textContent = h.asc ? 'الأقدم أولاً' : 'الأحدث أولاً';
+    $('#cqHistExport').disabled = !st.user || !h.shown.length;
+  }
+  const histDaysText = () => { const h = st.hist; return !h.from && !h.to ? '' : h.from === h.to ? `يوم ${dmyOf(h.from)}` : `${h.from ? 'من ' + dmyOf(h.from) : ''}${h.from && h.to ? ' ' : ''}${h.to ? 'إلى ' + dmyOf(h.to) : ''}`; };
   async function loadHist(append) {
     if (!sb || !st.user || st.staff === false) { st.hist.rows = []; renderHist(); return; }
     if (st.hist.loading) return;
@@ -798,8 +826,11 @@
     $('#cqHistMsg').textContent = 'جاري التحميل...';
     const from = append ? st.hist.rows.length : 0;
     try {
-      let q = sb.from(TABLE).select(HIST_COLS).order('created_at', { ascending: false }).range(from, from + HIST_PAGE - 1);
+      let q = sb.from(TABLE).select(HIST_COLS).order('created_at', { ascending: st.hist.asc }).range(from, from + HIST_PAGE - 1);
       if (st.hist.q) q = q.ilike('id_number', `%${st.hist.q}%`);
+      const { gte, lt } = histRange();
+      if (gte) q = q.gte('created_at', gte);
+      if (lt) q = q.lt('created_at', lt);
       const { data: rows, error } = await q;
       if (error) throw error;
       st.hist.rows = append ? st.hist.rows.concat(rows) : rows;
@@ -819,13 +850,18 @@
     $('#cqHistRefresh').disabled = !st.user;
     $('#cqHistQ').disabled = !st.user;
     const bar = $('#cqHistBulk');
+    st.hist.shown = [];
+    try { renderHistBody(box, bar); } finally { syncHistDates(); }
+  }
+  function renderHistBody(box, bar) {
     if (!st.user || st.staff === false) { $('#cqHistFilter').replaceChildren(); bar.replaceChildren(); }
     if (!st.user) { $('#cqHistInfo').textContent = ''; $('#cqHistMsg').textContent = 'سجّل الدخول لعرض الاستعلامات السابقة.'; box.replaceChildren(); return; }
     if (st.staff === false) { $('#cqHistInfo').textContent = ''; $('#cqHistMsg').textContent = 'حسابك غير مفعّل لعرض السجل.'; box.replaceChildren(); return; }
     const visible = st.hist.rows.filter((r) => !r.hidden_at), hiddenRows = st.hist.rows.filter((r) => r.hidden_at);
-    $('#cqHistInfo').textContent = `${fmtN(visible.length)} سجل` + (st.hist.more ? '+' : '') + (st.admin && hiddenRows.length ? ` · ${fmtN(hiddenRows.length)} محذوف` : '');
+    const days = histDaysText();
+    $('#cqHistInfo').textContent = `${fmtN(visible.length)} سجل` + (st.hist.more ? '+' : '') + (days ? ` · ${days}` : '') + (st.admin && hiddenRows.length ? ` · ${fmtN(hiddenRows.length)} محذوف` : '');
     if (st.hist.filter === 'hidden' && (!st.admin || !hiddenRows.length)) st.hist.filter = 'all';
-    if (!st.hist.rows.length) { $('#cqHistFilter').replaceChildren(); bar.replaceChildren(); box.replaceChildren(el('p', { class: 'muted' }, st.hist.q ? 'لا توجد نتائج لهذا الرقم.' : 'لا توجد استعلامات محفوظة بعد.')); return; }
+    if (!st.hist.rows.length) { $('#cqHistFilter').replaceChildren(); bar.replaceChildren(); box.replaceChildren(el('p', { class: 'muted' }, st.hist.q ? 'لا توجد نتائج لهذا الرقم' + (histDaysText() ? ' في التاريخ المختار.' : '.') : histDaysText() ? 'لا توجد استعلامات في التاريخ المختار.' : 'لا توجد استعلامات محفوظة بعد.')); return; }
     const model = (r) => ({ r, id: r.id_number, m: rowModel(r.status === 'success' ? 'success' : 'failed', r.result, r.error) });
     const rows = visible.map(model);
     const fb = filterBar(st.hist.filter, rows, (f) => { st.hist.filter = f; st.hist.sel.clear(); renderHist(); });
@@ -835,6 +871,7 @@
     const inHidden = st.hist.filter === 'hidden';
     const shown = inHidden ? hiddenRows.map(model) : rows.filter((x) => passes(st.hist.filter, x.m));
     const cols = fieldCols(inHidden ? hiddenRows.map(model) : rows);
+    st.hist.shown = shown;
     for (const id of [...st.hist.sel]) if (!shown.some((x) => x.r.id === id)) st.hist.sel.delete(id);
     const n = st.hist.sel.size, ids = () => [...st.hist.sel];
     bar.replaceChildren(...(!n ? [] : inHidden
@@ -1253,6 +1290,24 @@
     st.exported = true;
   }
 
+  /** The history rows on screen (chosen days, chosen tab) to Excel. */
+  function exportHist() {
+    const shown = st.hist.shown;
+    if (!shown.length) return;
+    const cols = fieldCols(shown);
+    const rows = shown.map(({ r, m }) => Object.assign(
+      { 'رقم الهوية': r.id_number, 'التأمين': INS[m.kind], 'انتهاء التأمين': m.exp ? expText(m.expDays) : '' },
+      Object.fromEntries(cols.map((k) => [k, fieldOf(m, k)])),
+      { 'ملاحظة': m.note, 'وقت الاستعلام': fmtDT(r.created_at) }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [{ wch: 14 }, { wch: 12 }, { wch: 18 }, ...cols.map(() => ({ wch: 22 })), { wch: 50 }, { wch: 20 }];
+    const wb = XLSX.utils.book_new();
+    wb.Workbook = { Views: [{ RTL: true }] };
+    XLSX.utils.book_append_sheet(wb, ws, 'السجل');
+    const h = st.hist, tag = !h.from && !h.to ? 'كل الأيام' : h.from === h.to ? h.from : `${h.from || '…'} إلى ${h.to || '…'}`;
+    XLSX.writeFile(wb, `سجل الاستعلامات - ${tag}.xlsx`, { compression: true });
+  }
+
   /* ---------------- wiring ---------------- */
   try { localStorage.removeItem('nsp-cq-url'); } catch (e) { /* the old service URL is no longer used */ }
   $('#cqFile').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) onFile(f); e.target.value = ''; });
@@ -1278,6 +1333,14 @@
   $('#navAdmin').addEventListener('click', () => { renderAdmin(); renderStaff(); });
   $('#cqHistRefresh').addEventListener('click', () => loadHist());
   $('#cqHistMore').addEventListener('click', () => loadHist(true));
+  document.querySelectorAll('#cqHistDates [data-day]').forEach((b) => b.addEventListener('click', () => {
+    const today = ymdOf(new Date()), d = b.dataset.day === 'today' ? today : b.dataset.day === 'yesterday' ? ymdOf(dayStart(today, -1)) : '';
+    setHistDays(d, d);
+  }));
+  $('#cqHistFrom').addEventListener('change', (e) => setHistDays(e.target.value, st.hist.to || e.target.value));
+  $('#cqHistTo').addEventListener('change', (e) => setHistDays(st.hist.from || e.target.value, e.target.value));
+  $('#cqHistOrder').addEventListener('click', () => { st.hist.asc = !st.hist.asc; loadHist(); });
+  $('#cqHistExport').addEventListener('click', exportHist);
   let histTimer = 0;
   $('#cqHistQ').addEventListener('input', () => {
     clearTimeout(histTimer);
