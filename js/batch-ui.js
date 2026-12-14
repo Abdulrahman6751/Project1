@@ -101,7 +101,7 @@
         }),
       ];
       FO.inFileOrder(st.items, R); // as in the Excel file, each with its real row number
-      st.idx = -1; st.timeouts = 0; st.sort = { key: 'row', dir: 1 }; st.sel = new Set(); st.q = ''; st.pf = 'all'; st.filter = 'all';
+      st.idx = -1; st.timeouts = 0; st.sort = { key: 'row', dir: 1 }; st.sel = new Set(); st.q = ''; st.pf = 'all'; st.filter = 'all'; st.next = null;
       st.prevChecked = false; st.prevChecking = false;
       status.textContent = st.items.length ? '' : 'لا توجد أرقام هوية أو إقامة في الملف.';
       if (!st.items.length) status.className = 'status err';
@@ -180,7 +180,10 @@
   }
   function next() {
     if (!st.running) return;
-    const i = st.items.findIndex((x) => x.status === 'pending');
+    // «استعلم الآن» / «اجعله التالي» picked one number out of order: it goes first, then the list goes on in order
+    let i = st.next && st.next.status === 'pending' ? st.items.indexOf(st.next) : -1;
+    st.next = null;
+    if (i < 0) i = st.items.findIndex((x) => x.status === 'pending');
     if (i < 0) return finish();
     st.idx = i;
     const x = st.items[i];
@@ -419,7 +422,11 @@
     const state = (x) => (x.status === 'success' || (x.status === 'failed' && kindOf(x) !== 'error')
       ? [S.insPill(kindOf(x)), x.prev ? el('span', { class: 'pill cq-sv-prev', title: S.fmtDT(x.at) }, 'استُعلم سابقاً ', data(fmtShort(x.at))) : '']
       : el('span', { class: 'pill cq-s-' + x.status }, STATE[x.status]));
-    const acts = (x, i) => x.status === 'excluded' ? el('button', { class: 'btn small cq-back', type: 'button', onclick: () => setExcluded([x], false) }, 'إرجاع')
+    const nowBtn = (x) => x.status !== 'pending' ? ''
+      : st.next === x ? el('span', { class: 'pill cq-s-running' }, 'التالي')
+      : el('button', { class: 'btn small cq-pick', type: 'button', title: 'معالجة هذا الرقم قبل غيره', onclick: () => queryNow(x) }, st.running ? 'اجعله التالي' : 'استعلم الآن');
+    const acts = (x, i) => [nowBtn(x), actsMore(x, i)];
+    const actsMore = (x, i) => x.status === 'excluded' ? el('button', { class: 'btn small cq-back', type: 'button', onclick: () => setExcluded([x], false) }, 'إرجاع')
       : DONE.includes(x.status) && !st.running ? el('button', { class: 'btn small bp-again', type: 'button', title: 'يُعاد هذا الرقم إلى الطابور ليُعالج مرة أخرى', onclick: () => requeue([x]) }, 'إعادة المعالجة')
       : x.status === 'pending' && !st.running && st.items.slice(0, i).some((y) => y.status === 'pending')
         ? el('button', { class: 'btn small cq-from', type: 'button', title: 'استبعاد كل من قبله ممن ينتظر، فتبدأ المعالجة من هذا الصف', onclick: () => fromHere(x, i) }, 'ابدأ من هنا') : '';
@@ -442,7 +449,7 @@
   function setExcluded(list, on) {
     let n = 0;
     for (const x of list) {
-      if (on && x.status === 'pending') { x.status = 'excluded'; n++; } else if (!on && x.status === 'excluded') { x.status = 'pending'; n++; }
+      if (on && x.status === 'pending') { x.status = 'excluded'; n++; if (st.next === x) st.next = null; } else if (!on && x.status === 'excluded') { x.status = 'pending'; n++; }
     }
     st.sel.clear();
     prevNote(n ? (on ? `استُبعد ${fmtN(n)} — لن يُعالج.` : `أُرجع ${fmtN(n)} إلى الطابور.`) : '');
@@ -455,6 +462,15 @@
     st.sel.clear();
     prevNote(`ستُعالج الأرقام المحددة فقط — استُبعد ${fmtN(out.length)} غيرها (يمكن إرجاعها).`);
     render(); syncStart();
+  }
+  /** «استعلم الآن» (nothing running: starts with this number) / «اجعله التالي» (during a run: right after the current one). */
+  function queryNow(x) {
+    if (!x || x.status !== 'pending') return;
+    st.next = x;
+    if (st.running) { prevNote(`الرقم ${x.id} سيُعالج بعد المهمة الحالية.`); render(); return; }
+    const why = blocker();
+    if (why) { st.next = null; prevNote(why); syncStart(); render(); return; }
+    start();
   }
   function fromHere(x, i) {
     const before = st.items.slice(0, i).filter((y) => y.status === 'pending');

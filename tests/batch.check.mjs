@@ -218,6 +218,19 @@ const st5 = await page.$$eval('#bpPrevBody tr', (t) => t.map((r) => r.querySelec
 check(JSON.stringify(st5) === JSON.stringify(['4:x', '5:-', '6:-']) && (await page.textContent('#bpPrevNote')).includes('من الصف 5'), '«ابدأ من الصف رقم 5»: rows before 5 are set aside');
 await page.fill('#bpFromRow', '99'); await page.click('#bpFromRowBtn');
 check((await page.textContent('#bpPrevNote')).includes('لا يوجد رقم بانتظار'), 'a row number past the file is refused with a message');
+// «استعلم الآن» on one row: that number goes first; during the run «اجعله التالي» puts one right after the current
+const rowBtn = (row, sel) => page.evaluate(([row, sel]) => { const tr = [...document.querySelectorAll('#bpPrevBody tr')].find((r) => r.querySelector('.cq-rowno').textContent === row); const b = tr && tr.querySelector(sel); if (b) b.click(); return b ? b.textContent : ''; }, [row, sel]);
+await page.evaluate(() => [...document.querySelectorAll('#bpPrevBody .cq-back')].forEach((b) => b.click())); // row 4 back in the queue
+const jn = await page.evaluate(() => window.__worker.jobs.length);
+check((await rowBtn('6', '.cq-pick')) === 'استعلم الآن', 'each waiting row has «استعلم الآن»');
+await page.waitForFunction((n) => window.__worker.jobs.length > n, jn);
+check((await page.evaluate(() => window.__worker.jobs.at(-1))) === '3000000603', '«استعلم الآن» starts the run with that number (row 6 before rows 4 and 5)');
+check((await rowBtn('5', '.cq-pick')) === 'اجعله التالي', 'during the run the button reads «اجعله التالي»');
+check((await page.textContent('#bpPrevBody')).includes('التالي'), 'the chosen number is marked «التالي»');
+await page.evaluate(() => window.__worker.solve('ok'));
+await page.waitForFunction((n) => window.__worker.jobs.length > n + 1, jn);
+check((await page.evaluate(() => window.__worker.jobs.at(-1))) === '3000000602', '… and it is processed right after the current one (row 5 before row 4)');
+await page.click('#bpPause');
 // the shared history is on this page too
 check(await page.isVisible('#v-batch #cqHist') && (await page.textContent('#v-batch #cqHist')).includes('سجل الاستعلامات السابقة'), '«سجل الاستعلامات السابقة» shows on the batch page');
 await page.click('#nav [data-view="cq"]');
