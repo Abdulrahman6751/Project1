@@ -564,3 +564,32 @@ table.dt tr.cq-excl td.cq-acts { opacity: 1; }
 .cq-histdates { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 10px; }
 .cq-histdates label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted, inherit); }
 .cq-histdates input[type="date"] { min-width: 0; width: 150px; }
+
+/* result tables: fields grouped into a few columns so the table fits the screen without sideways scrolling */
+table.dt.cq-dt { table-layout: auto; }
+table.dt.cq-dt th, table.dt.cq-dt td { padding: 7px 7px; max-width: none; }
+table.dt.cq-dt th { min-width: 0; }
+table.dt.cq-dt td.cq-res { min-width: 110px; max-width: 190px; }
+table.dt.cq-dt td.cq-rowno { width: 1%; white-space: nowrap; color: var(--ink-3); }
+table.dt.cq-dt td.cq-ref { min-width: 120px; max-width: 190px; white-space: normal; }
+.cq-idv { font-weight: 700; white-space: nowrap; color: var(--ink); }
+.cq-nm { margin-top: 2px; line-height: 1.4; }
+.cq-person { margin-top: 3px; font-size: 11.5px; color: var(--ink-3); line-height: 1.5; }
+.cq-person .cq-kv { display: inline; }
+.cq-person .cq-kv + .cq-kv::before { content: ' · '; }
+table.dt.cq-dt td.cq-grp { white-space: normal; min-width: 90px; max-width: 200px; line-height: 1.45; }
+.cq-kv { overflow-wrap: anywhere; }
+.cq-kv + .cq-kv { margin-top: 2px; }
+.cq-kv { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 4px; }
+.cq-kv > .cq-k { margin-inline-end: 0; }
+.cq-kv.cq-nw > bdi { white-space: nowrap; }
+.cq-person .cq-kv { display: inline; }
+.cq-k { color: var(--ink-3); font-size: 11px; margin-inline-end: 4px; }
+table.dt.cq-dt td.cq-grp .cq-kv:first-child:not(:has(.cq-k)) { font-weight: 600; }
+table.dt.cq-dt td.cq-when { width: 1%; }
+table.dt.cq-dt td.cq-acts { width: 1%; }
+.cq-when2 > span { display: block; }
+.cq-when2 > span + span { color: var(--ink-3); font-size: 11.5px; }
+table.dt.cq-dt td.cq-acts-v { white-space: normal; }
+table.dt.cq-dt td.cq-acts-v .btn { display: block; width: 100%; margin: 0 0 4px; white-space: nowrap; }
+table.dt.cq-dt .pill[class*="cq-exp-"] { white-space: normal; display: inline-block; max-width: 100%; margin-top: 3px; }

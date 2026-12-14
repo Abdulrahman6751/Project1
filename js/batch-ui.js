@@ -271,15 +271,15 @@
     $('#bpRetry').hidden = st.running || !st.items.some((x) => x.status === 'failed' || x.status === 'skipped');
     $('#bpInfo').textContent = `${fmtN(fin.length)} نتيجة`;
     const rows = fin.map((x) => ({ x, id: x.id, m: S.rowModel(x.status, x.result, x.error) }));
-    const cols = S.fieldCols(rows);
+    const lay = S.layoutCols(S.fieldCols(rows));
     $('#bpTable').replaceChildren(!rows.length ? '' : el('div', { class: 'tscroll' }, el('table', { class: 'dt cq-dt' },
-      el('thead', {}, el('tr', {}, ['صف Excel', 'رقم الهوية / الإقامة', 'الاسم', 'التأمين', ...cols, 'ملاحظة', 'الوقت / الحفظ'].map((h) => el('th', {}, data(h))))),
+      el('thead', {}, el('tr', {}, ['صف', 'المراجع', 'التأمين', ...S.groupHeads(lay), 'ملاحظة', 'الوقت'].map((h) => el('th', {}, data(h))))),
       el('tbody', {}, rows.map(({ x, m }) => el('tr', {},
-        el('td', { class: 'num cq-rowno' }, data(FO.rowLabel(x, FO.multiSheet(st.items)))), el('td', { class: 'num' }, data(x.id)), el('td', {}, data(x.name || '—')),
+        el('td', { class: 'num cq-rowno', title: 'صف Excel' }, data(FO.rowLabel(x, FO.multiSheet(st.items)))), S.whoCell(x.id, x.name, m, lay),
         el('td', {}, x.status === 'skipped' ? el('span', { class: 'pill cq-s-skipped' }, STATE.skipped) : S.insPill(m.kind)),
-        cols.map((k) => el('td', { class: 'cq-fv' }, data(S.fieldOf(m, k)))),
+        S.groupCells(m, lay),
         el('td', { class: 'cq-res' }, m.note ? el('span', { class: m.kind === 'error' ? 'cq-err' : undefined }, data(m.note)) : ''),
-        el('td', { class: 'cq-when' }, x.at ? el('span', { class: 'num' }, data(fmtShort(x.at))) : '',
+        el('td', { class: 'cq-when' }, x.at ? S.whenEl(x.at) : '',
           x.save ? el('span', { class: 'pill cq-sv-' + x.save, title: x.saveErr || undefined }, SAVE[x.save]) : '')))))));
   }
 

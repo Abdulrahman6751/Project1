@@ -43,6 +43,8 @@
     : null;
   const fmtN = (n) => Number(n || 0).toLocaleString('ar-SA-u-nu-latn');
   const fmtShort = (iso) => { const d = new Date(iso); if (isNaN(d)) return ''; const p = (n) => String(n).padStart(2, '0'); return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+  /** date and time on two short lines (keeps the time column narrow) */
+  const whenEl = (iso) => { const t = fmtShort(iso); if (!t) return ''; const [d, h] = t.split(' '); return el('span', { class: 'num cq-when2', title: fmtDT(iso) }, el('span', {}, d), el('span', {}, h)); };
   const fmtDT = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('en-GB', { hour12: false }).replace(',', ''); };
   function el(tag, attrs = {}, ...kids) {
     const n = document.createElement(tag);
@@ -311,6 +313,51 @@
     return cols.filter((k) => !dupId[k]).map((k, i) => [k, i]).sort((a, b) => labelOrder(a[0]) - labelOrder(b[0]) || a[1] - b[1]).map((x) => x[0]);
   }
   const fieldOf = (m, k) => { const f = m.fields.find((x) => x[0] === k); return f ? f[1] : ''; };
+  /* On screen the fields are grouped into a few columns so the table fits without scrolling sideways;
+     the Excel exports keep one column per field (fieldCols / fieldOf). */
+  const PERSON = ['اسم المشترك', 'الاسم', 'الجنسية', 'تاريخ الميلاد', 'الجنس', 'نوع المشترك', 'صلة القرابة'];
+  const GROUPS = [
+    { h: 'الشركة', main: 'اسم شركة التأمين', keys: ['اسم شركة التأمين', 'الشبكة الطبية', 'الفئة'] },
+    { h: 'الوثيقة', keys: ['رقم بوليصة التأمين', 'رقم الوثيقة', 'رقم المشترك', 'اسم حامل الوثيقة', 'حالة الوثيقة', 'حالة التأمين'] },
+    { h: 'التغطية', keys: ['نسبة التحمل', 'حدود التغطية'] },
+    { h: 'مدة التأمين', keys: ['تاريخ بداية التأمين', 'تاريخ الرفع', 'تاريخ انتهاء التأمين'] },
+  ];
+  const SHORT = { 'الشبكة الطبية': 'الشبكة', 'رقم بوليصة التأمين': 'البوليصة', 'رقم الوثيقة': 'الوثيقة', 'رقم المشترك': 'المشترك', 'اسم حامل الوثيقة': 'حامل الوثيقة',
+    'حالة الوثيقة': 'الحالة', 'حالة التأمين': 'الحالة', 'نسبة التحمل': 'التحمل', 'حدود التغطية': 'حد التغطية', 'تاريخ بداية التأمين': 'البداية', 'تاريخ الرفع': 'الرفع',
+    'تاريخ انتهاء التأمين': 'الانتهاء', 'تاريخ الميلاد': 'الميلاد', 'صلة القرابة': 'القرابة' };
+  const baseKey = (k) => String(k).replace(/ \(\d+\)$/, '');
+  /** cols (fieldCols) → { person, groups: [{ h, main, keys }], other } holding only the labels present */
+  function layoutCols(cols) {
+    const used = new Set(), pick = (keys) => cols.filter((k) => keys.includes(baseKey(k)) && !used.has(k) && used.add(k));
+    const person = pick(PERSON);
+    const groups = GROUPS.map((g) => ({ h: g.h, main: g.main, keys: pick(g.keys) })).filter((g) => g.keys.length);
+    return { person, groups, other: cols.filter((k) => !used.has(k)) };
+  }
+  /** «Arabic / English» → the Arabic part (the full text stays in the tooltip and the exports) */
+  const shortVal = (v) => {
+    const parts = String(v).split(' / ');
+    if (parts.length !== 2) return String(v);
+    const ar = parts.filter((p) => /[\u0600-\u06FF]/.test(p));
+    return ar.length === 1 && /[A-Za-z]/.test(parts.find((p) => p !== ar[0]) || '') ? ar[0] : String(v);
+  };
+  /** one field as a line: «label value»; data-k / data-v carry the label and the full value */
+  function kv(m, k, label) {
+    const v = fieldOf(m, k); if (!v) return '';
+    const sv = shortVal(v), b = baseKey(k), lab = label === false ? '' : label || SHORT[b] || b;
+    return el('div', { class: 'cq-kv' + (/^[\d\s.,%\/:-]+$/.test(sv) ? ' cq-nw' : ''), 'data-k': k, 'data-v': v, title: sv !== v ? v : undefined },
+      lab ? el('span', { class: 'cq-k' }, lab + (k !== b ? ` ${k.slice(b.length).trim()}` : '')) : '', /^[\d\s.,%\/:-]+$/.test(sv) ? el('bdi', { dir: 'ltr', 'data-keep': '' }, sv) : data(sv));
+  }
+  /** «المراجع»: ID, then the name, then gender / subscriber type … on one small line */
+  function whoCell(id, name, m, lay) {
+    const extra = lay.person.filter((k) => !(name && /^(الاسم|اسم المشترك)/.test(k)) && fieldOf(m, k));
+    return el('td', { class: 'cq-ref' }, el('div', { class: 'cq-idv num' }, data(id || '—')),
+      name ? el('div', { class: 'cq-nm' }, data(name)) : '',
+      extra.length ? el('div', { class: 'cq-person' }, extra.map((k) => kv(m, k, /^(الاسم|اسم المشترك|الجنس|نوع المشترك)$/.test(baseKey(k)) ? false : undefined))) : '');
+  }
+  const groupHeads = (lay) => [...lay.groups.map((g) => g.h), ...(lay.other.length ? ['بيانات أخرى'] : [])];
+  const groupCells = (m, lay) => [
+    ...lay.groups.map((g) => el('td', { class: 'cq-grp' }, g.keys.map((k) => kv(m, k, k === g.main ? false : undefined)))),
+    ...(lay.other.length ? [el('td', { class: 'cq-grp' }, lay.other.map((k) => kv(m, k, baseKey(k))))] : [])];
   function filterBar(cur, rows, onPick) {
     const n = (f) => rows.filter((r) => passes(f, r.m)).length;
     return el('div', { class: 'cq-filter', role: 'group', 'aria-label': 'عرض النتائج' },
@@ -740,19 +787,18 @@
     const rows = st.items.map((x, i) => ({ x, i, id: x.id, m: rowModel(x.status, x.result, x.error) }));
     $('#cqFilter').replaceChildren(filterBar(st.filter, rows, (f) => { st.filter = f; renderResults(); }));
     const shown = rows.filter((r) => passes(st.filter, r.m));
-    const cols = fieldCols(rows), multiR = FO.multiSheet(st.items);
+    const lay = layoutCols(fieldCols(rows)), multiR = FO.multiSheet(st.items);
     $('#cqTable').replaceChildren(!shown.length ? el('p', { class: 'muted' }, 'لا توجد أرقام بهذا التصنيف.') : el('div', { class: 'tscroll' }, el('table', { class: 'dt cq-dt' },
-      el('thead', {}, el('tr', {}, ['صف Excel', 'رقم الهوية / الإقامة', 'الاسم', 'التأمين', ...cols, 'ملاحظة', 'الوقت / الحفظ'].map((h) => el('th', {}, data(h))))),
+      el('thead', {}, el('tr', {}, ['صف', 'المراجع', 'التأمين', ...groupHeads(lay), 'ملاحظة', 'الوقت'].map((h) => el('th', {}, data(h))))),
       el('tbody', {}, shown.map(({ x, i, m }) => el('tr', { class: i === st.idx && st.running ? 'cq-now' : undefined },
-        el('td', { class: 'num cq-rowno' }, data(FO.rowLabel(x, multiR))),
-        el('td', { class: 'num' }, data(x.id || '—')),
-        el('td', {}, data(x.name || '—')),
+        el('td', { class: 'num cq-rowno', title: 'صف Excel' }, data(FO.rowLabel(x, multiR))),
+        whoCell(x.id, x.name, m, lay),
         // insurance once there is a result; before that the run state (waiting / running / skipped / invalid)
         el('td', {}, m.kind === 'pending' || x.status === 'skipped' || x.status === 'invalid' ? el('span', { class: 'pill cq-s-' + x.status }, STATUS[x.status]) : [insPill(m.kind), expPill(m)]),
-        cols.map((k) => el('td', { class: 'cq-fv' }, data(fieldOf(m, k)))),
+        groupCells(m, lay),
         el('td', { class: 'cq-res' }, m.note ? el('span', { class: m.kind === 'error' ? 'cq-err' : undefined }, data(m.note)) : '',
           (x.status === 'failed' || x.status === 'skipped') ? el('button', { class: 'btn small cq-again', type: 'button', onclick: () => requery(x) }, 'إعادة استعلام') : nowBtn(x)),
-        el('td', { class: 'cq-when' }, x.at ? el('span', { class: 'num', title: fmtDT(x.at) }, data(fmtShort(x.at))) : '',
+        el('td', { class: 'cq-when' }, x.at ? whenEl(x.at) : '',
           x.save ? el('span', { class: 'pill cq-sv-' + x.save, title: x.saveErr || undefined }, SAVE[x.save]) : '')))))));
     $('#cqResave').hidden = !st.items.some((x) => x.save === 'unsaved');
     $('#cqExportOrig').hidden = !st.fileBuf || !st.R;
@@ -870,7 +916,7 @@
     $('#cqHistFilter').replaceChildren(fb);
     const inHidden = st.hist.filter === 'hidden';
     const shown = inHidden ? hiddenRows.map(model) : rows.filter((x) => passes(st.hist.filter, x.m));
-    const cols = fieldCols(inHidden ? hiddenRows.map(model) : rows);
+    const lay = layoutCols(fieldCols(inHidden ? hiddenRows.map(model) : rows));
     st.hist.shown = shown;
     for (const id of [...st.hist.sel]) if (!shown.some((x) => x.r.id === id)) st.hist.sel.delete(id);
     const n = st.hist.sel.size, ids = () => [...st.hist.sel];
@@ -894,17 +940,17 @@
       el('thead', {}, el('tr', {},
         ticks ? el('th', { class: 'cq-selcol' }, el('input', { type: 'checkbox', id: 'cqHistAll', 'aria-label': 'تحديد كل السجلات الظاهرة', title: 'تحديد كل السجلات الظاهرة', checked: allTicked || undefined,
           onchange: (e) => { shown.forEach((x) => (e.target.checked ? st.hist.sel.add(x.r.id) : st.hist.sel.delete(x.r.id))); renderHist(); } })) : '',
-        ['رقم الهوية / الإقامة', 'التأمين', ...cols, 'ملاحظة', 'وقت الاستعلام', ''].map((h) => el('th', {}, data(h))))),
+        ['المراجع', 'التأمين', ...groupHeads(lay), 'ملاحظة', 'وقت الاستعلام', ''].map((h) => el('th', {}, data(h))))),
       el('tbody', {}, shown.map(({ r, m }) => el('tr', { class: r.hidden_at ? 'cq-hidden' : undefined },
         ticks ? el('td', { class: 'cq-selcol' }, r.id ? tick(r) : '') : '',
-        el('td', { class: 'num' }, data(r.id_number || '—')),
+        whoCell(r.id_number, '', m, lay),
         el('td', {}, insPill(m.kind), expPill(m)),
-        cols.map((k) => el('td', { class: 'cq-fv' }, data(fieldOf(m, k)))),
+        groupCells(m, lay),
         el('td', { class: 'cq-res' }, m.note ? el('span', { class: m.kind === 'error' ? 'cq-err' : undefined }, data(m.note)) : '',
           !r.hidden_at && r.status !== 'success' && C.normalizeId(r.id_number) ? el('button', { class: 'btn small cq-again', type: 'button', onclick: () => requeryId(C.normalizeId(r.id_number)) }, 'إعادة استعلام') : ''),
-        el('td', { class: 'num' }, data(fmtDT(r.created_at)),
+        el('td', { class: 'num cq-when' }, whenEl(r.created_at),
           r.hidden_at ? el('span', { class: 'pill cq-sv-deleted cq-hidinfo' }, 'حُذف ', data(fmtShort(r.hidden_at)), st.names[r.hidden_by] ? [' — ', data(st.names[r.hidden_by])] : '') : ''),
-        el('td', { class: 'cq-acts' }, r.id ? actions(r) : '')))))));
+        el('td', { class: 'cq-acts cq-acts-v' }, r.id ? actions(r) : '')))))));
   }
   /** hide (any employee) · restore / purge (admin). Asks first; the page follows what the database confirms. */
   async function histAction(kind, ids) {
@@ -1349,7 +1395,7 @@
   // results are in the database now: warn only if something could not be saved (or is being saved)
   window.addEventListener('beforeunload', (e) => { if (st.items.some((x) => x.save === 'unsaved' || x.save === 'saving')) { e.preventDefault(); e.returnValue = ''; } });
   // shared with the «مراقب العمليات الدفعية» page (js/batch-ui.js): the same sign-in and the same result reading
-  window.CQShared = { sb, rowModel, insPill, fieldCols, fieldOf, dbErr, TABLE, HIST_COLS, STATUS, INS };
+  window.CQShared = { whenEl, sb, rowModel, insPill, fieldCols, fieldOf, layoutCols, whoCell, groupHeads, groupCells, dbErr, TABLE, HIST_COLS, STATUS, INS };
   if (sb) {
     sb.auth.getSession().then(({ data: d }) => setUser(d && d.session ? d.session.user : null)).catch(() => setUser(null));
     sb.auth.onAuthStateChange((_ev, session) => setUser(session ? session.user : null));

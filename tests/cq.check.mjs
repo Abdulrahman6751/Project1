@@ -229,18 +229,25 @@ await page.fill('#cqAnswer', 'fatal'); await page.click('#cqSend');
 await page.waitForFunction(() => document.querySelector('#cqNowTitle').textContent.includes('اكتمل'));
 const tbl = await page.textContent('#cqTable');
 const heads = await page.$$eval('#cqTable thead th', (t) => t.map((x) => x.textContent));
-const rowOf = (id) => page.$$eval('#cqTable tbody tr', (trs, id) => { const tr = trs.find((r) => r.children[1].textContent === id); return tr ? [...tr.children].map((c) => c.textContent) : null; }, id);
+// on screen the fields are grouped (المراجع / الشركة / الوثيقة / التغطية / مدة التأمين); each field line carries data-k (label) and data-v (full value)
+const rowOf = (id) => page.$$eval('#cqTable tbody tr', (trs, id) => { const tr = trs.find((r) => (r.querySelector('.cq-idv') || {}).textContent === id); if (!tr) return null;
+  const o = { _cells: [...tr.children].map((c) => c.textContent), _keys: [...tr.querySelectorAll('[data-k]')].map((e) => e.dataset.k) }; tr.querySelectorAll('[data-k]').forEach((e) => { o['k:' + e.dataset.k] = e.dataset.v; }); return o; }, id);
 const r0 = await rowOf(ids[0]), r1 = await rowOf(ids[1]);
 const want = ['الجنس', 'نوع المشترك', 'رقم المشترك', 'اسم شركة التأمين', 'الشبكة الطبية', 'رقم بوليصة التأمين', 'الفئة', 'نسبة التحمل', 'حدود التغطية', 'تاريخ الرفع', 'تاريخ انتهاء التأمين'];
-check(want.every((h) => heads.includes(h)), 'each field of the result gets its own column');
-check(want.every((h, i) => !i || heads.indexOf(want[i - 1]) < heads.indexOf(h)), 'columns follow the order of the CHI page');
-const cell = (r, h) => r && r[heads.indexOf(h)];
+check(want.every((h) => r0 && r0._keys.includes(h)), 'each field of the result is shown, with its label');
+check(['صف', 'المراجع', 'التأمين', 'الشركة', 'الوثيقة', 'التغطية', 'مدة التأمين', 'ملاحظة', 'الوقت'].every((h, i, a) => heads.includes(h) && (!i || heads.indexOf(a[i - 1]) < heads.indexOf(h))) && heads.length === 9,
+  'fields are grouped into a few columns (no sideways scrolling)');
+check(await page.evaluate(() => [...document.querySelectorAll('#cqTable .tscroll')].every((t) => t.scrollWidth <= t.clientWidth + 1)), 'the results table fits its box at 1400 px');
+const cell = (r, h) => { if (!r) return undefined; if ('k:' + h in r) return r['k:' + h]; const i = heads.indexOf(h); return i < 0 ? '' : r._cells[i]; };
 check(cell(r0, 'اسم شركة التأمين') === 'شركة اختبار التعاونية / Test Cooperative Insurance Co' && cell(r0, 'الشبكة الطبية') === 'NET-9' && cell(r0, 'رقم بوليصة التأمين') === 'POL-123'
   && cell(r0, 'الفئة') === 'C1' && cell(r0, 'نسبة التحمل') === '20 %' && cell(r0, 'حدود التغطية') === '75' && cell(r0, 'تاريخ الرفع') === '2026-01-02' && cell(r0, 'تاريخ انتهاء التأمين') === '2027-01-01'
   && !cell(r0, 'ملاحظة'), 'a two-line value (company in Arabic and English) stays in its column; every label keeps its own value');
-check(!heads.includes('رقم بطاقة الأحوال / الإقامة'), 'the ID field of the result is not repeated as a column');
-check(r0 && r0[heads.indexOf('الجنس')] === 'Male / ذكر' && r0[heads.indexOf('رقم المشترك')] === 'TEST-0001' && r0[heads.indexOf('التأمين')].startsWith('مؤمَّن'), 'the solved number shows its values under the right columns, marked «مؤمَّن»');
-check(r1 && r1[heads.indexOf('التأمين')] === 'بدون تأمين' && r1[heads.indexOf('ملاحظة')].includes('ليس لديك تأمين'), 'the number with wrong answers got its real result: «بدون تأمين» with the message');
+check(!r0._keys.includes('رقم بطاقة الأحوال / الإقامة'), 'the ID field of the result is not repeated');
+check(cell(r0, 'الجنس') === 'Male / ذكر' && cell(r0, 'رقم المشترك') === 'TEST-0001' && cell(r0, 'التأمين').startsWith('مؤمَّن'), 'the solved number shows its values in the right places, marked «مؤمَّن»');
+check(await page.evaluate((id) => { const tr = [...document.querySelectorAll('#cqTable tbody tr')].find((r) => (r.querySelector('.cq-idv') || {}).textContent === id);
+  const co = tr.querySelector('[data-k="اسم شركة التأمين"]'), g = tr.querySelector('[data-k="الجنس"]');
+  return co.textContent === 'شركة اختبار التعاونية' && co.title.includes('Test Cooperative') && g.textContent === 'ذكر'; }, ids[0]), 'a bilingual value shows its Arabic part; the full text is in the tooltip');
+check(r1 && cell(r1, 'التأمين') === 'بدون تأمين' && cell(r1, 'ملاحظة').includes('ليس لديك تأمين'), 'the number with wrong answers got its real result: «بدون تأمين» with the message');
 check(!tbl.includes('<div') && !(await page.evaluate(() => window.__pwned)), 'an HTML result becomes plain text; nothing in it runs');
 // insurance filter
 await page.click('#cqFilter [data-f="none"]');
@@ -325,7 +332,7 @@ await page.click('#cqFilter [data-f="all"]');
 
 // insurance end date: the fixture ends on 2027-01-01 → flagged as ending soon (or ended, once that date has passed)
 const expDays = Math.round((new Date(2027, 0, 1) - new Date(new Date().setHours(0, 0, 0, 0))) / 864e5);
-const expRow = await page.evaluate((id) => { const tr = [...document.querySelectorAll('#cqTable tbody tr')].find((r) => r.children[1].textContent === id); const p = tr && tr.querySelector('[class*="cq-exp-"]'); return p ? p.className + '|' + p.textContent : ''; }, ids[0]);
+const expRow = await page.evaluate((id) => { const tr = [...document.querySelectorAll('#cqTable tbody tr')].find((r) => (r.querySelector('.cq-idv') || {}).textContent === id); const p = tr && tr.querySelector('[class*="cq-exp-"]'); return p ? p.className + '|' + p.textContent : ''; }, ids[0]);
 check(expDays > 30 ? !expRow : expDays < 0 ? expRow.includes('cq-exp-gone') && expRow.includes('منتهي') : expRow.includes('cq-exp-soon') && expRow.includes('ينتهي'), 'insurance ending within 30 days (or ended) is flagged next to «مؤمَّن»');
 if (expDays <= 30) {
   await page.click('#cqFilter [data-f="exp"]');
@@ -357,7 +364,7 @@ await page.fill('#cqPrevQ', '');
 check((await page.$$eval('#cqPrevBody tr', (r) => r.length)) === 5, 'clearing the search lists every row again');
 
 // «إعادة استعلام» on one error row: only that number is queried again
-const againIn = (box, id) => page.evaluate(([box, id]) => { const tr = [...document.querySelectorAll(box + ' tbody tr')].find((r) => [...r.children].some((c) => c.textContent === id) && r.querySelector('.cq-again')); if (!tr) return false; tr.querySelector('.cq-again').click(); return true; }, [box, id]);
+const againIn = (box, id) => page.evaluate(([box, id]) => { const tr = [...document.querySelectorAll(box + ' tbody tr')].find((r) => ((r.querySelector('.cq-idv') || {}).textContent === id || [...r.children].some((c) => c.textContent === id)) && r.querySelector('.cq-again')); if (!tr) return false; tr.querySelector('.cq-again').click(); return true; }, [box, id]);
 check((await page.$$eval('#cqTable .cq-again', (b) => b.length)) === 2, 'each error row (and only those) has «إعادة استعلام»');
 let sb0 = (await ext()).start.length;
 check(await againIn('#cqTable', ids[3]), 'the error row of the refused number has the button');
@@ -372,8 +379,8 @@ await page.waitForFunction(() => document.querySelector('#cqNowTitle').textConte
 check((await ext()).start.slice(sb0).join() === ids[3], '«إعادة استعلام» in the history queries that number again');
 
 // «حذف» = hide: any employee, any record; it stays in the database. Only the admin restores or deletes for good.
-const histIds = () => page.$$eval('#cqHistTable tbody tr', (trs) => trs.map((r) => r.children[1].textContent));
-const clickIn = (sel, id, btn) => page.evaluate(([sel, id, btn]) => { const tr = [...document.querySelectorAll(sel + ' tbody tr')].find((r) => [...r.children].some((c) => c.textContent === id) && r.querySelector(btn)); const b = tr && tr.querySelector(btn); if (b) b.click(); return !!b; }, [sel, id, btn]);
+const histIds = () => page.$$eval('#cqHistTable tbody tr', (trs) => trs.map((r) => (r.querySelector('.cq-idv') || {}).textContent));
+const clickIn = (sel, id, btn) => page.evaluate(([sel, id, btn]) => { const tr = [...document.querySelectorAll(sel + ' tbody tr')].find((r) => ((r.querySelector('.cq-idv') || {}).textContent === id || [...r.children].some((c) => c.textContent === id)) && r.querySelector(btn)); const b = tr && tr.querySelector(btn); if (b) b.click(); return !!b; }, [sel, id, btn]);
 const shownRows = (await histIds()).length;
 check((await page.$$eval('#cqHistTable .cq-del', (b) => b.length)) === shownRows && !(await page.$('#cqHistTable .cq-purge')) && await page.isHidden('#cqStaff') && await page.isHidden('#cqAdminBadge'),
   'an employee has «حذف» on every record (theirs and others\'), no «حذف نهائي», no staff panel');
@@ -466,8 +473,7 @@ dbDown = false;
 await page.click('#cqResave');
 await page.waitForFunction(() => !document.querySelector('#cqTable .cq-sv-unsaved'));
 check(true, '«إعادة الحفظ» saves it once the database is back');
-const heads2 = await page.$$eval('#cqTable thead th', (t) => t.map((x) => x.textContent));
-check(heads2.includes('رقم الوثيقة') && (await page.textContent('#cqTable')).includes('R-' + ids[2]), 'an HTML table result is read into columns too');
+check(!!(await page.$('#cqTable [data-k="رقم الوثيقة"]')) && (await page.textContent('#cqTable')).includes('R-' + ids[2]), 'an HTML table result is read into fields too');
 await page.screenshot({ path: out + '/3b-columns.png', fullPage: true });
 
 const submitsBefore = (await ext()).submit.length;
