@@ -55,8 +55,17 @@ await ctx.route(SB + '/**', async (route) => {
   if (url.pathname === '/rest/v1/rpc/is_staff') return route.fulfill({ status: 200, headers, body: 'true' });
   if (url.pathname.startsWith('/rest/v1/rpc/')) return route.fulfill({ status: 200, headers, body: 'false' });
   if (url.pathname === '/rest/v1/insurance_results' && req.method() === 'POST') {
-    saved.push(JSON.parse(req.postData()));
-    return route.fulfill({ status: 201, headers, body: '' });
+    const row = Object.assign(JSON.parse(req.postData()), { id: 'r' + (saved.length + 1), created_at: new Date().toISOString(), created_by: 'u1' });
+    saved.push(row);
+    return route.fulfill({ status: 201, headers, body: JSON.stringify((req.headers()['accept'] || '').includes('pgrst.object') ? row : [row]) });
+  }
+  if (url.pathname === '/rest/v1/insurance_results') {
+    let rows = saved.slice().reverse();
+    const idq = url.searchParams.get('id_number');
+    if (idq && idq.startsWith('in.')) { const set = idq.slice(4, -1).split(',').map((x) => x.replace(/"/g, '')); rows = rows.filter((r) => set.includes(r.id_number)); }
+    const stq = url.searchParams.get('status');
+    if (stq && stq.startsWith('in.')) { const set = stq.slice(4, -1).split(',').map((x) => x.replace(/"/g, '')); rows = rows.filter((r) => set.includes(r.status)); }
+    return route.fulfill({ status: 200, headers, body: JSON.stringify(rows) });
   }
   return route.fulfill({ status: 200, headers, body: '[]' });
 });
@@ -131,7 +140,7 @@ await page.screenshot({ path: out + '/batch.png', fullPage: true });
 // retry errors
 await page.click('#bpRetry');
 await page.waitForFunction(() => window.__worker.jobs.length === 4);
-check((await page.evaluate(() => window.__worker.jobs))[3] === ids[1], '«إعادة محاولة الأخطاء» sends the failed numbers again');
+check((await page.evaluate(() => window.__worker.jobs))[3] === ids[2], '«إعادة محاولة الأخطاء» sends only the real errors again («بدون تأمين» is an answer, not retried)');
 await page.click('#bpPause');
 check((await page.textContent('#bpPause')) === 'متابعة' && (await page.textContent('#bpMsg')).includes('متوقفة'), 'pause stops the queue');
 // a result after a pause is not taken
@@ -162,6 +171,57 @@ await page.click('#bpStart');
 await page.waitForFunction((n) => window.__worker.jobs.length > n, jobsBefore);
 check((await page.evaluate(() => window.__worker.jobs.at(-1))) === '3000000603', '«ابدأ من هنا»: the queue starts from that row');
 await page.click('#bpPause');
+
+// the same file uploaded again: numbers already answered are recognised and not sent again
+await page.click('#bpCancel').catch(() => {});
+await page.setInputFiles('#bpFile', xlsxPath);
+await page.waitForFunction(() => document.querySelector('#bpPrevNote').textContent.includes('استُعلم عنها سابقاً'));
+const prevState = await page.$$eval('#bpPrevBody tr', (t) => Object.fromEntries(t.map((r) => [r.children[3].textContent, r.children[4].textContent])));
+check(prevState[ids[0]].includes('مؤمَّن') && prevState[ids[0]].includes('استُعلم سابقاً') && prevState[ids[1]].includes('بدون تأمين') && prevState[ids[1]].includes('استُعلم سابقاً'),
+  're-upload: numbers answered before show «استُعلم سابقاً» with their answer');
+check(prevState[ids[2]].includes('بالانتظار'), 're-upload: a number that only had an error (timeout) is still waiting');
+const pfCounts = await page.$$eval('#bpPrevFilter [data-pf]', (b) => Object.fromEntries(b.map((x) => [x.dataset.pf, x.textContent])));
+check(pfCounts.done.includes('(2)') && pfCounts.pending.includes('(1)') && pfCounts.insured.includes('(1)') && pfCounts.none.includes('(1)'), 'preview filter counts: processed 2, waiting 1, insured 1, no insurance 1');
+await page.click('#bpPrevFilter [data-pf="pending"]');
+check(JSON.stringify(await page.$$eval('#bpPrevBody tr', (t) => t.map((r) => r.children[3].textContent))) === JSON.stringify([ids[2]]), '«بالانتظار» lists only who has not been processed');
+await page.click('#bpPrevFilter [data-pf="insured"]');
+check(JSON.stringify(await page.$$eval('#bpPrevBody tr', (t) => t.map((r) => r.children[3].textContent))) === JSON.stringify([ids[0]]), '«مع تأمين» lists only the insured');
+await page.click('#bpPrevFilter [data-pf="all"]');
+// results: filter and the two exports
+await page.waitForSelector('#bpResults:not([hidden]) #bpFilter [data-f="insured"]');
+const [d1] = await Promise.all([page.waitForEvent('download'), page.click('#bpExportIns')]);
+const e1 = XLSX.utils.sheet_to_json((XLSX.read(require('node:fs').readFileSync(await d1.path()))).Sheets['النتائج']);
+check(e1.length === 1 && String(e1[0]['رقم الهوية']) === ids[0] && e1[0]['التأمين'] === 'مؤمَّن' && e1[0]['رقم المشترك'] === 'B-' + ids[0] && e1[0]['المصدر'] === 'استُعلم سابقاً',
+  '«تصدير من لديهم تأمين» exports only the insured, with every field');
+await page.click('#bpFilter [data-f="none"]');
+check((await page.$$eval('#bpTable tbody tr', (t) => t.length)) === 1 && (await page.textContent('#bpTable')).includes('بدون تأمين'), 'results filter «بدون تأمين»');
+const [d2] = await Promise.all([page.waitForEvent('download'), page.click('#bpExport')]);
+const e2 = XLSX.utils.sheet_to_json((XLSX.read(require('node:fs').readFileSync(await d2.path()))).Sheets['النتائج']);
+check(e2.length === 1 && String(e2[0]['رقم الهوية']) === ids[1], '«تصدير Excel (المعروض)» follows the chosen filter');
+await page.click('#bpFilter [data-f="all"]');
+// «إعادة المعالجة» puts a processed number back; the queue sends only who is waiting
+await page.evaluate((id) => [...document.querySelectorAll('#bpPrevBody tr')].find((r) => r.children[3].textContent === id).querySelector('.bp-again').click(), ids[1]);
+check((await page.$$eval('#bpPrevBody tr', (t) => t.map((r) => r.children[4].textContent))).filter((x) => x.includes('بالانتظار')).length === 2, '«إعادة المعالجة» puts the number back in the queue');
+const j0 = await page.evaluate(() => window.__worker.jobs.length);
+await page.click('#bpStart');
+await page.waitForFunction((n) => window.__worker.jobs.length > n, j0);
+check((await page.evaluate(() => window.__worker.jobs.at(-1))) === ids[1], 'the run skips numbers answered before and starts with the first one waiting');
+await page.click('#bpPause');
+// «ابدأ من الصف رقم»
+await page.click('#bpCancel').catch(() => {});
+await page.setInputFiles('#bpFile', out + '/titled.xlsx');
+await page.waitForSelector('#bpPrevBody tr');
+await page.waitForFunction(() => !document.querySelector('#bpPrevNote').textContent.includes('جاري'));
+await page.evaluate(() => [...document.querySelectorAll('#bpPrevBody .bp-again')].forEach((b) => b.click())); // the earlier run answered some of these
+await page.fill('#bpFromRow', '5'); await page.click('#bpFromRowBtn');
+const st5 = await page.$$eval('#bpPrevBody tr', (t) => t.map((r) => r.querySelector('.cq-rowno').textContent + ':' + (r.querySelector('.cq-s-excluded') ? 'x' : '-')));
+check(JSON.stringify(st5) === JSON.stringify(['4:x', '5:-', '6:-']) && (await page.textContent('#bpPrevNote')).includes('من الصف 5'), '«ابدأ من الصف رقم 5»: rows before 5 are set aside');
+await page.fill('#bpFromRow', '99'); await page.click('#bpFromRowBtn');
+check((await page.textContent('#bpPrevNote')).includes('لا يوجد رقم بانتظار'), 'a row number past the file is refused with a message');
+// the shared history is on this page too
+check(await page.isVisible('#v-batch #cqHist') && (await page.textContent('#v-batch #cqHist')).includes('سجل الاستعلامات السابقة'), '«سجل الاستعلامات السابقة» shows on the batch page');
+await page.click('#nav [data-view="cq"]');
+check(await page.isVisible('#v-cq #cqHist'), '… and is back on the CAPTCHA page when it is opened');
 
 await browser.close();
 console.log(errors.length ? 'errors: ' + JSON.stringify(errors, null, 1) : 'errors: none');

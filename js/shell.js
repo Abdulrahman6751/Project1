@@ -14,6 +14,7 @@
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === 'v-' + view));
     navBtns.forEach((b) => { b.classList.toggle('on', b.dataset.view === view); b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'); });
     $('#viewTitle').textContent = TITLES[view];
+    document.dispatchEvent(new CustomEvent('ui:view', { detail: view }));
   }
   const current = () => (document.querySelector('.view.on') || { id: 'v-upload' }).id.slice(2);
   navBtns.forEach((b) => b.addEventListener('click', () => { go(b.dataset.view); window.scrollTo({ top: 0 }); }));

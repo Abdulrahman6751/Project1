@@ -1304,6 +1304,8 @@
     if (!x) { x = { id, name: '', rows: 0, status: 'failed', result: '', error: '', at: '' }; st.items.push(x); }
     else if (x.status === 'success') Object.assign(x, { status: 'failed', prev: false });
     if (!st.fileName) st.fileName = 'إعادة استعلام من السجل';
+    // pressed in the history shown on «مراقب العمليات الدفعية»: the CAPTCHA lookup runs on its own page
+    if (!$('#v-cq').classList.contains('on') && window.UIShell) window.UIShell.go('cq');
     $('#cqResults').scrollIntoView({ behavior: 'smooth', block: 'start' });
     requery(x);
   }
@@ -1395,7 +1397,13 @@
   // results are in the database now: warn only if something could not be saved (or is being saved)
   window.addEventListener('beforeunload', (e) => { if (st.items.some((x) => x.save === 'unsaved' || x.save === 'saving')) { e.preventDefault(); e.returnValue = ''; } });
   // shared with the «مراقب العمليات الدفعية» page (js/batch-ui.js): the same sign-in and the same result reading
-  window.CQShared = { whenEl, sb, rowModel, insPill, fieldCols, fieldOf, layoutCols, whoCell, groupHeads, groupCells, dbErr, TABLE, HIST_COLS, STATUS, INS };
+  // «سجل الاستعلامات السابقة» is one section: it shows on the CAPTCHA page and, moved over, on «مراقب العمليات الدفعية»
+  const histHome = document.createComment('cqHist'); $('#cqHist').before(histHome);
+  document.addEventListener('ui:view', (e) => {
+    const h = $('#cqHist'), slot = $('#bpHistSlot');
+    if (e.detail === 'batch' && slot) slot.append(h); else if (e.detail === 'cq') histHome.after(h);
+  });
+  window.CQShared = { filterBar, passes, expPill, expText, histPrepend, fmtDT, settings: () => st.settings, whenEl, sb, rowModel, insPill, fieldCols, fieldOf, layoutCols, whoCell, groupHeads, groupCells, dbErr, TABLE, HIST_COLS, STATUS, INS };
   if (sb) {
     sb.auth.getSession().then(({ data: d }) => setUser(d && d.session ? d.session.user : null)).catch(() => setUser(null));
     sb.auth.onAuthStateChange((_ev, session) => setUser(session ? session.user : null));

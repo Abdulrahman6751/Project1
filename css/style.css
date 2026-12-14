@@ -593,3 +593,9 @@ table.dt.cq-dt td.cq-acts { width: 1%; }
 table.dt.cq-dt td.cq-acts-v { white-space: normal; }
 table.dt.cq-dt td.cq-acts-v .btn { display: block; width: 100%; margin: 0 0 4px; white-space: nowrap; }
 table.dt.cq-dt .pill[class*="cq-exp-"] { white-space: normal; display: inline-block; max-width: 100%; margin-top: 3px; }
+
+/* batch monitor: start from an Excel row */
+.bp-fromrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 10px; font-size: 13.5px; }
+.bp-fromrow input[type="number"] { min-width: 0; width: 110px; }
+.bp-fromrow .muted { font-size: 12.5px; }
+#bpResults .tbar .btn .i { margin-inline-end: 4px; }

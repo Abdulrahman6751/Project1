@@ -270,9 +270,15 @@
             <h3>النتائج</h3>
             <span class="info" id="bpInfo"></span>
             <button class="btn small" type="button" id="bpRetry" hidden>إعادة محاولة الأخطاء</button>
+            <button class="btn small primary" type="button" id="bpExportIns" title="ملف Excel فيه من لديهم تأمين فقط"><svg class="i sm"><use href="#i-download"/></svg>تصدير من لديهم تأمين</button>
+            <button class="btn small" type="button" id="bpExport" title="ملف Excel بالنتائج الظاهرة حسب التصنيف المختار">تصدير Excel (المعروض)</button>
           </div>
+          <div id="bpFilter"></div>
+          <p class="chi-status" id="bpResMsg" role="status" aria-live="polite"></p>
           <div id="bpTable"></div>
         </section>
+
+        <div id="bpHistSlot"></div>
       </section>
 
       <!-- ------------------------------ admin panel: only the admin account sees it ------------------------------ -->
