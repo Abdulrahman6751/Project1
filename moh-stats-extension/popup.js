@@ -75,7 +75,9 @@
       if (match && match.id !== form.id) { $('form').value = match.id; form = match; }
     }
     try {
-      parsed = form.report ? readReports(form) : MOH_EXCEL.parseWorkbook(files[0].buf, C, form, sheetName);
+      parsed = MOH_EXCEL.parseWorkbook(files[0].buf, C, form, sheetName);
+      if (parsed.mode === 'report') parsed = readReports(form);
+      else if (files.length > 1) parsed.errors.push('عدة ملفات مدعومة لتقارير النظام فقط. اختر ملفاً واحداً للجدول البسيط.');
     } catch (e) {
       $('fileMsg').innerHTML = `<div class="err">تعذّرت قراءة الملف: ${esc(e.message)}</div>`;
       updateStart();
@@ -101,6 +103,27 @@
       const modeText = { singleDay: 'يوم واحد', dateColumn: 'عدة أيام (عمود تاريخ)', sheetPerDay: 'عدة أيام (كل يوم ورقة)', report: `تقرير النظام — ${esc(form.title)}` }[parsed.mode];
       html += `<div class="ok">التنظيم: ${modeText} — ${parsed.days.length} يوم، ${recCount} سجل${form.repeatKey ? ` (سجل لكل «${esc(form.repeatKey)}»)` : ''}.</div>`;
     }
+    // فحص مسبق لكل السجلات (مجاميع وصيغة) قبل الدخول للمنصة
+    const pre = [];
+    for (const d of parsed.days) for (const rec of d.records) {
+      const name = form.repeatKey ? rec.values[form.repeatKey] : `صف ${rec.row}`;
+      const num = (l) => { const n = U.checkNumber(rec.values[l]); return n.ok ? Number(n.text) : null; };
+      for (const f of form.fields) {
+        if (f.type !== 'number') continue;
+        const v = rec.values[f.label];
+        if (v === undefined) continue;
+        const n = U.checkNumber(v);
+        if (!n.ok) pre.push(`${d.date} — ${name}: «${f.label}» ${n.empty ? 'فارغة' : n.reason}`);
+      }
+      for (const ch of form.checks || []) {
+        const parts = ch.parts.map(num), total = num(ch.total);
+        if (parts.includes(null) || total === null) continue;
+        const sum = parts.reduce((a, b) => a + b, 0);
+        if (sum !== total) pre.push(`${d.date} — ${name}: ${ch.name} (${sum} ≠ ${total})`);
+      }
+    }
+    if (pre.length) html += `<div class="warn"><b>سجلات فيها ملاحظات (لن تُرسل، وتقدر تتخطاها وتدخلها يدوياً):</b>${list(pre.slice(0, 30))}${pre.length > 30 ? `… و${pre.length - 30} أخرى` : ''}</div>`;
+
     if (parsed.unknownHeaders.length) html += `<div class="warn">أعمدة ليست في config.js (سأحاول مطابقتها باسمها الظاهر في المنصة، وإن لم أجدها يتوقف الإرسال):${list(parsed.unknownHeaders)}</div>`;
     if (parsed.info.length) html += `<div class="muted">${list(parsed.info)}</div>`;
     $('fileMsg').innerHTML = html;

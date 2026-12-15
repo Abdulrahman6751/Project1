@@ -108,6 +108,8 @@
     if (form.report) {
       // تقرير مطبوع من نظام المستشفى: يوم واحد لكل ملف، والتاريخ من فترة التقرير
       const rep = globalThis.MOH_REPORT.parseReport(wb, cfg, form);
+      // ليس تقريراً أصلاً (لا فترة ولا عنوان نموذج): نقرأه كجدول بسيط
+      if (!rep.detected && !rep.period.from && !rep.period.to) return parseWorkbook(buf, cfg, { ...form, report: null }, sheetName);
       Object.assign(result, { mode: 'report', layout: 'report', pii: rep.pii, errors: rep.errors, info: rep.info, period: rep.period });
       const date = rep.period.from && rep.period.from === rep.period.to ? rep.period.from : null;
       result.days = date ? [{ date, label: date, records: rep.records }] : [];

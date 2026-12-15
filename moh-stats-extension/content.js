@@ -7,6 +7,15 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const path = location.pathname.toLowerCase();
   const is = (p) => p && path === p.toLowerCase();
+  // عند بدء انتقال الصفحة (إرسال نموذج/تحميل) نتوقف عن العمل في الصفحة القديمة؛ الصفحة الجديدة تكمل
+  let unloading = false;
+  addEventListener('beforeunload', () => { unloading = true; });
+  addEventListener('pagehide', () => { unloading = true; });
+  // ينتظر حتى ms، ويرجع true إذا بدأت الصفحة بالانتقال
+  async function waitOrUnload(ms) {
+    for (let t = 0; t < ms && !unloading; t += 100) await sleep(100);
+    return unloading;
+  }
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   // ================= واجهة على الصفحة (Shadow DOM حتى لا تتأثر بتنسيق المنصة) =================
@@ -302,7 +311,7 @@
     job.phase = 'searching';
     await saveJob(job);
     btn.click();
-    await sleep(P.postbackWaitMs); // إذا لم تُعد الصفحة التحميل (تحديث جزئي) نكمل هنا
+    if (await waitOrUnload(P.postbackWaitMs)) return; // الصفحة الجديدة تكمل
     const j = await getJob();
     if (j?.active && j.phase === 'searching') return afterSearch(j, C.forms.find((f) => f.id === j.formId));
   }
@@ -331,6 +340,7 @@
   }
 
   async function fill(job, form) {
+    if (!(await getJob())?.active) return;
     const day = job.days[job.d];
     const rec = day.records[job.r];
     if (!dateMatches(day.date)) { job.phase = 'needDate'; await saveJob(job); return setDateAndSearch(job, day.date); }
@@ -346,7 +356,8 @@
       const ch = chooseOption(loc.el, raw, label === form.repeatKey ? rec.keyCandidates : null);
       if (ch.opt && loc.el.value !== ch.opt.value) {
         setValue(loc.el, ch.opt.value);
-        await sleep(1500); // إن كانت القائمة تعيد التحميل، يكمل السكربت بعد التحميل
+        // إن كانت القائمة تعيد تحميل الصفحة نترك الصفحة الجديدة تكمل (وتفحص البيانات السابقة بعد التحميل)
+        if (await waitOrUnload(2500)) return;
       }
     }
 
@@ -356,9 +367,12 @@
       for (const f of form.fields) {
         if (f.type !== 'number') continue;
         const loc = locate({ ...f, type: 'number' });
-        if (loc.el && loc.el.value.trim() !== '' && loc.el.value.trim() !== '0') prefilled.push(`${f.label} = ${loc.el.value}`);
+        const v = loc.el ? loc.el.value.trim() : '';
+        if (v !== '' && v !== '0') prefilled.push({ label: f.label, v });
       }
-      if (prefilled.length) return stop(job, 'الخانات فيها أرقام مسبقاً — يبدو أن هذا السجل مُدخل', list(prefilled) + dateHtml(day.date));
+      // بقايا السجل الذي أرسلناه للتو (إذا لم تفرّغ المنصة الخانات) ليست بيانات سابقة
+      const leftovers = job.lastSent && prefilled.every(({ label, v }) => String(job.lastSent[label]) === v);
+      if (prefilled.length && !leftovers) return stop(job, 'الخانات فيها أرقام مسبقاً — يبدو أن هذا السجل مُدخل', list(prefilled.map((x) => `${x.label} = ${x.v}`)) + dateHtml(day.date));
       job.stage = 'numbers';
       await saveJob(job);
     }
@@ -450,8 +464,16 @@
       ${issues.filter(([, a]) => a.length).map(([t, a]) => `<div class="${t.includes('شاذة') ? 'warn' : 'err'}"><b>${t}:</b>${list(a)}</div>`).join('')}
       ${!blocking ? '<div class="ok">✅ لا توجد نواقص أو ملاحظات.</div>' : '<div class="err">زر الإرسال معطّل حتى تُصحَّح الملاحظات في الإكسل.</div>'}
       <details><summary>القيم المعبأة</summary><table>${rep.filled.map(([l, v]) => `<tr><td>${esc(l)}</td><td><b>${esc(v)}</b></td></tr>`).join('')}</table></details>
-      <div style="margin-top:8px"><button id="send" ${blocking ? 'disabled' : ''}>اعتمد وأرسل</button><button class="sec" id="stopJob">إيقاف المهمة</button></div>`);
+      <div style="margin-top:8px"><button id="send" ${blocking ? 'disabled' : ''}>اعتمد وأرسل</button>${blocking ? '<button class="sec" id="skip">تخطَّ هذا السجل (أدخله يدوياً لاحقاً)</button>' : ''}<button class="sec" id="stopJob">إيقاف المهمة</button></div>`);
     stopButton(r);
+    const skip = r.getElementById('skip');
+    if (skip) skip.onclick = async () => {
+      if (!window.confirm('تخطّي هذا السجل؟ لن يُدخل شيء منه، وسيظهر في القائمة النهائية لتدخله يدوياً.')) return;
+      job.log.push(`⚠️ ${day.date} — سجل ${job.r + 1}${form.repeatKey ? ` (${rec.values[form.repeatKey]})` : ''}: تم تخطيه — أدخله يدوياً`);
+      // الخانات معبأة بقيمه: نعتبرها بقايا حتى لا يتوقف السجل التالي
+      job.lastSent = Object.fromEntries(rep.filled.map(([l, v]) => [l, v]));
+      return advance(job, form);
+    };
     r.getElementById('send').onclick = async () => {
       // تحقق أخير: التاريخ والقيم ما زالت كما هي
       if (!dateMatches(day.date)) return stop(job, 'تغيّر التاريخ في المنصة قبل الإرسال', dateHtml(day.date));
@@ -469,7 +491,7 @@
       job.pending = Object.fromEntries(rep.filled.filter(([l]) => fieldDef(form, l).type === 'number').map(([l, v]) => [l, Number(v)]));
       await saveJob(job);
       btn.click();
-      await sleep(P.postbackWaitMs);
+      if (await waitOrUnload(P.postbackWaitMs)) return; // الصفحة الجديدة تكمل
       const j = await getJob();
       if (j?.active && j.phase === 'submitted') return afterSubmit(j, form);
     };
@@ -494,11 +516,16 @@
     await store.set({ [key]: last });
 
     job.added[day.date] = (job.added[day.date] || 0) + 1;
+    job.lastSent = job.pending || {};
     job.log.push(`${day.date} — سجل ${job.r + 1}${form.repeatKey ? ` (${rec.values[form.repeatKey]})` : ''}: ${confirmed ? 'تمت الإضافة' : 'أُرسل (لم تظهر رسالة نجاح معروفة)'}`);
     delete job.pending;
 
+    return advance(job, form);
+  }
+
+  async function advance(job, form) {
     job.r++;
-    if (job.r >= day.records.length) { job.d++; job.r = 0; }
+    if (job.r >= job.days[job.d].records.length) { job.d++; job.r = 0; }
     if (job.d >= job.days.length) {
       job.active = false; job.phase = 'done';
       await saveJob(job);

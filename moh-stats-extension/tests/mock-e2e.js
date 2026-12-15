@@ -45,6 +45,7 @@ const hij = (g)=>{const [d,m,y]=g.split('/').map(Number);const f=new Intl.DateTi
     if (p==='/Applications/ApplicationsList.aspx') return html(page(`<a href="/HISS/Default.aspx"><img alt=""></a><br><a href="/HISS/Default.aspx">النظام الاحصائي</a>`));
     if (p==='/HISS/Default.aspx') return html(page('<div>home</div>'));
     if (p==='/HISS/Forms/frmEmergencyStL.aspx') {
+      if (req.method()==='POST' && process.env.SLOW) await new Promise(r=>setTimeout(r,Number(process.env.SLOW)));
       if (req.method()==='GET') return html(formPage({}));
       const g = body.g; const h = hij(g);
       const named = {}; for (const [l,i] of Object.entries(ids)) named[l]=body[i];
@@ -52,7 +53,7 @@ const hij = (g)=>{const [d,m,y]=g.split('/').map(Number);const f=new Intl.DateTi
         const grpName = groups[Number(body.grp)-1];
         (state.rows[g] ||= []).push({grp: grpName, ...named});
         console.log('ADDED', g, grpName, JSON.stringify(named));
-        return html(formPage({g,h,shown:true}, 'تمت الاضافة بنجاح'));
+        return html(formPage({g,h,shown:true, ...(process.env.KEEP ? {grp: body.grp, vals: named} : {})}, 'تمت الاضافة بنجاح'));
       }
       if (body.__EVENTTARGET==='grp') return html(formPage({g,h,shown:true,grp:body.grp}));
       return html(formPage({g,h,shown:true}));
@@ -79,12 +80,13 @@ const hij = (g)=>{const [d,m,y]=g.split('/').map(Number);const f=new Intl.DateTi
   await tab.fill('input[name=p]','pw'); await tab.fill('input[name=c]','1234'); await tab.click('input[value=الدخول]');
   await tab.waitForURL(/ConfirmCode/); await tab.waitForTimeout(800);
   await tab.evaluate(()=>{const r=document.getElementById('__moh_host').shadowRoot;r.getElementById('otp').value='998877';r.getElementById('go').click();});
-  for (let i=0;i<Number(process.env.ITER||40);i++){
+  for (let i=0;i<Number(process.env.ITER||40);i++){ if (process.env.SLOW) await tab.waitForTimeout(3000);
     await tab.waitForTimeout(1500);
     let t=''; try { t = await shadowText(); } catch { continue; } if(i%3==0) console.log('..', tab.url().split('/').pop(), t.slice(0,80));
     if (t.startsWith('تقرير')) {
       console.log('REPORT:', t.slice(0, Number(process.env.RLEN||600)));
       const dis = await tab.evaluate(()=>document.getElementById('__moh_host').shadowRoot.getElementById('send').disabled);
+      if (dis && process.env.SKIP) { console.log('SKIP'); await tab.evaluate(()=>document.getElementById('__moh_host').shadowRoot.getElementById('skip').click()); await tab.waitForTimeout(500); continue; }
       if (dis) { console.log('SEND DISABLED -> stop test'); break; }
       await tab.evaluate(()=>document.getElementById('__moh_host').shadowRoot.getElementById('send').click());
       await tab.waitForTimeout(500);
