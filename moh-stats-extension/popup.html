@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>معبّئ إحصائيات الصحة</title>
+<style>
+  body { font: 13px/1.5 Tahoma, "Segoe UI", sans-serif; width: 400px; margin: 0; padding: 12px; color: #1d2733; background: #f6f8fa; }
+  h1 { font-size: 15px; margin: 0 0 10px; }
+  fieldset { border: 1px solid #d0d7de; border-radius: 6px; margin: 0 0 10px; padding: 8px 10px; background: #fff; }
+  legend { font-weight: bold; padding: 0 4px; }
+  label { display: block; margin: 4px 0 2px; }
+  input[type=text], input[type=password], input[type=date], select { width: 100%; box-sizing: border-box; padding: 5px; border: 1px solid #c3ccd5; border-radius: 4px; font: inherit; }
+  .row { display: flex; gap: 6px; align-items: center; }
+  .warn { background: #fff4e5; border: 1px solid #f0b46a; color: #7a4100; padding: 6px; border-radius: 4px; margin: 6px 0; }
+  .err { background: #fdecec; border: 1px solid #e5a1a1; color: #8a1f1f; padding: 6px; border-radius: 4px; margin: 6px 0; }
+  .ok { background: #e9f7ee; border: 1px solid #9fd3b2; color: #1d5e35; padding: 6px; border-radius: 4px; margin: 6px 0; }
+  .muted { color: #5b6773; font-size: 12px; }
+  #days label { display: flex; gap: 6px; align-items: center; margin: 2px 0; }
+  button { font: inherit; padding: 7px 12px; border-radius: 5px; border: 1px solid #1f6f43; background: #238a52; color: #fff; cursor: pointer; }
+  button.secondary { background: #fff; color: #1d2733; border-color: #c3ccd5; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  ul { margin: 4px 0; padding-inline-start: 18px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+  <h1>معبّئ إحصائيات الصحة</h1>
+
+  <div id="jobBox" class="hidden"></div>
+
+  <fieldset>
+    <legend>١. النموذج وملف الإكسل</legend>
+    <label for="form">النموذج</label>
+    <select id="form"></select>
+    <label for="file">ملف الإكسل (يُقرأ على جهازك فقط)</label>
+    <input type="file" id="file" accept=".xlsx,.xls,.xlsm,.csv">
+    <div id="sheetRow" class="hidden">
+      <label for="sheet">الورقة</label>
+      <select id="sheet"></select>
+    </div>
+    <div id="fileMsg"></div>
+  </fieldset>
+
+  <fieldset>
+    <legend>٢. التاريخ</legend>
+    <div id="singleDate">
+      <label for="date">تاريخ اليوم المراد إدخاله (لا يُقبل تاريخ مستقبلي)</label>
+      <input type="date" id="date">
+      <div id="dateInfo" class="muted"></div>
+    </div>
+    <div id="multiDate" class="hidden">
+      <div class="muted">الملف فيه عدة أيام. اختر ما تريد إدخاله (تُدخل بالترتيب):</div>
+      <div id="days"></div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>٣. الدخول</legend>
+    <label for="username">اسم المستخدم</label>
+    <input type="text" id="username" autocomplete="off">
+    <label class="row"><input type="checkbox" id="savePw"> احفظ كلمة المرور على هذا الجهاز</label>
+    <div id="pwBox" class="hidden">
+      <div class="warn">⚠️ كلمة المرور تُحفظ في تخزين الإضافة على جهازك <b>بدون تشفير</b>. أي شخص يستخدم جهازك قد يصل لها. الأفضل تركها لمدير كلمات المرور في كروم.</div>
+      <input type="password" id="password" autocomplete="off" placeholder="كلمة المرور">
+    </div>
+    <div class="muted">رمز الصورة في صفحة الدخول تكتبه أنت وتضغط «الدخول» بنفسك.</div>
+  </fieldset>
+
+  <div class="row">
+    <button id="start" disabled>ابدأ</button>
+    <button id="clear" class="secondary">مسح كلمة المرور المحفوظة</button>
+  </div>
+  <div id="startMsg"></div>
+
+  <script src="lib/xlsx.full.min.js"></script>
+  <script src="config.js"></script>
+  <script src="common.js"></script>
+  <script src="excel.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

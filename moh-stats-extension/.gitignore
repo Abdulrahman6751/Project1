@@ -1,0 +1,3 @@
+lib/xlsx.full.min.js
+tests/*.xlsx
+tests/ud2/

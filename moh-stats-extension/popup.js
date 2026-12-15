@@ -1,0 +1,166 @@
+/* النافذة المنبثقة: قراءة الإكسل، اختيار التاريخ، حفظ المهمة، فتح صفحة الدخول */
+(function () {
+  const C = globalThis.MOH_CONFIG;
+  const U = globalThis.MOH_UTIL;
+  const $ = (id) => document.getElementById(id);
+  const store = chrome.storage.local;
+  const today = U.todayISO();
+
+  let parsed = null;   // نتيجة قراءة الإكسل
+  let fileBuf = null;
+
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const list = (arr) => `<ul>${arr.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+  const currentForm = () => C.forms.find((f) => f.id === $('form').value);
+
+  function describeDate(iso) {
+    return `ميلادي ${U.formatGregorian(iso, C.formPage.dateFormat)} — هجري ${U.formatHijri(iso, C.formPage.hijriCalendar)}`;
+  }
+
+  async function init() {
+    for (const f of C.forms) $('form').add(new Option(f.title, f.id));
+    $('date').max = today;
+    $('date').value = today;
+    $('dateInfo').textContent = describeDate(today);
+
+    const s = await store.get(['username', 'savedPassword', 'lastFormId', 'job']);
+    if (s.username) $('username').value = s.username;
+    if (s.lastFormId && C.forms.some((f) => f.id === s.lastFormId)) $('form').value = s.lastFormId;
+    if (s.savedPassword) { $('savePw').checked = true; $('pwBox').classList.remove('hidden'); $('password').value = s.savedPassword; }
+    showJob(s.job);
+
+    if (!globalThis.XLSX) {
+      $('fileMsg').innerHTML = '<div class="err">لم أجد مكتبة SheetJS. ضع الملف <b>xlsx.full.min.js</b> داخل مجلد <b>lib</b> في الإضافة ثم أعد تحميلها.</div>';
+      $('file').disabled = true;
+    }
+  }
+
+  function showJob(job) {
+    const box = $('jobBox');
+    if (!job || !job.active) { box.classList.add('hidden'); return; }
+    const day = job.days[job.d];
+    box.className = 'warn';
+    box.innerHTML = `يوجد عمل جارٍ: اليوم ${job.d + 1}/${job.days.length} (${esc(day ? day.date : '-')})، السجل ${job.r + 1}/${day ? day.records.length : 0}.
+      <div class="row" style="margin-top:6px"><button id="stopJob" class="secondary">إيقاف العمل الجاري</button></div>`;
+    $('stopJob').onclick = async () => { await store.remove('job'); showJob(null); };
+  }
+
+  async function readFile(sheetName) {
+    const form = currentForm();
+    $('fileMsg').innerHTML = '';
+    parsed = null;
+    try {
+      parsed = MOH_EXCEL.parseWorkbook(fileBuf, C, form, sheetName);
+    } catch (e) {
+      $('fileMsg').innerHTML = `<div class="err">تعذّرت قراءة الملف: ${esc(e.message)}</div>`;
+      updateStart();
+      return;
+    }
+
+    if (parsed.sheets.length > 1 && parsed.mode !== 'sheetPerDay') {
+      $('sheetRow').classList.remove('hidden');
+      if (!sheetName) {
+        $('sheet').innerHTML = '';
+        for (const n of parsed.sheets) $('sheet').add(new Option(n, n));
+      }
+    } else {
+      $('sheetRow').classList.add('hidden');
+    }
+
+    let html = '';
+    if (parsed.pii.length) html += `<div class="err"><b>الملف فيه بيانات شخصية — لن أستخدمه:</b>${list(parsed.pii)}احذف هذه الأعمدة/القيم واترك الإحصائيات المجمّعة فقط.</div>`;
+    if (parsed.errors.length) html += `<div class="err">${list(parsed.errors)}</div>`;
+    const recCount = parsed.days.reduce((a, d) => a + d.records.length, 0);
+    if (!recCount) html += '<div class="err">لم أجد بيانات. تأكد أن أسماء الأعمدة مثل أسماء الحقول في المنصة (مثلاً: عدد الزيارات، سعودي-ذكر).</div>';
+    else {
+      const modeText = { singleDay: 'يوم واحد', dateColumn: 'عدة أيام (عمود تاريخ)', sheetPerDay: 'عدة أيام (كل يوم ورقة)' }[parsed.mode];
+      html += `<div class="ok">التنظيم: ${modeText} — ${parsed.days.length} يوم، ${recCount} سجل${form.repeatKey ? ` (سجل لكل «${esc(form.repeatKey)}»)` : ''}.</div>`;
+    }
+    if (parsed.unknownHeaders.length) html += `<div class="warn">أعمدة ليست في config.js (سأحاول مطابقتها باسمها الظاهر في المنصة، وإن لم أجدها يتوقف الإرسال):${list(parsed.unknownHeaders)}</div>`;
+    if (parsed.info.length) html += `<div class="muted">${list(parsed.info)}</div>`;
+    $('fileMsg').innerHTML = html;
+
+    // التاريخ
+    const multi = parsed.mode !== 'singleDay';
+    $('singleDate').classList.toggle('hidden', multi);
+    $('multiDate').classList.toggle('hidden', !multi);
+    if (multi) {
+      $('days').innerHTML = '';
+      parsed.days.forEach((d, i) => {
+        const future = d.date > today;
+        const lab = document.createElement('label');
+        lab.innerHTML = `<input type="checkbox" data-i="${i}" ${future ? 'disabled' : ''}>
+          <span>${esc(describeDate(d.date))} — ${d.records.length} سجل ${future ? '<b>(مستقبلي — ممنوع)</b>' : ''}</span>`;
+        $('days').appendChild(lab);
+      });
+      $('days').addEventListener('change', updateStart);
+    }
+    updateStart();
+  }
+
+  function selectedDays() {
+    if (!parsed) return [];
+    if (parsed.mode === 'singleDay') {
+      const date = $('date').value;
+      if (!date || !parsed.days.length) return [];
+      return [{ date, records: parsed.days[0].records }];
+    }
+    return [...$('days').querySelectorAll('input:checked')].map((cb) => parsed.days[Number(cb.dataset.i)])
+      .map((d) => ({ date: d.date, records: d.records }));
+  }
+
+  function updateStart() {
+    const msgs = [];
+    if (!parsed) msgs.push('اختر ملف الإكسل.');
+    else if (parsed.pii.length || parsed.errors.length) msgs.push('صحّح الملف أولاً.');
+    const days = selectedDays();
+    if (parsed && !days.length) msgs.push('اختر يوماً واحداً على الأقل.');
+    if (days.some((d) => d.date > today)) msgs.push('لا يُقبل تاريخ مستقبلي.');
+    if (!$('username').value.trim()) msgs.push('اكتب اسم المستخدم.');
+    $('start').disabled = msgs.length > 0;
+    $('startMsg').innerHTML = msgs.length ? `<div class="muted">${list(msgs)}</div>` : '';
+  }
+
+  $('form').onchange = () => { store.set({ lastFormId: $('form').value }); if (fileBuf) readFile(); };
+  $('file').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    fileBuf = new Uint8Array(await f.arrayBuffer());
+    readFile();
+  };
+  $('sheet').onchange = () => readFile($('sheet').value);
+  $('date').onchange = () => {
+    const v = $('date').value;
+    if (v > today) { $('date').value = today; }
+    $('dateInfo').textContent = $('date').value ? describeDate($('date').value) : '';
+    updateStart();
+  };
+  $('username').oninput = updateStart;
+  $('savePw').onchange = () => $('pwBox').classList.toggle('hidden', !$('savePw').checked);
+  $('clear').onclick = async () => { await store.remove('savedPassword'); $('password').value = ''; $('savePw').checked = false; $('pwBox').classList.add('hidden'); };
+
+  $('start').onclick = async () => {
+    const days = selectedDays();
+    if (!days.length || days.some((d) => d.date > U.todayISO())) return;
+    const form = currentForm();
+    await store.set({ username: $('username').value.trim(), lastFormId: form.id });
+    if ($('savePw').checked && $('password').value) await store.set({ savedPassword: $('password').value });
+    else await store.remove('savedPassword');
+
+    const job = {
+      active: true,
+      formId: form.id,
+      days: days.map((d) => ({ date: d.date, records: d.records })),
+      d: 0, r: 0,
+      phase: 'needDate',
+      added: {},        // عدد السجلات التي أضفناها لكل يوم في هذه المهمة
+      log: [],
+      createdAt: Date.now(),
+    };
+    await store.set({ job });
+    chrome.tabs.create({ url: C.baseUrl + C.pages.login });
+    window.close();
+  };
+
+  init();
+})();
