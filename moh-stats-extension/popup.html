@@ -32,8 +32,8 @@
     <legend>١. النموذج وملف الإكسل</legend>
     <label for="form">النموذج</label>
     <select id="form"></select>
-    <label for="file">ملف الإكسل (يُقرأ على جهازك فقط)</label>
-    <input type="file" id="file" accept=".xlsx,.xls,.xlsm,.csv">
+    <label for="file">ملف الإكسل (يُقرأ على جهازك فقط). تقارير النظام: ملف لكل يوم، ويمكن اختيار عدة ملفات</label>
+    <input type="file" id="file" accept=".xlsx,.xls,.xlsm,.csv" multiple>
     <div id="sheetRow" class="hidden">
       <label for="sheet">الورقة</label>
       <select id="sheet"></select>
@@ -75,6 +75,7 @@
   <script src="lib/xlsx.full.min.js"></script>
   <script src="config.js"></script>
   <script src="common.js"></script>
+  <script src="report.js"></script>
   <script src="excel.js"></script>
   <script src="popup.js"></script>
 </body>

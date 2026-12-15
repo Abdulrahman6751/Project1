@@ -105,6 +105,15 @@
     const wb = XLSX.read(buf, { type: 'array', cellDates: true });
     const result = { days: [], sheets: wb.SheetNames.slice(), pii: [], errors: [], unknownHeaders: [], info: [], layout: '' };
 
+    if (form.report) {
+      // تقرير مطبوع من نظام المستشفى: يوم واحد لكل ملف، والتاريخ من فترة التقرير
+      const rep = globalThis.MOH_REPORT.parseReport(wb, cfg, form);
+      Object.assign(result, { mode: 'report', layout: 'report', pii: rep.pii, errors: rep.errors, info: rep.info, period: rep.period });
+      const date = rep.period.from && rep.period.from === rep.period.to ? rep.period.from : null;
+      result.days = date ? [{ date, label: date, records: rep.records }] : [];
+      return result;
+    }
+
     const datedSheets = wb.SheetNames
       .map((n) => ({ n, date: U.parseDateText(n, cfg.formPage.hijriCalendar) }))
       .filter((s) => s.date);

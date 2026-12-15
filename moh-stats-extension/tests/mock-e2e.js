@@ -5,7 +5,7 @@ const EXT = path.resolve(__dirname, '..');
 const extId = [...crypto.createHash('sha256').update(EXT).digest('hex').slice(0,32)].map(c=>String.fromCharCode(97+parseInt(c,16))).join('');
 const FILE = process.argv[2] || 'multi.xlsx';
 const state = { rows: {} , existing: JSON.parse(process.argv[3]||'{}') }; // date -> [{group,...}]
-const groups = ['امراض الجهاز التنفسي','التسمم','امراض القلب'];
+const groups = process.env.OPTS ? JSON.parse(process.env.OPTS) : ['امراض الجهاز التنفسي','التسمم','امراض القلب'];
 const page = (body) => `<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"></head><body><ul id="menu"><li><a href="/HISS/Forms/frmEmergencyStL.aspx">احصائيات الطوارئ</a></li><li>خطأ مقفل نص في القائمة</li></ul>${body}</body></html>`;
 const F = [['الجنس والجنسية',['سعودي-ذكر','سعودي-أنثى','غير سعودي-ذكر','غير سعودي-أنثى']],['الفئات العمرية',['0-','5-','15-','25-','45-','65 فأكثر']],['الاجراءات',['علاج بالطوارئ','تنويم','إحالة لمرفق صحي آخر','إحالة الى العيادات الخارجية']]];
 let n=0; const ids={};
@@ -73,17 +73,17 @@ const hij = (g)=>{const [d,m,y]=g.split('/').map(Number);const f=new Intl.DateTi
   await pop.click('#start').catch(()=>{});
   await new Promise(r=>setTimeout(r,1500));
   const tab = ctx.pages().find(p=>p.url().includes('PortalLogin'));
-  tab.on('dialog', async d => { console.log('CONFIRM:', d.message().replace(/\n+/g,' | ')); await d.accept(); });
+  tab.on('console', m => m.text().startsWith('DBG') && console.log(m.text().slice(0,600))); tab.on('dialog', async d => { console.log('CONFIRM:', d.message().replace(/\n+/g,' | ')); await d.accept(); });
   const shadowText = async () => tab.evaluate(()=>document.getElementById('__moh_host')?.shadowRoot?.querySelector('.box')?.innerText.replace(/\s+/g,' ').trim()||'');
   console.log('LOGIN username:', await tab.inputValue('input[name=u]'), '| UI:', await shadowText());
   await tab.fill('input[name=p]','pw'); await tab.fill('input[name=c]','1234'); await tab.click('input[value=الدخول]');
   await tab.waitForURL(/ConfirmCode/); await tab.waitForTimeout(800);
   await tab.evaluate(()=>{const r=document.getElementById('__moh_host').shadowRoot;r.getElementById('otp').value='998877';r.getElementById('go').click();});
-  for (let i=0;i<40;i++){
+  for (let i=0;i<Number(process.env.ITER||40);i++){
     await tab.waitForTimeout(1500);
     let t=''; try { t = await shadowText(); } catch { continue; } if(i%3==0) console.log('..', tab.url().split('/').pop(), t.slice(0,80));
     if (t.startsWith('تقرير')) {
-      console.log('REPORT:', t.slice(0,600));
+      console.log('REPORT:', t.slice(0, Number(process.env.RLEN||600)));
       const dis = await tab.evaluate(()=>document.getElementById('__moh_host').shadowRoot.getElementById('send').disabled);
       if (dis) { console.log('SEND DISABLED -> stop test'); break; }
       await tab.evaluate(()=>document.getElementById('__moh_host').shadowRoot.getElementById('send').click());

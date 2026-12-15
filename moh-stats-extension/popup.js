@@ -7,7 +7,7 @@
   const today = U.todayISO();
 
   let parsed = null;   // نتيجة قراءة الإكسل
-  let fileBuf = null;
+  let files = []; // [{name, buf}]
 
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const list = (arr) => `<ul>${arr.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
@@ -45,12 +45,37 @@
     $('stopJob').onclick = async () => { await store.remove('job'); showJob(null); };
   }
 
+  // تقارير النظام: كل ملف يوم، ويُدمج الكل
+  function readReports(form) {
+    const out = { mode: 'report', days: [], pii: [], errors: [], info: [], unknownHeaders: [], sheets: [] };
+    for (const f of files) {
+      const r = MOH_EXCEL.parseWorkbook(f.buf, C, form);
+      const tag = (m) => `${f.name}: ${m}`;
+      out.pii.push(...r.pii.map(tag));
+      out.errors.push(...r.errors.map(tag));
+      out.info.push(...r.info.map(tag));
+      for (const d of r.days) {
+        if (out.days.some((x) => x.date === d.date)) out.errors.push(tag(`يوم ${d.date} مكرر في أكثر من ملف`));
+        else out.days.push({ ...d, label: `${d.date} (${f.name})` });
+      }
+    }
+    out.days.sort((a, b) => (a.date < b.date ? -1 : 1));
+    return out;
+  }
+
   async function readFile(sheetName) {
-    const form = currentForm();
+    let form = currentForm();
     $('fileMsg').innerHTML = '';
     parsed = null;
+    // تعرّف تلقائي على النموذج من محتوى أول ملف
+    if (!sheetName && files.length) {
+      const wb = XLSX.read(files[0].buf, { type: 'array' });
+      const txt = U.norm(XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]]));
+      const match = C.forms.find((f) => f.report && f.report.detect.every((d) => txt.includes(U.norm(d))));
+      if (match && match.id !== form.id) { $('form').value = match.id; form = match; }
+    }
     try {
-      parsed = MOH_EXCEL.parseWorkbook(fileBuf, C, form, sheetName);
+      parsed = form.report ? readReports(form) : MOH_EXCEL.parseWorkbook(files[0].buf, C, form, sheetName);
     } catch (e) {
       $('fileMsg').innerHTML = `<div class="err">تعذّرت قراءة الملف: ${esc(e.message)}</div>`;
       updateStart();
@@ -73,7 +98,7 @@
     const recCount = parsed.days.reduce((a, d) => a + d.records.length, 0);
     if (!recCount) html += '<div class="err">لم أجد بيانات. تأكد أن أسماء الأعمدة مثل أسماء الحقول في المنصة (مثلاً: عدد الزيارات، سعودي-ذكر).</div>';
     else {
-      const modeText = { singleDay: 'يوم واحد', dateColumn: 'عدة أيام (عمود تاريخ)', sheetPerDay: 'عدة أيام (كل يوم ورقة)' }[parsed.mode];
+      const modeText = { singleDay: 'يوم واحد', dateColumn: 'عدة أيام (عمود تاريخ)', sheetPerDay: 'عدة أيام (كل يوم ورقة)', report: `تقرير النظام — ${esc(form.title)}` }[parsed.mode];
       html += `<div class="ok">التنظيم: ${modeText} — ${parsed.days.length} يوم، ${recCount} سجل${form.repeatKey ? ` (سجل لكل «${esc(form.repeatKey)}»)` : ''}.</div>`;
     }
     if (parsed.unknownHeaders.length) html += `<div class="warn">أعمدة ليست في config.js (سأحاول مطابقتها باسمها الظاهر في المنصة، وإن لم أجدها يتوقف الإرسال):${list(parsed.unknownHeaders)}</div>`;
@@ -89,7 +114,7 @@
       parsed.days.forEach((d, i) => {
         const future = d.date > today;
         const lab = document.createElement('label');
-        lab.innerHTML = `<input type="checkbox" data-i="${i}" ${future ? 'disabled' : ''}>
+        lab.innerHTML = `<input type="checkbox" data-i="${i}" ${future ? 'disabled' : parsed.mode === 'report' ? 'checked' : ''}>
           <span>${esc(describeDate(d.date))} — ${d.records.length} سجل ${future ? '<b>(مستقبلي — ممنوع)</b>' : ''}</span>`;
         $('days').appendChild(lab);
       });
@@ -121,12 +146,11 @@
     $('startMsg').innerHTML = msgs.length ? `<div class="muted">${list(msgs)}</div>` : '';
   }
 
-  $('form').onchange = () => { store.set({ lastFormId: $('form').value }); if (fileBuf) readFile(); };
+  $('form').onchange = () => { store.set({ lastFormId: $('form').value }); if (files.length) readFile(); };
   $('file').onchange = async (e) => {
-    const f = e.target.files[0];
-    if (!f) return;
-    fileBuf = new Uint8Array(await f.arrayBuffer());
-    readFile();
+    files = [];
+    for (const f of e.target.files) files.push({ name: f.name, buf: new Uint8Array(await f.arrayBuffer()) });
+    if (files.length) readFile();
   };
   $('sheet').onchange = () => readFile($('sheet').value);
   $('date').onchange = () => {

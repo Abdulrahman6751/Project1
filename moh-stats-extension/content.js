@@ -269,13 +269,21 @@
     return form.fields.find((f) => U.norm(f.label) === U.norm(label)) || { label, type: 'any' };
   }
 
-  function chooseOption(select, raw) {
-    const n = U.norm(raw);
+  // يختار خياراً من القائمة: تطابق تام أولاً (على كل الأسماء المرشحة: عربي/إنجليزي/رمز)، ثم احتواء فريد
+  function chooseOption(select, raw, candidates) {
+    const names = [...new Set([raw, ...(candidates || [])].filter((x) => x !== null && x !== undefined).map(U.norm).filter(Boolean))];
     const opts = [...select.options].filter((o) => o.value !== '' && U.norm(o.text) !== U.norm('اختر'));
-    let hit = opts.filter((o) => U.norm(o.text) === n);
-    if (!hit.length) hit = opts.filter((o) => U.norm(o.value) === n);
-    if (!hit.length && n.length >= 3) hit = opts.filter((o) => U.norm(o.text).includes(n));
-    return hit.length === 1 ? { opt: hit[0] } : { error: hit.length ? `يطابق ${hit.length} خيارات` : 'غير موجود في القائمة' };
+    for (const n of names) {
+      const hit = opts.filter((o) => U.norm(o.text) === n || U.norm(o.value) === n);
+      if (hit.length === 1) return { opt: hit[0] };
+    }
+    const found = new Set();
+    for (const n of names) {
+      if (n.length < 4) continue;
+      for (const o of opts) { const t = U.norm(o.text); if (t.includes(n) || (t.length >= 4 && n.includes(t))) found.add(o); }
+    }
+    if (found.size === 1) return { opt: [...found][0] };
+    return { error: found.size ? `يطابق ${found.size} خيارات — حدّده بنفسك أو أضف اسماً في config.js` : 'غير موجود في القائمة' };
   }
 
   async function setDateAndSearch(job, iso) {
@@ -335,7 +343,7 @@
       if (f.type !== 'select' || raw === null) continue;
       const loc = locate({ ...f, type: 'select' });
       if (!loc.el) continue;
-      const ch = chooseOption(loc.el, raw);
+      const ch = chooseOption(loc.el, raw, label === form.repeatKey ? rec.keyCandidates : null);
       if (ch.opt && loc.el.value !== ch.opt.value) {
         setValue(loc.el, ch.opt.value);
         await sleep(1500); // إن كانت القائمة تعيد التحميل، يكمل السكربت بعد التحميل
@@ -370,7 +378,7 @@
       if (loc.error === 'duplicate') { report.duplicates.push(`${label} (${loc.count} حقول بنفس الاسم — حدّد section أو selector)`); continue; }
       const el = loc.el;
       if (el.tagName === 'SELECT') {
-        const ch = chooseOption(el, raw);
+        const ch = chooseOption(el, raw, label === form.repeatKey ? rec.keyCandidates : null);
         if (!ch.opt) { report.format.push(`${label}: «${raw}» ${ch.error}`); continue; }
         if (el.value !== ch.opt.value) setValue(el, ch.opt.value);
         report.filled.push([label, ch.opt.text]);
