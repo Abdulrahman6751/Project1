@@ -225,12 +225,15 @@
     const res = pick(d, ['result', 'html', 'text', 'data']), err = pick(d, ['error', 'message']);
     const x = job.item;
     x.at = new Date().toISOString();
-    if (res !== undefined && !(err !== undefined && !res)) Object.assign(x, { status: 'success', result: asText(res), error: '' });
-    else Object.assign(x, { status: 'failed', result: '', error: String(err || 'لم تصل نتيجة') });
+    // an error wins: an «error» field, or status "error" / success:false, even when a result came with it
+    const flagged = /^(error|failed|failure|fail)$/i.test(String(d.status || '')) || d.success === false || d.ok === false;
+    if (res !== undefined && err === undefined && !flagged) Object.assign(x, { status: 'success', result: asText(res), error: '' });
+    else Object.assign(x, { status: 'failed', result: '', error: err !== undefined ? errText(err) : res !== undefined ? asText(res) : 'لم تصل نتيجة' });
     save(x);
     render();
     next();
   }
+  const errText = (e) => (e && typeof e === 'object' ? String(e.message || e.error || JSON.stringify(e)) : String(e));
   const pick = (d, keys) => { for (const k of keys) if (d[k] !== undefined && d[k] !== null && d[k] !== '') return d[k]; return undefined; };
   // an object result (label → value) is turned into the «label / value» lines the result reader understands
   const asText = (r) => (typeof r === 'string' ? r : r && typeof r === 'object' ? Object.entries(r).map(([k, v]) => `${k}\n${v}`).join('\n') : String(r));
@@ -239,8 +242,8 @@
     st.running = false; st.idx = -1;
     $('#bpNowTitle').textContent = 'اكتملت المعالجة'; $('#bpNow').textContent = '';
     $('#bpSkip').hidden = true; $('#bpPause').hidden = true;
-    const bad = st.items.filter((x) => x.status === 'failed' && S.rowModel(x.status, x.result, x.error).kind === 'error').length;
-    const ok = st.items.filter((x) => x.status === 'success' || x.status === 'failed').length - bad;
+    const bad = st.items.filter((x) => DONE.includes(x.status) && kindOf(x) === 'error').length;
+    const ok = st.items.filter((x) => DONE.includes(x.status)).length - bad;
     const unsaved = st.items.filter((x) => x.save === 'unsaved').length;
     setMsg(`انتهى الطابور: ${fmtN(ok)} مكتملة، ${fmtN(bad)} أخطاء.` + (unsaved ? ` تعذّر حفظ ${fmtN(unsaved)}.` : ''), !!unsaved);
     render(); syncStart();
@@ -252,7 +255,7 @@
     render(); next();
   }
   // only real errors (timeout, skipped, the site failed) — «بدون تأمين» is an answer
-  const isRetry = (x) => !x.prev && (x.status === 'skipped' || (x.status === 'failed' && kindOf(x) === 'error'));
+  const isRetry = (x) => !x.prev && DONE.includes(x.status) && kindOf(x) === 'error';
   function retryErrors() {
     if (st.running) return;
     st.items.forEach((x) => { if (isRetry(x)) Object.assign(x, { status: 'pending', result: '', error: '', save: undefined }); });
@@ -279,8 +282,9 @@
     const q = st.items.filter((x) => x.status !== 'invalid' && x.status !== 'excluded');
     const done = q.filter((x) => ['success', 'failed', 'skipped'].includes(x.status)).length;
     // «بدون تأمين» is an answer, not an error
-    const isErr = (x) => x.status === 'failed' && S.rowModel(x.status, x.result, x.error).kind === 'error';
-    const ok = q.filter((x) => x.status === 'success' || (x.status === 'failed' && !isErr(x))).length, bad = q.filter(isErr).length;
+    // what lands under «أخطاء» counts as an error (also a «success» whose text is an error); «بدون تأمين» is an answer
+    const isErr = (x) => DONE.includes(x.status) && kindOf(x) === 'error';
+    const ok = q.filter((x) => DONE.includes(x.status) && !isErr(x)).length, bad = q.filter(isErr).length;
     const left = q.filter((x) => x.status === 'pending' || x.status === 'running').length;
     const pct = q.length ? Math.round((done / q.length) * 100) : 0;
     $('#bpBar').style.width = pct + '%';

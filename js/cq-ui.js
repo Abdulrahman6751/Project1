@@ -142,6 +142,7 @@
     } else setMsg('');
   }
 
+  const errText = (e) => (e && typeof e === 'object' ? String(e.message || e.error || JSON.stringify(e)) : String(e));
   function onResult(d) {
     const w = st.wait, item = st.items[st.idx];
     if (!st.running || !w || !item || w.item !== item || !sameNumber(d, item)) return;
@@ -157,7 +158,7 @@
     if (w.kind !== 'result' && res !== undefined) return; // manual lookup: a result counts only after the employee's code
     clearWait();
     st.busy = false; st.session = null;
-    if (err !== undefined && res === undefined) return fail(item, new ChannelError(String(err)));
+    if (err !== undefined) return fail(item, new ChannelError(errText(err))); // an error wins even when a result came with it
     const text = resultText(res);
     if (!text) return fail(item, new ChannelError('وصلت نتيجة فارغة من الإضافة'));
     st.netErrors = 0;
@@ -210,6 +211,8 @@
   // The CHI page lists «label» then «value» on separate lines, under section headings such as
   // «البيانات الشخصية» and «بيانات التغطية». «label | value» (from an HTML table) and «label: value» are read too.
   const NO_INS = /ليس لديك تأمين|لا يوجد (لديك )?تأمين|لا توجد بيانات تأمين|غير مؤمن|no (active )?insurance/i;
+  // a reply that is an error message, not an insurance answer («Error: …», «failed», «حدث خطأ», «تعذّر …»)
+  const ERR_TEXT = /\b(errors?|failed|failure|exception|timed?[ -]?out|unauthori[sz]ed|forbidden|not found|bad request|server error|denied)\b|خط[أا]|فشل|تعذّ?ر|انتهت (المهلة|الجلسة)|رمز (التحقق )?(غير صحيح|خاطئ)|غير متاح(ة)? حالياً/i;
   const HEADING = /^(ال)?بيانات\s+(ال)?(شخصية|التغطية|الوثيقة|التأمين|المشترك)$|^(personal|coverage|policy|insurance)\s+(data|details|information)$/i;
   // The labels of the CHI result page, in the order they are shown (personal data, then coverage). A value can
   // take more than one line (the company name comes in Arabic, then English), so a line is a label only when it
@@ -239,7 +242,8 @@
         fields.push(f); return f;
       };
       const known = lines.filter((l) => LABEL_OF.has(normLabel(l)) || LABEL_OF.has(normLabel(l.split(/[:：]/)[0]))).length;
-      if (known >= 2) {
+      if (known < 2 && lines.some((l) => ERR_TEXT.test(l))) out = { kind: 'error', fields: [], note: key.trim() };
+      else if (known >= 2) {
         // label dictionary: each known label opens a field, the lines under it (one or more) are its value
         let cur = null;
         for (const l of lines) {
@@ -266,7 +270,7 @@
         }
         flush();
       }
-      out = fields.some((f) => f[1]) ? { kind: 'insured', fields, note: extra.join(' · ') } : { kind: 'unknown', fields: [], note: key.trim() };
+      if (!out) out = fields.some((f) => f[1]) ? { kind: 'insured', fields, note: extra.join(' · ') } : { kind: 'unknown', fields: [], note: key.trim() };
     }
     parsed.set(key, out);
     return out;
@@ -302,6 +306,9 @@
     if (status === 'failed' || status === 'skipped' || status === 'invalid') return { kind: 'error', fields: [], note: error || result || '' };
     return { kind: 'pending', fields: [], note: '' };
   }
+  /** a «success» whose text is an error message: counted, retried and filtered as an error */
+  const errOk = (x) => x.status === 'success' && rowModel(x.status, x.result, x.error).kind === 'error';
+  const isBad = (x) => x.status === 'failed' || errOk(x);
   const passes = (f, m) => f === 'all' || (f === 'exp' ? !!m.exp : f === m.kind);
   /** Field columns: every label in order of first appearance; the ID field is left out when it only repeats the ID column. */
   function fieldCols(rows) {
@@ -670,7 +677,7 @@
     $('#cqNow').textContent = '';
     $('#cqNowTitle').textContent = 'اكتمل الاستعلام';
     $('#cqPause').hidden = true; $('#cqSkip').hidden = true;
-    const ok = st.items.filter((x) => x.status === 'success').length, bad = st.items.filter((x) => x.status === 'failed').length;
+    const ok = st.items.filter((x) => x.status === 'success' && !errOk(x)).length, bad = st.items.filter(isBad).length;
     const unsaved = st.items.filter((x) => x.save === 'unsaved').length;
     setMsg(`انتهى: ${fmtN(ok)} نتيجة، ${fmtN(bad)} خطأ.` + (unsaved ? ` تعذّر حفظ ${fmtN(unsaved)} في قاعدة البيانات — اضغط «إعادة الحفظ».` : ' كل النتائج محفوظة في قاعدة البيانات.'), !!unsaved);
     renderProgress(); renderResults(); syncStart();
@@ -772,7 +779,7 @@
     const pct = q.length ? Math.round((done / q.length) * 100) : 0;
     $('#cqBar').style.width = pct + '%';
     $('#cqBar').parentElement.setAttribute('aria-valuenow', pct);
-    const ok = q.filter((x) => x.status === 'success').length, bad = q.filter((x) => x.status === 'failed').length;
+    const ok = q.filter((x) => x.status === 'success' && !errOk(x)).length, bad = q.filter(isBad).length;
     $('#cqProgTxt').textContent = `${fmtN(done)} / ${fmtN(q.length)} (${pct}%) — متبقٍ ${fmtN(pendingLeft())} · نتائج ${fmtN(ok)} · أخطاء ${fmtN(bad)}`;
   }
 
@@ -781,7 +788,7 @@
     const touched = st.items.some((x) => x.status !== 'pending' && x.status !== 'invalid' && x.status !== 'excluded');
     box.hidden = !st.items.length || (!touched && !st.running);
     if (box.hidden) { syncPreview(); $('#cqExportOrig').hidden = true; return; }
-    const failed = st.items.filter((x) => x.status === 'failed' || x.status === 'skipped').length;
+    const failed = st.items.filter((x) => x.status === 'failed' || x.status === 'skipped' || errOk(x)).length;
     $('#cqRetry').hidden = !failed || st.running;
     $('#cqInfo').textContent = `${fmtN(st.items.length)} رقم`;
     const rows = st.items.map((x, i) => ({ x, i, id: x.id, m: rowModel(x.status, x.result, x.error) }));
@@ -797,7 +804,7 @@
         el('td', {}, m.kind === 'pending' || x.status === 'skipped' || x.status === 'invalid' ? el('span', { class: 'pill cq-s-' + x.status }, STATUS[x.status]) : [insPill(m.kind), expPill(m)]),
         groupCells(m, lay),
         el('td', { class: 'cq-res' }, m.note ? el('span', { class: m.kind === 'error' ? 'cq-err' : undefined }, data(m.note)) : '',
-          (x.status === 'failed' || x.status === 'skipped') ? el('button', { class: 'btn small cq-again', type: 'button', onclick: () => requery(x) }, 'إعادة استعلام') : nowBtn(x)),
+          (x.status === 'failed' || x.status === 'skipped' || errOk(x)) ? el('button', { class: 'btn small cq-again', type: 'button', onclick: () => requery(x) }, 'إعادة استعلام') : nowBtn(x)),
         el('td', { class: 'cq-when' }, x.at ? whenEl(x.at) : '',
           x.save ? el('span', { class: 'pill cq-sv-' + x.save, title: x.saveErr || undefined }, SAVE[x.save]) : '')))))));
     $('#cqResave').hidden = !st.items.some((x) => x.save === 'unsaved');
@@ -1287,7 +1294,7 @@
 
   /** «إعادة استعلام» on one row that ended in an error: it goes back in the queue (next in line if a run is going). */
   function requery(x) {
-    if (x.status !== 'failed' && x.status !== 'skipped') return;
+    if (x.status !== 'failed' && x.status !== 'skipped' && !errOk(x)) return;
     Object.assign(x, { prev: false, status: 'pending', error: '', save: undefined, saveErr: '', tries: 0, at: '' });
     st.exported = false;
     renderProgress(); renderResults(); syncStart();
@@ -1311,7 +1318,7 @@
   }
   function retryFailed() {
     if (st.running) return;
-    st.items.forEach((x) => { if (x.status === 'failed' || x.status === 'skipped') Object.assign(x, { status: 'pending', error: '', save: undefined, saveErr: '', tries: 0 }); });
+    st.items.forEach((x) => { if (x.status === 'failed' || x.status === 'skipped' || errOk(x)) Object.assign(x, { status: 'pending', result: '', prev: false, error: '', save: undefined, saveErr: '', tries: 0 }); });
     $('#cqPause').hidden = false; $('#cqSkip').hidden = false;
     renderProgress(); renderResults(); syncStart();
     start();

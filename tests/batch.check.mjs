@@ -231,6 +231,35 @@ await page.evaluate(() => window.__worker.solve('ok'));
 await page.waitForFunction((n) => window.__worker.jobs.length > n + 1, jn);
 check((await page.evaluate(() => window.__worker.jobs.at(-1))) === '3000000602', '… and it is processed right after the current one (row 5 before row 4)');
 await page.click('#bpPause');
+// an «error» answer lands under «أخطاء», whatever shape it comes in
+const kinds = await page.evaluate(() => { const k = (st, r, e) => window.CQShared.rowModel(st, r, e).kind; return {
+  errText: k('success', 'Error: Service unavailable'), errWord: k('success', 'error'), errAr: k('success', 'حدث خطأ أثناء جلب البيانات'), errPipe: k('success', 'Status | Failed'),
+  chi: k('success', ['الجنس', 'Male / ذكر', 'رقم المشترك', 'X-1', 'اسم شركة التأمين', 'شركة اختبار']. join('\n')),
+  none: k('success', 'ليس لديك تأمين صحي او تم ادخال رقم هوية/ اقامة خاطئ'), noneFailed: k('failed', '', 'ليس لديك تأمين صحي') }; });
+check(kinds.errText === 'error' && kinds.errWord === 'error' && kinds.errAr === 'error' && kinds.errPipe === 'error', 'a result that is an error message («Error: …», «error», «حدث خطأ», «Status | Failed») counts as «خطأ»');
+check(kinds.chi === 'insured' && kinds.none === 'none' && kinds.noneFailed === 'none', '… while real answers stay «مؤمَّن» / «بدون تأمين»');
+const eids = [makeId(1, 801), makeId(1, 802), makeId(1, 803)];
+const wbE = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wbE, XLSX.utils.aoa_to_sheet([['الاسم', 'رقم الهوية'], ['E1', eids[0]], ['E2', eids[1]], ['E3', eids[2]]]), 'Sheet1');
+XLSX.writeFile(wbE, out + '/errs.xlsx');
+await page.click('#bpCancel').catch(() => {});
+await page.setInputFiles('#bpFile', out + '/errs.xlsx');
+await page.waitForFunction(() => !document.querySelector('#bpStart').disabled);
+const je = await page.evaluate(() => window.__worker.jobs.length);
+await page.click('#bpStart');
+await page.waitForFunction((n) => window.__worker.jobs.length === n + 1, je);
+await page.evaluate(() => window.__worker.solve('ok', { result: 'Error: Service unavailable' }));
+await page.waitForFunction((n) => window.__worker.jobs.length === n + 2, je);
+await page.evaluate(() => window.__worker.solve('ok', { error: 'Request failed' })); // a result and an error together
+await page.waitForFunction((n) => window.__worker.jobs.length === n + 3, je);
+await page.evaluate(() => window.__worker.solve('ok', { status: 'error' }));
+await page.waitForFunction(() => document.querySelector('#bpNowTitle').textContent.includes('اكتملت'));
+const ec = await page.$$eval('#bpCounts .bp-count', (c) => Object.fromEntries(c.map((x) => [x.dataset.k, x.querySelector('b').textContent])));
+await page.click('#bpFilter [data-f="error"]');
+const errRows = await page.$$eval('#bpTable tbody tr', (t) => t.map((r) => r.querySelector('.cq-idv').textContent));
+check(ec.errors === '3' && ec.done === '0' && JSON.stringify(errRows) === JSON.stringify(eids), 'error text, a result sent with an error, and status "error" all land under «أخطاء» (3 errors, 0 completed)');
+check(!(await page.textContent('#bpTable')).includes('مؤمَّن') && (await page.textContent('#bpFilter [data-f="insured"]')).includes('(0)'), 'none of them is shown as «مؤمَّن»');
+check(await page.isVisible('#bpRetry'), '«إعادة محاولة الأخطاء» is offered for them');
+await page.click('#bpFilter [data-f="all"]');
 // the shared history is on this page too
 check(await page.isVisible('#v-batch #cqHist') && (await page.textContent('#v-batch #cqHist')).includes('سجل الاستعلامات السابقة'), '«سجل الاستعلامات السابقة» shows on the batch page');
 await page.click('#nav [data-view="cq"]');
