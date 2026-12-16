@@ -27,6 +27,8 @@ const subs={'1':['باطنة عامة','قلب'],'2':['جراحة عامة','ع�
  const pop=await ctx.newPage(); await pop.goto(`chrome-extension://${extId}/popup.html`); await pop.check('#scanMode'); await pop.waitForTimeout(300);
  const tab=await ctx.newPage(); tab.on('dialog',d=>d.accept());  await tab.goto('https://systems.moh.gov.sa/HISS/Default.aspx'); await tab.waitForTimeout(1200);
  await tab.evaluate(()=>document.getElementById('__moh_scan').shadowRoot.getElementById('crawl').click());
+ console.log('picker:',await tab.evaluate(()=>[...document.getElementById('__moh_scan').shadowRoot.querySelectorAll('label')].map(l=>(l.querySelector('input').checked?'[x] ':'[ ] ')+l.textContent.trim()).join(' | ')));
+ await tab.evaluate(()=>document.getElementById('__moh_scan').shadowRoot.getElementById('go').click());
  let msg='';for(let i=0;i<60;i++){await tab.waitForTimeout(1000);try{msg=await tab.evaluate(()=>document.getElementById('__moh_scan')?.shadowRoot.getElementById('msg')?.textContent||'');}catch{} if(msg.includes('انتهى فحص')) break;}
  console.log('final:',msg);
  await pop.reload(); await pop.waitForTimeout(400);

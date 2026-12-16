@@ -146,7 +146,7 @@
       select{font:inherit;width:100%;margin:4px 0} .m{color:#5b6773;font-size:12px} .ok{color:#1d5e35}</style>
       <div class="b"><b>🔍 وضع الفحص</b> <span class="m">(لا يضغط «اضافة» ولا «بحث»)</span>
       <div id="msg" class="m">${msg || ''}</div>
-      <button id="crawl">افحص كل النماذج تلقائياً</button><button class="s" id="crawlStop">إيقاف</button><br>
+      <button id="crawl">اختر النماذج وافحصها تلقائياً</button><button class="s" id="crawlStop">إيقاف</button><br>
       <button class="s" id="scan">افحص هذه الصفحة فقط</button><button class="s" id="dl">تنزيل النتائج</button>
       ${selects.length ? `<div class="m" style="margin-top:6px">قائمة رئيسية لها قائمة فرعية؟ اخترها وسأمرّ على كل خياراتها وأسجّل الفرعية:</div>
       <select id="sel">${selects.map((s, i) => `<option value="${i}">${esc(labelFor(s) || s.id || s.name)} (${s.options.length} خيار)</option>`).join('')}</select>
@@ -156,7 +156,7 @@
       const n = await saveScan(scanPage());
       root.getElementById('msg').innerHTML = `<span class="ok">✅ تم. عدد الصفحات المفحوصة: ${n}</span>`;
     };
-    root.getElementById('crawl').onclick = crawlStart;
+    root.getElementById('crawl').onclick = pickForms;
     root.getElementById('crawlStop').onclick = async () => { await store.remove(['crawl', 'explore']); panel('تم الإيقاف.'); };
     root.getElementById('dl').onclick = async () => { const { scans = [] } = await store.get('scans'); download(scans); };
     const ex = root.getElementById('explore');
@@ -222,10 +222,35 @@
     return cands.length === 1 ? cands[0] : null;
   }
 
-  async function crawlStart() {
+  // كلمات النماذج التي أرسل المستخدم تقاريرها (تخمين أولي يراجعه المستخدم بنفسه)
+  const MY_FORMS = ['طوارى', 'طوارئ', 'اشعه', 'مختبر', 'تاهيل', 'علاج طبيعي', 'نفسي', 'اجتماعي', 'صيدل', 'وجبات', 'تغذيه', 'تنويم', 'اسره', 'حركه', 'عيادات'];
+  const NOT_MINE = ['اسنان'];
+  function pickForms() {
     const links = menuForms();
     if (!links.length) return panel('⛔ لم أجد روابط النماذج في القائمة. افتح الصفحة الرئيسية للنظام الإحصائي وأعد المحاولة.');
-    if (!window.confirm(`وجدت ${links.length} نموذجاً في القائمة.\n\nسأفتحها واحداً واحداً، وأضغط «بحث» فقط بالتاريخ الظاهر، وأسجّل الخانات والقوائم.\nلن أضغط «اضافة» أو «حفظ» أو أي زر آخر.\n\nقد يأخذ هذا عدة دقائق. لا تستخدم المنصة في هذا التبويب حتى ينتهي. متابعة؟`)) return;
+    const keys = MY_FORMS.map(U.norm), bad = NOT_MINE.map(U.norm);
+    const mine = (t) => { const n = U.norm(t); return keys.some((k) => n.includes(k)) && !bad.some((k) => n.includes(k)); };
+    panel('');
+    const box = document.createElement('div');
+    box.className = 'b';
+    box.style.marginTop = '6px';
+    box.innerHTML = `<b>اختر النماذج المراد فحصها</b> <span class="m">(علّمت مبدئياً ما يشبه ملفاتك — راجعها)</span>
+      <div style="max-height:260px;overflow:auto;margin:6px 0">${links.map((l, i) => `<label style="display:block"><input type="checkbox" data-i="${i}" ${mine(l.text) ? 'checked' : ''}> ${esc(l.text)}</label>`).join('')}</div>
+      <button id="go">افحص المختار</button><button class="s" id="all">تحديد الكل</button><button class="s" id="none">إلغاء الكل</button><button class="s" id="cancel">رجوع</button>`;
+    root.appendChild(box);
+    const boxes = () => [...box.querySelectorAll('input[type=checkbox]')];
+    box.querySelector('#all').onclick = () => boxes().forEach((c) => { c.checked = true; });
+    box.querySelector('#none').onclick = () => boxes().forEach((c) => { c.checked = false; });
+    box.querySelector('#cancel').onclick = () => panel('');
+    box.querySelector('#go').onclick = () => {
+      const chosen = boxes().filter((c) => c.checked).map((c) => links[Number(c.dataset.i)]);
+      if (!chosen.length) return window.alert('لم تختر أي نموذج.');
+      crawlStart(chosen);
+    };
+  }
+
+  async function crawlStart(links) {
+    if (!window.confirm(`اخترت ${links.length} نموذجاً.\n\nسأفتحها واحداً واحداً، وأضغط «بحث» فقط بالتاريخ الظاهر، وأسجّل الخانات والقوائم.\nلن أضغط «اضافة» أو «حفظ» أو أي زر آخر.\n\nقد يأخذ هذا عدة دقائق. لا تستخدم المنصة في هذا التبويب حتى ينتهي. متابعة؟`)) return;
     await store.set({ crawl: { active: true, links, i: 0, phase: 'open', failed: [] } });
     location.href = links[0].href;
   }
@@ -239,7 +264,7 @@
       crawl.active = false;
       await store.set({ crawl });
       const { scans = [] } = await store.get('scans');
-      panel(`✅ انتهى فحص كل النماذج (${crawl.links.length}). ${crawl.failed.length ? `لم تفتح: ${crawl.failed.length}. ` : ''}عدد السجلات: ${scans.length}. اضغط «تنزيل النتائج».`);
+      panel(`✅ انتهى فحص النماذج المختارة (${crawl.links.length}). ${crawl.failed.length ? `لم تفتح: ${crawl.failed.length}. ` : ''}عدد السجلات: ${scans.length}. اضغط «تنزيل النتائج».`);
       return;
     }
     await store.set({ crawl });
