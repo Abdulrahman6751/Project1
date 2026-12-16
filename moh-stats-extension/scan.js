@@ -76,6 +76,8 @@
         disabled: el.disabled, readOnly: !!el.readOnly,
         onchange: el.getAttribute('onchange') ? clean(el.getAttribute('onchange')).slice(0, 200) : '',
         onclick: el.getAttribute('onclick') ? clean(el.getAttribute('onclick')).slice(0, 200) : '',
+        onfocus: el.getAttribute('onfocus') ? clean(el.getAttribute('onfocus')).slice(0, 200) : '',
+        onmousedown: el.getAttribute('onmousedown') ? clean(el.getAttribute('onmousedown')).slice(0, 200) : '',
       };
       if (el.tagName === 'SELECT') {
         base.selected = el.value;
@@ -207,16 +209,45 @@
       }
     }
     await sleep(600);
+    // بعض القوائم الفرعية لا تمتلئ إلا عند الضغط عليها: نضغط (بدون اختيار أي شيء) على كل قائمة فارغة وننتظر
+    if (explore.clickTried !== v) {
+      explore.clickTried = v;
+      await store.set({ explore }); // إن أعادت الصفحة التحميل بسبب الضغط لا نكرر الضغط
+      let unloading = false;
+      addEventListener('beforeunload', () => { unloading = true; }, { once: true });
+      const empties = [...document.querySelectorAll('select')].filter((x) => (x.id || x.name) !== explore.key && visible(x) && !x.disabled && !x.closest('#__moh_scan'));
+      for (const o of empties) {
+        const before = sig();
+        o.dispatchEvent(new FocusEvent('focus'));
+        o.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+        o.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        o.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+        o.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        let changed = false;
+        for (let t = 0; t < 6000; t += 150) { await sleep(150); if (unloading) return; if (sig() !== before) { changed = true; break; } }
+        if (changed) {
+          let last = sig();
+          for (let t = 0; t < 4000; t += 400) { await sleep(400); const c = sig(); if (c === last) break; last = c; }
+          how += '+click';
+        }
+        o.dispatchEvent(new FocusEvent('blur'));
+        o.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      }
+    }
     explore.reloaded = false;
     const cur = document.getElementById(explore.key) || document.getElementsByName(explore.key)[0] || s;
     const opt = [...cur.options].find((o) => o.value === v);
     const rec = scanSelects(`استكشاف: ${labelFor(cur) || explore.key} = ${opt ? clean(opt.text) : v}`);
     rec.mainValue = v;
+    // لم يتغير شيء لا عند اختيار الرئيسي ولا عند الضغط على الفرعي: قد تكون الفرعية من الخيار السابق
+    const subSig = sig();
+    if (/^(nochange|same)$/.test(how) && explore.i > 0 && explore.lastSig === subSig) rec.warn = 'القوائم الأخرى مطابقة للخيار السابق ولم تتغير — قد لا تخص هذا الخيار';
+    explore.lastSig = subSig;
     rec.how = how; // reload: أعادت الصفحة التحميل، ajax: تغيرت القوائم بدون تحميل، nochange: لم يتغير شيء خلال 12 ثانية
     await saveScan(rec);
     explore.i++;
     await store.set({ explore });
-    panel(`جارٍ الاستكشاف ${explore.i}/${explore.values.length}… (آخر خيار: ${how === 'nochange' ? '⚠ لم تتغير القوائم' : 'تم تسجيل الفرعي'})`);
+    panel(`جارٍ الاستكشاف ${explore.i}/${explore.values.length}… (آخر خيار: ${/^(nochange|same)$/.test(how) ? '⚠ القائمة الفرعية لم تتغير' : 'تم تسجيل الفرعي'})`);
     exploreStep();
   }
 

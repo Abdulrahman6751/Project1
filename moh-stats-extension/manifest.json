@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "معبّئ إحصائيات الصحة",
-  "version": "1.3.5",
+  "version": "1.3.6",
   "description": "يعبّئ نماذج النظام الإحصائي من ملف إكسل محلياً، مع تقرير وتأكيد قبل كل إرسال.",
   "permissions": ["storage", "unlimitedStorage"],
   "host_permissions": ["https://systems.moh.gov.sa/*", "http://systems.moh.gov.sa/*"],
