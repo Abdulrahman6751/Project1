@@ -58,8 +58,8 @@
 
   // نسخة مختصرة للاستكشاف: خيارات القوائم فقط
   function scanSelects(note) {
-    const selects = [...document.querySelectorAll('select')].filter((el) => visible(el) && !isPrivate(el)).map((el) => ({
-      id: el.id || '', name: el.name || '', label: labelFor(el), selected: el.value,
+    const selects = [...document.querySelectorAll('select')].filter((el) => !isPrivate(el) && !el.closest('#__moh_scan')).map((el) => ({
+      id: el.id || '', name: el.name || '', label: labelFor(el), selected: el.value, visible: visible(el),
       options: [...el.options].map((o) => ({ value: o.value, text: clean(o.text) })),
     }));
     return { at: new Date().toISOString(), path: location.pathname, note, kind: 'selects', selects };
@@ -183,20 +183,40 @@
       return panel(`✅ انتهى الاستكشاف (${explore.values.length} خيار). اضغط «تنزيل النتائج».`);
     }
     const v = explore.values[explore.i];
+    // بصمة القوائم الأخرى: لنعرف متى امتلأت القائمة الفرعية (قد تمتلئ بعد ثوانٍ بدون إعادة تحميل الصفحة)
+    const sig = () => [...document.querySelectorAll('select')].filter((x) => (x.id || x.name) !== explore.key)
+      .map((x) => `${x.id || x.name}:${[...x.options].map((o) => o.value + '=' + o.text).join('|')}`).join('#');
+    let how = explore.reloaded ? 'reload' : 'same';
     if (s.value !== v) {
       let unloading = false;
       addEventListener('beforeunload', () => { unloading = true; }, { once: true });
+      const before = sig();
+      explore.reloaded = true; // إن أعادت الصفحة التحميل فالصفحة الجديدة تكمل وتعرف السبب
+      await store.set({ explore });
       s.value = v;
       s.dispatchEvent(new Event('change', { bubbles: true }));
-      for (let t = 0; t < 3000 && !unloading; t += 100) await sleep(100);
-      if (unloading) return; // الصفحة الجديدة تكمل
+      how = 'nochange';
+      for (let t = 0; t < 12000; t += 150) {
+        await sleep(150);
+        if (unloading) return;
+        if (sig() !== before) { how = 'ajax'; break; }
+      }
+      if (how === 'ajax') { // انتظر حتى تثبت القائمة
+        let last = sig();
+        for (let t = 0; t < 5000; t += 400) { await sleep(400); const c = sig(); if (c === last) break; last = c; }
+      }
     }
-    await sleep(500);
-    const opt = [...s.options].find((o) => o.value === v);
-    await saveScan(scanSelects(`استكشاف: ${labelFor(s) || explore.key} = ${opt ? clean(opt.text) : v}`));
+    await sleep(600);
+    explore.reloaded = false;
+    const cur = document.getElementById(explore.key) || document.getElementsByName(explore.key)[0] || s;
+    const opt = [...cur.options].find((o) => o.value === v);
+    const rec = scanSelects(`استكشاف: ${labelFor(cur) || explore.key} = ${opt ? clean(opt.text) : v}`);
+    rec.mainValue = v;
+    rec.how = how; // reload: أعادت الصفحة التحميل، ajax: تغيرت القوائم بدون تحميل، nochange: لم يتغير شيء خلال 12 ثانية
+    await saveScan(rec);
     explore.i++;
     await store.set({ explore });
-    panel(`جارٍ الاستكشاف ${explore.i}/${explore.values.length}…`);
+    panel(`جارٍ الاستكشاف ${explore.i}/${explore.values.length}… (آخر خيار: ${how === 'nochange' ? '⚠ لم تتغير القوائم' : 'تم تسجيل الفرعي'})`);
     exploreStep();
   }
 
