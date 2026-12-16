@@ -224,7 +224,7 @@
     a.download = `moh-scan-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
   };
-  $('scanClear').onclick = async () => { await store.remove(['scans', 'explore']); scanInit(); };
+  $('scanClear').onclick = async () => { await store.remove(['scans', 'explore', 'crawl']); scanInit(); };
   scanInit();
 
   init();

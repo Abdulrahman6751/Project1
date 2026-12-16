@@ -2,3 +2,4 @@ lib/xlsx.full.min.js
 tests/*.xlsx
 tests/ud2/
 tests/ud3/
+tests/ud4/

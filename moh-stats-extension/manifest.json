@@ -3,7 +3,7 @@
   "name": "معبّئ إحصائيات الصحة",
   "version": "1.0.0",
   "description": "يعبّئ نماذج النظام الإحصائي من ملف إكسل محلياً، مع تقرير وتأكيد قبل كل إرسال.",
-  "permissions": ["storage"],
+  "permissions": ["storage", "unlimitedStorage"],
   "host_permissions": ["https://systems.moh.gov.sa/*"],
   "action": { "default_popup": "popup.html", "default_title": "معبّئ إحصائيات الصحة" },
   "content_scripts": [

@@ -44,10 +44,20 @@
     const c = tr.cloneNode(true);
     c.querySelectorAll('input[type=hidden], script, img').forEach((x) => x.remove());
     c.querySelectorAll('select').forEach((s) => { if (s.options.length > 15) s.innerHTML = `<option>… ${s.options.length} خيار (مسجلة في options)</option>`; });
-    return c.outerHTML.replace(/\s+/g, ' ').slice(0, 3000);
+    return c.outerHTML.replace(/\s+/g, ' ').slice(0, 1500);
+  }
+
+  // نسخة مختصرة للاستكشاف: خيارات القوائم فقط
+  function scanSelects(note) {
+    const selects = [...document.querySelectorAll('select')].filter((el) => visible(el) && !isPrivate(el)).map((el) => ({
+      id: el.id || '', name: el.name || '', label: labelFor(el), selected: el.value,
+      options: [...el.options].map((o) => ({ value: o.value, text: clean(o.text) })),
+    }));
+    return { at: new Date().toISOString(), path: location.pathname, note, kind: 'selects', selects };
   }
 
   function scanPage(note) {
+    const seenRows = new Set();
     const controls = [];
     for (const el of document.querySelectorAll('input, select, textarea')) {
       if (el.type === 'hidden' || el.type === 'password' || !visible(el) || isPrivate(el) || el.closest('#__moh_host, #__moh_scan')) continue;
@@ -69,7 +79,8 @@
         base.value = el.value;
         base.maxLength = el.maxLength > 0 ? el.maxLength : null;
       }
-      base.rowHtml = rowHtml(el);
+      const tr = el.closest('tr');
+      if (tr && !seenRows.has(tr)) { seenRows.add(tr); base.rowHtml = rowHtml(el); }
       controls.push(base);
     }
     const buttons = [...document.querySelectorAll('button, a[onclick], a[href^="javascript"]')]
@@ -126,7 +137,8 @@
       select{font:inherit;width:100%;margin:4px 0} .m{color:#5b6773;font-size:12px} .ok{color:#1d5e35}</style>
       <div class="b"><b>🔍 وضع الفحص</b> <span class="m">(لا يضغط «اضافة» ولا «بحث»)</span>
       <div id="msg" class="m">${msg || ''}</div>
-      <button id="scan">افحص هذه الصفحة</button><button class="s" id="dl">تنزيل النتائج</button>
+      <button id="crawl">افحص كل النماذج تلقائياً</button><button class="s" id="crawlStop">إيقاف</button><br>
+      <button class="s" id="scan">افحص هذه الصفحة فقط</button><button class="s" id="dl">تنزيل النتائج</button>
       ${selects.length ? `<div class="m" style="margin-top:6px">قائمة رئيسية لها قائمة فرعية؟ اخترها وسأمرّ على كل خياراتها وأسجّل الفرعية:</div>
       <select id="sel">${selects.map((s, i) => `<option value="${i}">${esc(labelFor(s) || s.id || s.name)} (${s.options.length} خيار)</option>`).join('')}</select>
       <button class="s" id="explore">استكشف كل الخيارات</button>` : ''}
@@ -135,6 +147,8 @@
       const n = await saveScan(scanPage());
       root.getElementById('msg').innerHTML = `<span class="ok">✅ تم. عدد الصفحات المفحوصة: ${n}</span>`;
     };
+    root.getElementById('crawl').onclick = crawlStart;
+    root.getElementById('crawlStop').onclick = async () => { await store.remove(['crawl', 'explore']); panel('تم الإيقاف.'); };
     root.getElementById('dl').onclick = async () => { const { scans = [] } = await store.get('scans'); download(scans); };
     const ex = root.getElementById('explore');
     if (ex) ex.onclick = async () => {
@@ -154,7 +168,11 @@
     if (!explore || explore.path.toLowerCase() !== location.pathname.toLowerCase()) return;
     const s = document.getElementById(explore.key) || document.getElementsByName(explore.key)[0];
     if (!s) { await store.remove('explore'); return panel('⛔ لم أجد القائمة بعد التحميل — توقف الاستكشاف.'); }
-    if (explore.i >= explore.values.length) { await store.remove('explore'); return panel(`✅ انتهى الاستكشاف (${explore.values.length} خيار). اضغط «تنزيل النتائج».`); }
+    if (explore.i >= explore.values.length) {
+      await store.remove('explore');
+      if (explore.thenCrawl) return crawlNext();
+      return panel(`✅ انتهى الاستكشاف (${explore.values.length} خيار). اضغط «تنزيل النتائج».`);
+    }
     const v = explore.values[explore.i];
     if (s.value !== v) {
       let unloading = false;
@@ -166,17 +184,113 @@
     }
     await sleep(500);
     const opt = [...s.options].find((o) => o.value === v);
-    await saveScan(scanPage(`استكشاف: ${labelFor(s) || explore.key} = ${opt ? clean(opt.text) : v}`));
+    await saveScan(scanSelects(`استكشاف: ${labelFor(s) || explore.key} = ${opt ? clean(opt.text) : v}`));
     explore.i++;
     await store.set({ explore });
     panel(`جارٍ الاستكشاف ${explore.i}/${explore.values.length}…`);
     exploreStep();
   }
 
+  // ================= فحص كل النماذج تلقائياً =================
+  // يفتح كل نموذج من القائمة، يفحصه، يضغط «بحث» فقط (بالتاريخ الظاهر)، يفحصه مرة ثانية،
+  // ويستكشف القوائم الرئيسية التي تغيّر غيرها. لا يضغط أي زر آخر أبداً.
+  const SEARCH_WORDS = ['بحث', 'عرض', 'بحثوعرض', 'search'];
+  const NEVER = ['اضافه', 'حفظ', 'تعديل', 'حذف', 'اعتماد', 'ارسال', 'save', 'add', 'delete', 'update', 'submit'];
+
+  function menuForms() {
+    const seen = new Set();
+    return [...document.querySelectorAll('a[href]')]
+      .map((a) => ({ text: clean(a.textContent), href: a.href }))
+      .filter((a) => a.text && /\/hiss\/forms\/[^?#]+\.aspx/i.test(a.href) && !seen.has(a.href.split('#')[0]) && seen.add(a.href.split('#')[0]));
+  }
+
+  function searchButton() {
+    const cands = [...document.querySelectorAll('input[type=submit], input[type=button], button')].filter((b) => {
+      if (!visible(b) || b.disabled) return false;
+      const t = U.norm(b.value || b.textContent);
+      return SEARCH_WORDS.includes(t) && !NEVER.some((n) => t.includes(n));
+    });
+    return cands.length === 1 ? cands[0] : null;
+  }
+
+  async function crawlStart() {
+    const links = menuForms();
+    if (!links.length) return panel('⛔ لم أجد روابط النماذج في القائمة. افتح الصفحة الرئيسية للنظام الإحصائي وأعد المحاولة.');
+    if (!window.confirm(`وجدت ${links.length} نموذجاً في القائمة.\n\nسأفتحها واحداً واحداً، وأضغط «بحث» فقط بالتاريخ الظاهر، وأسجّل الخانات والقوائم.\nلن أضغط «اضافة» أو «حفظ» أو أي زر آخر.\n\nقد يأخذ هذا عدة دقائق. لا تستخدم المنصة في هذا التبويب حتى ينتهي. متابعة؟`)) return;
+    await store.set({ crawl: { active: true, links, i: 0, phase: 'open', failed: [] } });
+    location.href = links[0].href;
+  }
+
+  async function crawlNext() {
+    const { crawl } = await store.get('crawl');
+    if (!crawl || !crawl.active) return;
+    crawl.i++;
+    crawl.phase = 'open';
+    if (crawl.i >= crawl.links.length) {
+      crawl.active = false;
+      await store.set({ crawl });
+      const { scans = [] } = await store.get('scans');
+      panel(`✅ انتهى فحص كل النماذج (${crawl.links.length}). ${crawl.failed.length ? `لم تفتح: ${crawl.failed.length}. ` : ''}عدد السجلات: ${scans.length}. اضغط «تنزيل النتائج».`);
+      return;
+    }
+    await store.set({ crawl });
+    location.href = crawl.links[crawl.i].href;
+  }
+
+  async function crawlStep() {
+    const { crawl } = await store.get('crawl');
+    if (!crawl || !crawl.active) return false;
+    const link = crawl.links[crawl.i];
+    const want = new URL(link.href).pathname.toLowerCase();
+    panel(`فحص تلقائي ${crawl.i + 1}/${crawl.links.length}: ${esc(link.text)}`);
+    if (location.pathname.toLowerCase() !== want) {
+      crawl.failed.push(link.text);
+      await saveScan({ at: new Date().toISOString(), path: location.pathname, note: `لم يفتح النموذج «${link.text}» (${want})`, kind: 'error' });
+      await store.set({ crawl });
+      await sleep(800);
+      crawlNext();
+      return true;
+    }
+    await sleep(800);
+    if (crawl.phase === 'open') {
+      await saveScan(scanPage(`${link.text} — قبل البحث`));
+      const btn = searchButton();
+      if (!btn) { crawl.phase = 'searched'; await store.set({ crawl }); return crawlStep(); }
+      crawl.phase = 'searched';
+      await store.set({ crawl });
+      let unloading = false;
+      addEventListener('beforeunload', () => { unloading = true; }, { once: true });
+      btn.click();
+      for (let t = 0; t < 5000 && !unloading; t += 100) await sleep(100);
+      if (unloading) return true;
+      return crawlStep();
+    }
+    if (crawl.phase === 'searched') {
+      await saveScan(scanPage(`${link.text} — بعد البحث`));
+      crawl.phase = 'explored';
+      await store.set({ crawl });
+      // قائمة تعيد تحميل الصفحة وفي الصفحة قائمة أخرى = غالباً رئيسية/فرعية
+      // القائمة الفرعية قد تكون فارغة قبل اختيار الرئيسية، فنعدّ كل القوائم الظاهرة
+      const selects = [...document.querySelectorAll('select')].filter((x) => visible(x));
+      const main = selects.find((x) => x.options.length > 1 && /postback|submit/i.test(x.getAttribute('onchange') || '') && x.options.length <= 80);
+      if (main && selects.length >= 2 && (main.id || main.name)) {
+        const values = [...main.options].map((o) => o.value).filter((v) => v !== '' && v !== '0' && v !== '-1');
+        await store.set({ explore: { path: location.pathname, key: main.id || main.name, values, i: 0, thenCrawl: true } });
+        exploreStep();
+        return true;
+      }
+      crawlNext();
+      return true;
+    }
+    if (crawl.phase === 'explored') { exploreStep(); return true; }
+    return false;
+  }
+
   (async () => {
     const { scanMode, job } = await store.get(['scanMode', 'job']);
     if (!scanMode || (job && job.active)) return;
     panel();
+    if (await crawlStep()) return;
     exploreStep();
   })();
 })();
