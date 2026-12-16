@@ -215,7 +215,23 @@
     $('scanMode').checked = !!scanMode;
     $('scanCount').textContent = scans.length ? `${scans.length} صفحة مفحوصة` : '';
   }
-  $('scanMode').onchange = () => store.set({ scanMode: $('scanMode').checked });
+  async function showScanInTab() {
+    const box = $('scanMsg');
+    const say = (cls, t) => { box.innerHTML = `<div class="${cls}">${t}</div>`; };
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab || !tab.url || !/^https?:\/\/systems\.moh\.gov\.sa\//i.test(tab.url)) {
+      return say('err', 'التبويب المفتوح ليس صفحة المنصة. افتح تبويب المنصة (systems.moh.gov.sa) ثم اضغط أيقونة الإضافة من هناك.');
+    }
+    try {
+      const r = await chrome.tabs.sendMessage(tab.id, { type: 'scanShow' });
+      if (r && r.ok) return say('ok', '✅ ظهر المربع الأزرق أسفل يمين الصفحة.');
+      return say('err', `هذه الصفحة (${esc(r ? r.path : '')}) ليست من النظام الإحصائي. اضغط «النظام الإحصائي» حتى يصير العنوان فيه /HISS/ ثم جرّب.`);
+    } catch (e) {
+      return say('err', 'الإضافة لم تُحمَّل في هذه الصفحة بعد. اضغط F5 في صفحة المنصة، ثم افتح الإضافة واضغط هذا الزر مرة ثانية.');
+    }
+  }
+  $('scanShow').onclick = async () => { await store.set({ scanMode: true }); $('scanMode').checked = true; showScanInTab(); };
+  $('scanMode').onchange = async () => { await store.set({ scanMode: $('scanMode').checked }); if ($('scanMode').checked) showScanInTab(); };
   $('scanDl').onclick = async () => {
     const { scans = [] } = await store.get('scans');
     if (!scans.length) { $('scanCount').textContent = 'لا توجد نتائج بعد'; return; }

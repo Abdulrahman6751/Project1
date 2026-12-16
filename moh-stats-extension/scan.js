@@ -6,7 +6,16 @@
 (function () {
   const U = globalThis.MOH_UTIL;
   const store = chrome.storage.local;
-  if (!/^\/hiss\//i.test(location.pathname)) return;
+  const onHiss = /^\/hiss\//i.test(location.pathname);
+  // النافذة المنبثقة تسأل: هل الفحص متاح في هذه الصفحة؟
+  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    if (msg && msg.type === 'scanShow') {
+      if (!onHiss) { reply({ ok: false, reason: 'notHiss', path: location.pathname }); return; }
+      panel('');
+      reply({ ok: true, path: location.pathname });
+    }
+  });
+  if (!onHiss) return;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -285,6 +294,13 @@
     if (crawl.phase === 'explored') { exploreStep(); return true; }
     return false;
   }
+
+  // تفعيل/إلغاء الفحص من النافذة يظهر/يخفي المربع بدون تحديث الصفحة
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== 'local' || !ch.scanMode) return;
+    if (ch.scanMode.newValue) panel('');
+    else if (host) { host.remove(); host = null; }
+  });
 
   (async () => {
     const { scanMode, job } = await store.get(['scanMode', 'job']);
