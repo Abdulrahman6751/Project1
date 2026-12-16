@@ -222,15 +222,30 @@
     return cands.length === 1 ? cands[0] : null;
   }
 
-  // النماذج الـ14 التي أرسل المستخدم تقاريرها. الرقم يُقرأ من صفحة النموذج نفسها («نموذج رقم (GDSI - x - y)»)
-  const MY_CODES = ['4-1', '4-2', '13-1', '14-1', '18-1', '19-1', '19-2', '20-1', '22-1', '23-1', '24-1', '24-2', '24-3'];
-  const MY_NAMED = [{ name: 'العيادات الخارجية', has: ['عيادات', 'خارجي'], none: ['اسنان', 'نفسي'] }];
+  // النماذج الـ14 التي أرسل المستخدم تقاريرها. يُعتبر الرابط منها فقط إذا طابق الرقمُ (بأي ترتيب) والاسمُ معاً،
+  // لأن ترتيب الرقم داخل الصفحة يختلف من نموذج لآخر. نماذج بلا رقم في ملفاتها تُطابق بالاسم.
+  const MY_FORMS = [
+    { code: '4-1', kw: ['طوارى المرضيه', 'تسمم'] },
+    { code: '4-2', kw: ['طوارى الجراحيه', 'طوارى الحوادث'] },
+    { code: '13-1', kw: ['فحوص الاشعه'] },
+    { code: '14-1', kw: ['مخبر', 'مختبر'] },
+    { code: '18-1', kw: ['تاهيل'] },
+    { code: '19-1', kw: ['نفسي'] },
+    { code: '19-2', kw: ['نفسي'] },
+    { code: '20-1', kw: ['اجتماعي'] },
+    { code: '22-1', kw: ['صيدل'] },
+    { code: '23-1', kw: ['وجبات'] },
+    { code: '24-1', kw: ['منومين', 'تنويم'] },
+    { code: '24-2', kw: ['منومين', 'تنويم'] },
+    { name: 'العيادات الخارجية', kw: ['العيادات الخارجيه'], none: ['نفسي', 'اسنان', 'سكري'] },
+    { name: 'حركة المنومين الشهرية', kw: ['الشهريه', 'شهري'], all: ['منومين'] },
+  ];
   // رقم النموذج من «نموذج رقم ( GDSI - 4 - 1 )». قد يكون مخزّناً بالعكس «( 1 - 4 - GDSI )» أو بشرطة مختلفة.
   const codeOf = (t) => {
     const txt = U.latinDigits(t || '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
     const m = /\(([^)]*GDSI[^)]*)\)/i.exec(txt);
-    if (!m) return '';
-    const inner = m[1];
+    let inner = m && m[1];
+    if (!inner) { const g = txt.search(/GDSI/i); if (g < 0) return ''; inner = txt.slice(Math.max(0, g - 14), g + 18); }
     const nums = inner.match(/\d+/g);
     if (!nums || nums.length < 2) return '';
     const gdsiFirst = inner.search(/GDSI/i) < inner.search(/\d/);
@@ -275,23 +290,33 @@
     }
     const unread = links.filter((l) => !l.read);
     const nocode = links.filter((l) => l.read && !l.code);
-    const named = (l) => MY_NAMED.find((n) => { const t = U.norm(`${l.text} ${l.title}`); return n.has.every((h) => t.includes(U.norm(h))) && !n.none.some((h) => t.includes(U.norm(h))); });
-    links.forEach((l) => { l.mine = MY_CODES.includes(l.code) || (l.read && !!named(l)); });
-    const mine = links.filter((l) => l.mine).sort((a, b) => (a.code && b.code ? codeSort(a.code, b.code) : a.code ? -1 : b.code ? 1 : 0));
-    const others = links.filter((l) => !l.mine);
-    const found = new Set(mine.map((l) => l.code));
-    const missing = MY_CODES.filter((c) => !found.has(c)).concat(MY_NAMED.filter((n) => !mine.some((l) => named(l) === n)).map((n) => n.name));
-    const nameOf = (l) => esc(l.code ? (l.title.replace(/نموذج\s*رقم\s*\([^)]*\)\s*/, '').split(/التاريخ|ميلادي|هجري/)[0].trim() || l.text) : l.text);
-    const row = (l, checked) => `<label style="display:block;margin:2px 0"><input type="checkbox" data-h="${esc(l.href)}" ${checked ? 'checked' : ''}> <b>${l.code ? `نموذج ${l.code}` : ''}</b> ${nameOf(l)}</label>`;
+    const rev = (c) => c.split('-').reverse().join('-');
+    const has = (t, ws) => ws.some((w) => t.includes(U.norm(w)));
+    const entryOf = (l) => {
+      const t = U.norm(`${l.text} ${(l.title || '').slice(0, 110)}`);
+      return MY_FORMS.find((f) => {
+        if (!has(t, f.kw) || (f.none && has(t, f.none)) || (f.all && !f.all.every((w) => t.includes(U.norm(w))))) return false;
+        if (!f.code) return true;
+        return l.code === f.code || rev(l.code || '') === f.code;
+      });
+    };
+    links.forEach((l) => { l.entry = l.read ? entryOf(l) : null; l.mine = !!l.entry; if (l.entry && l.entry.code) l.code = l.entry.code; });
+    const order = (l) => MY_FORMS.indexOf(l.entry);
+    const mine = links.filter((l) => l.mine).sort((a, b) => order(a) - order(b));
+    const others = links.filter((l) => !l.mine && l.read);
+    const missing = MY_FORMS.filter((f) => !mine.some((l) => l.entry === f)).map((f) => f.code || f.name);
+    const nameOf = (l) => esc(l.text);
+    const row = (l, checked) => `<label style="display:block;margin:2px 0"><input type="checkbox" data-h="${esc(l.href)}" ${checked ? 'checked' : ''}> ${l.mine && l.entry.code ? `<b>نموذج ${l.entry.code}</b> ` : ''}${nameOf(l)}</label>`;
     panel('');
     const box = document.createElement('div');
     box.className = 'b';
     box.style.marginTop = '6px';
-    box.innerHTML = `<b>نماذجك (${mine.length} من ${MY_CODES.length + MY_NAMED.length})</b>
-      ${missing.length ? `<div class="m" style="color:#8a1f1f">لم أجدها في القائمة: ${missing.map(esc).join('، ')}</div>` : ''}
+    box.innerHTML = `<b>نماذجك (${mine.length} من ${MY_FORMS.length})</b>
+      ${missing.length ? `<div class="m" style="color:#8a1f1f">لم أجد: ${missing.map(esc).join('، ')}</div>` : ''}
       ${unread.length ? `<div class="m" style="color:#8a1f1f">لم أستطع قراءة رقم ${unread.length} من ${links.length} نموذج. تشخيص أول واحد: «${esc(unread[0].text)}» — الحالة ${unread[0].diag.status}، الصفحة ${esc(unread[0].diag.path)}، الترميز ${esc(unread[0].diag.charset)}${unread[0].diag.error ? `، خطأ: ${esc(unread[0].diag.error)}` : ''}. صوّر هذا السطر وأرسله.</div>` : ''}
       ${nocode.length ? `<div class="m" style="color:#8a5a00">قرأت عنوان ${nocode.length} نموذج بدون رقم. مثال: «${esc(nocode[0].title.slice(0, 70))}» [${[...nocode[0].title.slice(0, 40)].filter((c) => !/[\u0600-\u06FFA-Za-z0-9 ]/.test(c)).map((c) => c.charCodeAt(0).toString(16)).join(' ')}]</div>` : ''}
       <div style="max-height:260px;overflow:auto;margin:6px 0">${mine.map((l) => row(l, true)).join('')}
+      ${unread.length ? `<div class="m" style="border-top:1px solid #ddd;margin-top:4px">نماذج لم أقرأ رقمها (اختر منها ما يخصك):</div>${unread.map((l) => row(l, false)).join('')}` : ''}
       <div id="oth" style="display:none;border-top:1px solid #ddd;margin-top:4px">${others.map((l) => row(l, false)).join('')}</div></div>
       <button id="go">افحص المختار</button><button class="s" id="showAll">أظهر باقي النماذج (${others.length})</button><button class="s" id="cancel">رجوع</button>`;
     root.appendChild(box);
