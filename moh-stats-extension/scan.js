@@ -224,8 +224,18 @@
 
   // النماذج الـ14 التي أرسل المستخدم تقاريرها. الرقم يُقرأ من صفحة النموذج نفسها («نموذج رقم (GDSI - x - y)»)
   const MY_CODES = ['4-1', '4-2', '13-1', '14-1', '18-1', '19-1', '19-2', '20-1', '22-1', '23-1', '24-1', '24-2', '24-3'];
-  const MY_NAMED = [{ name: 'العيادات الخارجية', has: ['عيادات', 'خارجي'], none: ['اسنان'] }];
-  const codeOf = (t) => { const m = /GDSI\s*-?\s*(\d+)\s*-\s*(\d+)/i.exec(U.latinDigits(t || '')); return m ? `${Number(m[1])}-${Number(m[2])}` : ''; };
+  const MY_NAMED = [{ name: 'العيادات الخارجية', has: ['عيادات', 'خارجي'], none: ['اسنان', 'نفسي'] }];
+  // رقم النموذج من «نموذج رقم ( GDSI - 4 - 1 )». قد يكون مخزّناً بالعكس «( 1 - 4 - GDSI )» أو بشرطة مختلفة.
+  const codeOf = (t) => {
+    const txt = U.latinDigits(t || '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+    const m = /\(([^)]*GDSI[^)]*)\)/i.exec(txt);
+    if (!m) return '';
+    const inner = m[1];
+    const nums = inner.match(/\d+/g);
+    if (!nums || nums.length < 2) return '';
+    const gdsiFirst = inner.search(/GDSI/i) < inner.search(/\d/);
+    return (gdsiFirst ? nums : nums.slice().reverse()).map(Number).join('-');
+  };
   const codeSort = (a, b) => { const [x1, y1] = a.split('-').map(Number), [x2, y2] = b.split('-').map(Number); return x1 - x2 || y1 - y2; };
 
   // يفتح صفحة النموذج بطلب قراءة فقط (GET) ليقرأ رقمه وعنوانه. لا يضغط أي زر.
@@ -264,12 +274,13 @@
       part.forEach((t, k) => { const l = links[i + k]; l.title = t.title; l.code = codeOf(t.title); l.read = t.read; l.diag = t.diag; });
     }
     const unread = links.filter((l) => !l.read);
+    const nocode = links.filter((l) => l.read && !l.code);
     const named = (l) => MY_NAMED.find((n) => { const t = U.norm(`${l.text} ${l.title}`); return n.has.every((h) => t.includes(U.norm(h))) && !n.none.some((h) => t.includes(U.norm(h))); });
-    links.forEach((l) => { l.mine = MY_CODES.includes(l.code) || (l.read && !l.code && !!named(l)); });
+    links.forEach((l) => { l.mine = MY_CODES.includes(l.code) || (l.read && !!named(l)); });
     const mine = links.filter((l) => l.mine).sort((a, b) => (a.code && b.code ? codeSort(a.code, b.code) : a.code ? -1 : b.code ? 1 : 0));
     const others = links.filter((l) => !l.mine);
     const found = new Set(mine.map((l) => l.code));
-    const missing = MY_CODES.filter((c) => !found.has(c)).concat(MY_NAMED.filter((n) => !mine.some((l) => !l.code && named(l) === n)).map((n) => n.name));
+    const missing = MY_CODES.filter((c) => !found.has(c)).concat(MY_NAMED.filter((n) => !mine.some((l) => named(l) === n)).map((n) => n.name));
     const nameOf = (l) => esc(l.code ? (l.title.replace(/نموذج\s*رقم\s*\([^)]*\)\s*/, '').split(/التاريخ|ميلادي|هجري/)[0].trim() || l.text) : l.text);
     const row = (l, checked) => `<label style="display:block;margin:2px 0"><input type="checkbox" data-h="${esc(l.href)}" ${checked ? 'checked' : ''}> <b>${l.code ? `نموذج ${l.code}` : ''}</b> ${nameOf(l)}</label>`;
     panel('');
@@ -279,6 +290,7 @@
     box.innerHTML = `<b>نماذجك (${mine.length} من ${MY_CODES.length + MY_NAMED.length})</b>
       ${missing.length ? `<div class="m" style="color:#8a1f1f">لم أجدها في القائمة: ${missing.map(esc).join('، ')}</div>` : ''}
       ${unread.length ? `<div class="m" style="color:#8a1f1f">لم أستطع قراءة رقم ${unread.length} من ${links.length} نموذج. تشخيص أول واحد: «${esc(unread[0].text)}» — الحالة ${unread[0].diag.status}، الصفحة ${esc(unread[0].diag.path)}، الترميز ${esc(unread[0].diag.charset)}${unread[0].diag.error ? `، خطأ: ${esc(unread[0].diag.error)}` : ''}. صوّر هذا السطر وأرسله.</div>` : ''}
+      ${nocode.length ? `<div class="m" style="color:#8a5a00">قرأت عنوان ${nocode.length} نموذج بدون رقم. مثال: «${esc(nocode[0].title.slice(0, 70))}» [${[...nocode[0].title.slice(0, 40)].filter((c) => !/[\u0600-\u06FFA-Za-z0-9 ]/.test(c)).map((c) => c.charCodeAt(0).toString(16)).join(' ')}]</div>` : ''}
       <div style="max-height:260px;overflow:auto;margin:6px 0">${mine.map((l) => row(l, true)).join('')}
       <div id="oth" style="display:none;border-top:1px solid #ddd;margin-top:4px">${others.map((l) => row(l, false)).join('')}</div></div>
       <button id="go">افحص المختار</button><button class="s" id="showAll">أظهر باقي النماذج (${others.length})</button><button class="s" id="cancel">رجوع</button>`;
