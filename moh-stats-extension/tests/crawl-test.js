@@ -5,7 +5,7 @@ const UD=path.join(process.env.UDROOT||__dirname,'ud4');
 let added=0, posts=[];
 const menu=`<div id="topbar">مرحبا Test Person</div><ul id="menu"><li><a href="/HISS/Admin/Users.aspx">إدارة المستخدمين</a></li>
 <li><a href="/HISS/Forms/frmEmergencyStL.aspx">احصائيات الطوارئ</a></li><li><a href="/HISS/Forms/frmDept.aspx">احصائيات العيادات</a></li>
-<li><a href="/HISS/Forms/frmNoSearch.aspx">نموذج بدون بحث</a></li><li><a href="/HISS/Forms/frmBroken.aspx">نموذج معطل</a></li><li><a href="/HISS/Forms/frmAdmin.aspx">إحصائية الوظائف الإدارية</a></li><li><a href="/HISS/Forms/frmDay.aspx">التدخلات الجراحية بمراكز جراحة اليوم الواحد</a></li></ul>`;
+<li><a href="/HISS/Forms/frmNoSearch.aspx">نموذج بدون بحث</a></li><li><a href="/HISS/Forms/frmBroken.aspx">نموذج معطل</a></li><li><a href="/HISS/Forms/frmMove.aspx">حركة المرضى المنومين اليومية</a></li><li><a href="/HISS/Forms/frmAdmin.aspx">إحصائية الوظائف الإدارية</a></li><li><a href="/HISS/Forms/frmDay.aspx">التدخلات الجراحية بمراكز جراحة اليوم الواحد</a></li></ul>`;
 const page=(b)=>`<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"></head><body>${menu}<form method="post"><input type="hidden" name="__VIEWSTATE" value="SECRET">${b}</form></body></html>`;
 const subs={'1':['باطنة عامة','قلب'],'2':['جراحة عامة','عظام']};
 (async()=>{
@@ -22,6 +22,7 @@ const subs={'1':['باطنة عامة','قلب'],'2':['جراحة عامة','ع�
   if(p==='/HISS/Forms/frmDept.aspx'){const main=body.main||'';return H(`<span>نموذج رقم ( GDSI - 9 - 9 )</span><input type="submit" name="search" value="بحث">${searched?`<table><tr><td>القسم الرئيسي</td><td><select id="ddlMain" name="main" onchange="javascript:setTimeout('__doPostBack(\\'main\\',\\'\\')', 0);this.form.submit()"><option value="">اختر</option><option value="1" ${main==='1'?'selected':''}>الباطنة</option><option value="2" ${main==='2'?'selected':''}>الجراحة</option></select></td><td>القسم الفرعي</td><td><select id="ddlSub" name="sub"><option value="">اختر</option>${(subs[main]||[]).map((t,i)=>`<option value="${i+1}">${t}</option>`).join('')}</select></td></tr></table><input type="submit" name="add" value="اضافة"><input type="submit" name="save" value="حفظ">`:''}`);}
   if(p==='/HISS/Forms/frmNoSearch.aspx') return H(`<span>إحصائيات العيادات الخارجية</span><span>نموذج رقم ( OPD ) العيادات الخارجية</span><table><tr><td>عدد</td><td><input name="n" value="0"></td></tr></table><input type="submit" name="add" value="اضافة">`);
   if(p==='/HISS/Forms/frmBroken.aspx') return route.fulfill({status:302,headers:{location:'/HISS/Error.aspx'}});
+  if(p==='/HISS/Forms/frmMove.aspx') return H('<span>حركة المرضى المنومين اليومية</span>');
   if(p==='/HISS/Forms/frmAdmin.aspx') return H('<span>نموذج رقم ( 1 - 4 - GDSI ) إحصائية الوظائف الإدارية</span>');
   if(p==='/HISS/Forms/frmDay.aspx') return H('<span>نموذج رقم - GDSI 6-2 التدخلات الجراحية</span>');
   if(p==='/HISS/Error.aspx') return H('<div>خطأ</div>');

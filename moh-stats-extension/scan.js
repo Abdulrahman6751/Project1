@@ -235,10 +235,11 @@
     { code: '20-1', kw: ['اجتماعي'] },
     { code: '22-1', kw: ['صيدل'] },
     { code: '23-1', kw: ['وجبات'] },
-    { code: '24-1', kw: ['منومين', 'تنويم'] },
-    { code: '24-2', kw: ['منومين', 'تنويم'] },
+    // أسماء 24-x من عناوين ملفاتها؛ طويلة ومميزة، فتُقبل بالاسم إذا لم تعرض الصفحة رقمها (مع تنبيه)
+    { code: '24-1', kw: ['الحركه اليوميه للمرضي المنومين'], nameOk: true },
+    { code: '24-2', kw: ['حركه المرضي المنومين اليوميه'], nameOk: true },
+    { code: '24-3', kw: ['اشغال الاسره'], all: ['منومين'], nameOk: true },
     { name: 'العيادات الخارجية', kw: ['العيادات الخارجيه'], none: ['نفسي', 'اسنان', 'سكري'] },
-    { name: 'حركة المنومين الشهرية', kw: ['الشهريه', 'شهري'], all: ['منومين'] },
   ];
   // رقم النموذج من «نموذج رقم ( GDSI - 4 - 1 )». قد يكون مخزّناً بالعكس «( 1 - 4 - GDSI )» أو بشرطة مختلفة.
   const codeOf = (t) => {
@@ -288,8 +289,6 @@
       const part = await Promise.all(links.slice(i, i + 4).map((l) => readTitle(l.href)));
       part.forEach((t, k) => { const l = links[i + k]; l.title = t.title; l.code = codeOf(t.title); l.read = t.read; l.diag = t.diag; });
     }
-    const unread = links.filter((l) => !l.read);
-    const nocode = links.filter((l) => l.read && !l.code);
     const rev = (c) => c.split('-').reverse().join('-');
     const has = (t, ws) => ws.some((w) => t.includes(U.norm(w)));
     const entryOf = (l) => {
@@ -297,16 +296,27 @@
       return MY_FORMS.find((f) => {
         if (!has(t, f.kw) || (f.none && has(t, f.none)) || (f.all && !f.all.every((w) => t.includes(U.norm(w))))) return false;
         if (!f.code) return true;
-        return l.code === f.code || rev(l.code || '') === f.code;
+        if (l.code) return l.code === f.code || rev(l.code) === f.code;
+        return !!f.nameOk; // الصفحة لا تعرض رقماً: يُقبل بالاسم فقط للأسماء المميزة
       });
     };
-    links.forEach((l) => { l.entry = l.read ? entryOf(l) : null; l.mine = !!l.entry; if (l.entry && l.entry.code) l.code = l.entry.code; });
+    links.forEach((l) => {
+      l.entry = entryOf(l);
+      l.byName = !!(l.entry && l.entry.code && !l.code);
+      l.mine = !!l.entry;
+    });
+    // نموذج واحد طابقه أكثر من رابط؟ لا أختار أياً منها وأنبّه
+    links.forEach((l) => { l.dup = l.mine && links.filter((x) => x.entry === l.entry).length > 1; });
+    const unread = links.filter((l) => !l.read && !l.mine);
+    const nocode = links.filter((l) => l.read && !l.code && !l.mine);
     const order = (l) => MY_FORMS.indexOf(l.entry);
     const mine = links.filter((l) => l.mine).sort((a, b) => order(a) - order(b));
     const others = links.filter((l) => !l.mine && l.read);
     const missing = MY_FORMS.filter((f) => !mine.some((l) => l.entry === f)).map((f) => f.code || f.name);
     const nameOf = (l) => esc(l.text);
-    const row = (l, checked) => `<label style="display:block;margin:2px 0"><input type="checkbox" data-h="${esc(l.href)}" ${checked ? 'checked' : ''}> ${l.mine && l.entry.code ? `<b>نموذج ${l.entry.code}</b> ` : ''}${nameOf(l)}</label>`;
+    const note = (l) => (l.dup ? ' <span style="color:#8a1f1f">⚠ أكثر من نموذج يطابق هذا — اختر الصحيح بنفسك</span>'
+      : l.byName ? ' <span style="color:#8a5a00">⚠ بالاسم فقط (الصفحة لا تعرض رقمها) — تأكد</span>' : '');
+    const row = (l, checked) => `<label style="display:block;margin:2px 0"><input type="checkbox" data-h="${esc(l.href)}" ${checked ? 'checked' : ''}> ${l.mine && l.entry.code ? `<b>نموذج ${l.entry.code}</b> ` : ''}${nameOf(l)}${l.mine ? note(l) : ''}</label>`;
     panel('');
     const box = document.createElement('div');
     box.className = 'b';
@@ -315,7 +325,7 @@
       ${missing.length ? `<div class="m" style="color:#8a1f1f">لم أجد: ${missing.map(esc).join('، ')}</div>` : ''}
       ${unread.length ? `<div class="m" style="color:#8a1f1f">لم أستطع قراءة رقم ${unread.length} من ${links.length} نموذج. تشخيص أول واحد: «${esc(unread[0].text)}» — الحالة ${unread[0].diag.status}، الصفحة ${esc(unread[0].diag.path)}، الترميز ${esc(unread[0].diag.charset)}${unread[0].diag.error ? `، خطأ: ${esc(unread[0].diag.error)}` : ''}. صوّر هذا السطر وأرسله.</div>` : ''}
       ${nocode.length ? `<div class="m" style="color:#8a5a00">قرأت عنوان ${nocode.length} نموذج بدون رقم. مثال: «${esc(nocode[0].title.slice(0, 70))}» [${[...nocode[0].title.slice(0, 40)].filter((c) => !/[\u0600-\u06FFA-Za-z0-9 ]/.test(c)).map((c) => c.charCodeAt(0).toString(16)).join(' ')}]</div>` : ''}
-      <div style="max-height:260px;overflow:auto;margin:6px 0">${mine.map((l) => row(l, true)).join('')}
+      <div style="max-height:260px;overflow:auto;margin:6px 0">${mine.map((l) => row(l, !l.dup)).join('')}
       ${unread.length ? `<div class="m" style="border-top:1px solid #ddd;margin-top:4px">نماذج لم أقرأ رقمها (اختر منها ما يخصك):</div>${unread.map((l) => row(l, false)).join('')}` : ''}
       <div id="oth" style="display:none;border-top:1px solid #ddd;margin-top:4px">${others.map((l) => row(l, false)).join('')}</div></div>
       <button id="go">افحص المختار</button><button class="s" id="showAll">أظهر باقي النماذج (${others.length})</button><button class="s" id="cancel">رجوع</button>`;
