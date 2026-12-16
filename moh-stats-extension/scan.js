@@ -222,30 +222,56 @@
     return cands.length === 1 ? cands[0] : null;
   }
 
-  // كلمات النماذج التي أرسل المستخدم تقاريرها (تخمين أولي يراجعه المستخدم بنفسه)
-  const MY_FORMS = ['طوارى', 'طوارئ', 'اشعه', 'مختبر', 'تاهيل', 'علاج طبيعي', 'نفسي', 'اجتماعي', 'صيدل', 'وجبات', 'تغذيه', 'تنويم', 'اسره', 'حركه', 'عيادات'];
-  const NOT_MINE = ['اسنان'];
-  function pickForms() {
+  // النماذج الـ14 التي أرسل المستخدم تقاريرها. الرقم يُقرأ من صفحة النموذج نفسها («نموذج رقم (GDSI - x - y)»)
+  const MY_CODES = ['4-1', '4-2', '13-1', '14-1', '18-1', '19-1', '19-2', '20-1', '22-1', '23-1', '24-1', '24-2', '24-3'];
+  const MY_NAMED = [{ name: 'العيادات الخارجية', has: ['عيادات', 'خارجي'], none: ['اسنان'] }];
+  const codeOf = (t) => { const m = /GDSI\s*-?\s*(\d+)\s*-\s*(\d+)/i.exec(U.latinDigits(t || '')); return m ? `${Number(m[1])}-${Number(m[2])}` : ''; };
+  const codeSort = (a, b) => { const [x1, y1] = a.split('-').map(Number), [x2, y2] = b.split('-').map(Number); return x1 - x2 || y1 - y2; };
+
+  // يفتح صفحة النموذج بطلب قراءة فقط (GET) ليقرأ رقمه وعنوانه. لا يضغط أي زر.
+  async function readTitle(href) {
+    try {
+      const r = await fetch(href, { credentials: 'same-origin', redirect: 'follow' });
+      if (!r.ok) return { title: '' };
+      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+      const el = [...doc.querySelectorAll('span, td, div, h1, h2, h3, label, legend')].reverse()
+        .find((e) => /نموذج\s*رقم/.test(e.textContent) && e.textContent.length < 300);
+      return { title: el ? clean(el.textContent) : '' };
+    } catch (e) { return { title: '' }; }
+  }
+
+  async function pickForms() {
     const links = menuForms();
     if (!links.length) return panel('⛔ لم أجد روابط النماذج في القائمة. افتح الصفحة الرئيسية للنظام الإحصائي وأعد المحاولة.');
-    const keys = MY_FORMS.map(U.norm), bad = NOT_MINE.map(U.norm);
-    const mine = (t) => { const n = U.norm(t); return keys.some((k) => n.includes(k)) && !bad.some((k) => n.includes(k)); };
+    for (let i = 0; i < links.length; i += 4) {
+      panel(`جارٍ قراءة أرقام النماذج ${Math.min(i + 4, links.length)}/${links.length}…`);
+      const part = await Promise.all(links.slice(i, i + 4).map((l) => readTitle(l.href)));
+      part.forEach((t, k) => { const l = links[i + k]; l.title = t.title; l.code = codeOf(t.title); });
+    }
+    const named = (l) => MY_NAMED.find((n) => { const t = U.norm(`${l.text} ${l.title}`); return n.has.every((h) => t.includes(U.norm(h))) && !n.none.some((h) => t.includes(U.norm(h))); });
+    links.forEach((l) => { l.mine = MY_CODES.includes(l.code) || (!l.code && !!named(l)); });
+    const mine = links.filter((l) => l.mine).sort((a, b) => (a.code && b.code ? codeSort(a.code, b.code) : a.code ? -1 : b.code ? 1 : 0));
+    const others = links.filter((l) => !l.mine);
+    const found = new Set(mine.map((l) => l.code));
+    const missing = MY_CODES.filter((c) => !found.has(c)).concat(MY_NAMED.filter((n) => !mine.some((l) => !l.code && named(l) === n)).map((n) => n.name));
+    const nameOf = (l) => esc((l.title || l.text).replace(/نموذج\s*رقم\s*\([^)]*\)\s*/, '') || l.text);
+    const row = (l, checked) => `<label style="display:block;margin:2px 0"><input type="checkbox" data-h="${esc(l.href)}" ${checked ? 'checked' : ''}> <b>${l.code ? `نموذج ${l.code}` : ''}</b> ${nameOf(l)}</label>`;
     panel('');
     const box = document.createElement('div');
     box.className = 'b';
     box.style.marginTop = '6px';
-    box.innerHTML = `<b>اختر النماذج المراد فحصها</b> <span class="m">(علّمت مبدئياً ما يشبه ملفاتك — راجعها)</span>
-      <div style="max-height:260px;overflow:auto;margin:6px 0">${links.map((l, i) => `<label style="display:block"><input type="checkbox" data-i="${i}" ${mine(l.text) ? 'checked' : ''}> ${esc(l.text)}</label>`).join('')}</div>
-      <button id="go">افحص المختار</button><button class="s" id="all">تحديد الكل</button><button class="s" id="none">إلغاء الكل</button><button class="s" id="cancel">رجوع</button>`;
+    box.innerHTML = `<b>نماذجك (${mine.length} من ${MY_CODES.length + MY_NAMED.length})</b>
+      ${missing.length ? `<div class="m" style="color:#8a1f1f">لم أجدها في القائمة: ${missing.map(esc).join('، ')}</div>` : ''}
+      <div style="max-height:260px;overflow:auto;margin:6px 0">${mine.map((l) => row(l, true)).join('')}
+      <div id="oth" style="display:none;border-top:1px solid #ddd;margin-top:4px">${others.map((l) => row(l, false)).join('')}</div></div>
+      <button id="go">افحص المختار</button><button class="s" id="showAll">أظهر باقي النماذج (${others.length})</button><button class="s" id="cancel">رجوع</button>`;
     root.appendChild(box);
-    const boxes = () => [...box.querySelectorAll('input[type=checkbox]')];
-    box.querySelector('#all').onclick = () => boxes().forEach((c) => { c.checked = true; });
-    box.querySelector('#none').onclick = () => boxes().forEach((c) => { c.checked = false; });
+    box.querySelector('#showAll').onclick = () => { box.querySelector('#oth').style.display = 'block'; };
     box.querySelector('#cancel').onclick = () => panel('');
     box.querySelector('#go').onclick = () => {
-      const chosen = boxes().filter((c) => c.checked).map((c) => links[Number(c.dataset.i)]);
+      const chosen = [...box.querySelectorAll('input[type=checkbox]:checked')].map((c) => links.find((l) => l.href === c.dataset.h));
       if (!chosen.length) return window.alert('لم تختر أي نموذج.');
-      crawlStart(chosen);
+      crawlStart(chosen.map((l) => ({ text: l.code ? `نموذج ${l.code} ${l.text}` : l.text, href: l.href })));
     };
   }
 
