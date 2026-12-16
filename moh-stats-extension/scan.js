@@ -229,15 +229,30 @@
   const codeSort = (a, b) => { const [x1, y1] = a.split('-').map(Number), [x2, y2] = b.split('-').map(Number); return x1 - x2 || y1 - y2; };
 
   // يفتح صفحة النموذج بطلب قراءة فقط (GET) ليقرأ رقمه وعنوانه. لا يضغط أي زر.
+  // يحترم ترميز الصفحة (قد يكون windows-1256)، ويبحث في نص الصفحة كاملاً لأن العنوان قد يكون مقسّماً على عدة عناصر.
   async function readTitle(href) {
+    const diag = { status: 0, path: '', charset: '', hasWord: false };
     try {
       const r = await fetch(href, { credentials: 'same-origin', redirect: 'follow' });
-      if (!r.ok) return { title: '' };
-      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
-      const el = [...doc.querySelectorAll('span, td, div, h1, h2, h3, label, legend')].reverse()
-        .find((e) => /نموذج\s*رقم/.test(e.textContent) && e.textContent.length < 300);
-      return { title: el ? clean(el.textContent) : '' };
-    } catch (e) { return { title: '' }; }
+      diag.status = r.status;
+      diag.path = new URL(r.url).pathname;
+      const buf = await r.arrayBuffer();
+      let cs = (/charset=([\w-]+)/i.exec(r.headers.get('content-type') || '') || [])[1];
+      if (!cs) {
+        const head = new TextDecoder('latin1').decode(buf.slice(0, 4096));
+        cs = (/<meta[^>]+charset=["']?([\w-]+)/i.exec(head) || [])[1];
+      }
+      diag.charset = cs || 'utf-8';
+      let html;
+      try { html = new TextDecoder(diag.charset).decode(buf); } catch (e) { html = new TextDecoder('utf-8').decode(buf); }
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      doc.querySelectorAll('script, style, select, ul, nav, [id*="menu" i]').forEach((e) => e.remove());
+      const text = clean(doc.body ? doc.body.textContent : '');
+      const i = text.search(/نموذج\s*رقم/);
+      diag.hasWord = i >= 0;
+      if (i < 0) return { title: '', read: false, diag };
+      return { title: text.slice(i, i + 160), read: true, diag };
+    } catch (e) { diag.error = String(e && e.message || e); return { title: '', read: false, diag }; }
   }
 
   async function pickForms() {
@@ -246,15 +261,16 @@
     for (let i = 0; i < links.length; i += 4) {
       panel(`جارٍ قراءة أرقام النماذج ${Math.min(i + 4, links.length)}/${links.length}…`);
       const part = await Promise.all(links.slice(i, i + 4).map((l) => readTitle(l.href)));
-      part.forEach((t, k) => { const l = links[i + k]; l.title = t.title; l.code = codeOf(t.title); });
+      part.forEach((t, k) => { const l = links[i + k]; l.title = t.title; l.code = codeOf(t.title); l.read = t.read; l.diag = t.diag; });
     }
+    const unread = links.filter((l) => !l.read);
     const named = (l) => MY_NAMED.find((n) => { const t = U.norm(`${l.text} ${l.title}`); return n.has.every((h) => t.includes(U.norm(h))) && !n.none.some((h) => t.includes(U.norm(h))); });
-    links.forEach((l) => { l.mine = MY_CODES.includes(l.code) || (!l.code && !!named(l)); });
+    links.forEach((l) => { l.mine = MY_CODES.includes(l.code) || (l.read && !l.code && !!named(l)); });
     const mine = links.filter((l) => l.mine).sort((a, b) => (a.code && b.code ? codeSort(a.code, b.code) : a.code ? -1 : b.code ? 1 : 0));
     const others = links.filter((l) => !l.mine);
     const found = new Set(mine.map((l) => l.code));
     const missing = MY_CODES.filter((c) => !found.has(c)).concat(MY_NAMED.filter((n) => !mine.some((l) => !l.code && named(l) === n)).map((n) => n.name));
-    const nameOf = (l) => esc((l.title || l.text).replace(/نموذج\s*رقم\s*\([^)]*\)\s*/, '') || l.text);
+    const nameOf = (l) => esc(l.code ? (l.title.replace(/نموذج\s*رقم\s*\([^)]*\)\s*/, '').split(/التاريخ|ميلادي|هجري/)[0].trim() || l.text) : l.text);
     const row = (l, checked) => `<label style="display:block;margin:2px 0"><input type="checkbox" data-h="${esc(l.href)}" ${checked ? 'checked' : ''}> <b>${l.code ? `نموذج ${l.code}` : ''}</b> ${nameOf(l)}</label>`;
     panel('');
     const box = document.createElement('div');
@@ -262,6 +278,7 @@
     box.style.marginTop = '6px';
     box.innerHTML = `<b>نماذجك (${mine.length} من ${MY_CODES.length + MY_NAMED.length})</b>
       ${missing.length ? `<div class="m" style="color:#8a1f1f">لم أجدها في القائمة: ${missing.map(esc).join('، ')}</div>` : ''}
+      ${unread.length ? `<div class="m" style="color:#8a1f1f">لم أستطع قراءة رقم ${unread.length} من ${links.length} نموذج. تشخيص أول واحد: «${esc(unread[0].text)}» — الحالة ${unread[0].diag.status}، الصفحة ${esc(unread[0].diag.path)}، الترميز ${esc(unread[0].diag.charset)}${unread[0].diag.error ? `، خطأ: ${esc(unread[0].diag.error)}` : ''}. صوّر هذا السطر وأرسله.</div>` : ''}
       <div style="max-height:260px;overflow:auto;margin:6px 0">${mine.map((l) => row(l, true)).join('')}
       <div id="oth" style="display:none;border-top:1px solid #ddd;margin-top:4px">${others.map((l) => row(l, false)).join('')}</div></div>
       <button id="go">افحص المختار</button><button class="s" id="showAll">أظهر باقي النماذج (${others.length})</button><button class="s" id="cancel">رجوع</button>`;
