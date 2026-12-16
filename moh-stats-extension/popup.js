@@ -209,5 +209,23 @@
     window.close();
   };
 
+  // ===== وضع الفحص =====
+  async function scanInit() {
+    const { scanMode, scans = [] } = await store.get(['scanMode', 'scans']);
+    $('scanMode').checked = !!scanMode;
+    $('scanCount').textContent = scans.length ? `${scans.length} صفحة مفحوصة` : '';
+  }
+  $('scanMode').onchange = () => store.set({ scanMode: $('scanMode').checked });
+  $('scanDl').onclick = async () => {
+    const { scans = [] } = await store.get('scans');
+    if (!scans.length) { $('scanCount').textContent = 'لا توجد نتائج بعد'; return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(scans, null, 1)], { type: 'application/json' }));
+    a.download = `moh-scan-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+  };
+  $('scanClear').onclick = async () => { await store.remove(['scans', 'explore']); scanInit(); };
+  scanInit();
+
   init();
 })();
